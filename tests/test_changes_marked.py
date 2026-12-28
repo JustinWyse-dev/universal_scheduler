@@ -179,17 +179,16 @@ def test_the_calendar_marks_a_changed_card_in_navy_and_a_draft_only_dotted(view)
     ctx = context(db)
     swap = cv._fc_event(row(ctx, "swap"), ctx, False, ui.LIGHT, view)
     assert "rb-changed" in swap["classNames"] and "rb-draft" not in swap["classNames"]
+    assert swap["title"].startswith(ui.CHANGED_MARK)  # cp2 #27: first in its own text
     draft = cv._fc_event(row(ctx, "draft"), ctx, False, ui.LIGHT, view)
     assert "rb-draft" in draft["classNames"] and "rb-changed" not in draft["classNames"]
     if view != "Month":  # Month's one short line keeps its icons only; its hover and Details say the rest
-        assert "✎ Draft" in draft["title"] and "Changed in Roundup" not in draft["title"]
-    # The mark itself is the card's last line, in the heading's navy, never orange; a narrow Month card drops it.
+        # The flag joins its mark to its word with a no-break space, so "✎" never ends a line alone.
+        assert f"\u270e{ui.NBSP}Draft" in draft["title"] and "Changed in Roundup" not in draft["title"]
+    # The mark leads the card's own words, in the heading's navy, never orange.
     css = cv._changed_css(ui.LIGHT)
-    assert ".fc-timegrid-event.rb-changed .fc-event-title::after" in css
+    assert ".fc-timegrid-event.rb-changed .fc-event-title::first-letter" in css and "::after" not in css
     assert f"color: {ui.LIGHT['heading']}" in css and C.ORANGE.lower() not in css.lower()
-    assert f"@container (max-width: {cv.CHANGED_MARK_EM}em)" in css and "content: none" in css
-    mark = cv.css_text(ui.NBSP.join(ui.CHANGED_LABEL.split(" ")))
-    assert f'content: "\\A {mark}"' in css  # its words held together: never split across two lines
 
 
 def test_the_agenda_says_it_in_words_and_the_hover_text_says_what_changed_and_where():

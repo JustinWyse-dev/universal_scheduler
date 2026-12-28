@@ -649,13 +649,15 @@ def test_a_vehicles_bookings_each_lead_with_their_day(monkeypatch, pinned, sampl
     at = run_page(monkeypatch, "find", PM)
     assert errors(at) == []
     res = sample_snapshot.resources
-    # A vehicle first (cp2 #30's own case), then a room: the first with two bookings in the next 7 days.
+    # A vehicle first (cp2 #30's own case), then a room: the first with two bookings in the next 7 days. Its count is
+    # every kind's ("1 lesson and 2 trips in the next 7 days": a van that carries a lesson's group too).
     for name in [*res.loc[res["resource_type"] == "vehicle", "name"].sort_values(),
                  *res.loc[res["resource_type"] == "room", "name"].sort_values()]:
         at.text_input(key="find_q").input(str(name)).run()
         [row] = [b for b in _rows(at) if b.label.startswith(f"**{name}**")] or [None]
-        many = re.search(r"([2-9]|\d\d+) [a-z]+s in the next 7 days", row.label if row else "")
-        if many:
+        soon = re.search(r"(\d+ [a-z ]+?(?:(?:, | and )\d+ [a-z ]+?)*) in the next 7 days", row.label if row else "")
+        many = sum(int(n) for n in re.findall(r"\d+", soon.group(1))) if soon else 0
+        if many >= 2:
             break
     else:
         pytest.skip("no vehicle or room in the sample has two bookings in a week")
@@ -663,14 +665,14 @@ def test_a_vehicles_bookings_each_lead_with_their_day(monkeypatch, pinned, sampl
     assert errors(at) == []
     [box] = at.get("dialog")
     rows = [b for b in box.button if b.help == "Open its details"]
-    assert len(rows) == int(many.group(1))
+    assert len(rows) == many
     for b in rows:
         assert details.DAY_RE.match(b.label.replace("\\", "")), b.label
     rows[0].click().run()
     assert errors(at) == []
     [box] = at.get("dialog")
     said = " ".join(m.value for m in box.markdown)
-    assert "data-part='status'" in said
+    assert "data-part='facts'" in said  # that booking's Details (a van's own trip has no status line to show)
     assert any(b.label.startswith("Back to the") for b in box.button)
 
 

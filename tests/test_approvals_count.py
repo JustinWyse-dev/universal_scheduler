@@ -316,8 +316,10 @@ def test_the_same_number_on_to_do_team_availability_assignments_and_the_menu(mon
     # Assignments: the same count, linked to To approve.
     go(monkeypatch, at, "assign")
     assert errors(at) == []
-    labels = [p.proto.label for p in at.get("page_link")]
-    assert avail.label(found, "waiting for approval") in labels and f"Team availability ({n})" in labels
+    links = {p.proto.label: p.proto.help for p in at.get("page_link")}
+    # Short, so the tabs stay on a phone's first screen; the kinds are in its hover text.
+    assert links.get(f"{n} waiting for approval") == avail.label(found, "waiting for approval")
+    assert f"Team availability ({n})" in links
     # Home: the rail's To approve shows the one number ("To approve (4)", Home round 2) and what waits, by kind, in
     # the same words; the link under the day to Team availability says the same number (it was a tab).
     go(monkeypatch, at, "home")
@@ -564,7 +566,7 @@ def test_publish_all_publishes_only_the_drafts_the_note_counts(monkeypatch):
     at.run()
     assert errors(at) == []
     bulk = at.button(key="pub_clean")
-    assert bulk.label == "Publish the 1 draft in Recreation with no conflicts"
+    assert bulk.label == "Publish the 1 that is clear"  # the check line above it says where and how many
 
     def drafts() -> set[tuple[str, int]]:
         return {(t, int(i)) for t in ("assignments", "duties") for i in db.rows(t, status="draft")["id"]}

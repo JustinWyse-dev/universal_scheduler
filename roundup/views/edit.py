@@ -393,8 +393,9 @@ def judged(ctx: ui.Context, ev, rows: list[dict]) -> dict:
     return cache[stamp]
 
 
-def judged_html(found: dict) -> str:
-    """What it fixes, then what it would break, each with a mark and words (never color alone)."""
+def judged_html(found: dict, ctx: ui.Context | None = None) -> str:
+    """What it fixes, then what it would break, each with a mark and words (never color alone); with `ctx`, the
+    bookings a hit names are named in words (assign.problems_html)."""
     out = []
     if found["fixes"]:
         out.append(f"<div class='rb-ed-line'>✔︎ What it fixes: {html.escape(', '.join(found['fixes']))}</div>")
@@ -405,7 +406,7 @@ def judged_html(found: dict) -> str:
         mark = "⚠︎" if found["conflict"] else "ⓘ"
         out.append(f"<div class='rb-ed-line'>{mark} What it would break: "
                    f"{html.escape(', '.join(dict.fromkeys(new['rule'])))}</div>")
-        out.append(assign.problems_html(new, ""))
+        out.append(assign.problems_html(new, "", ctx))
     return "".join(out)
 
 
@@ -782,7 +783,7 @@ def judged_part(ctx: ui.Context, ev, rows: list[dict]) -> dict:
     if not rows:
         return {"conflict": False, "fixes": [], "new": rules.violations_frame([])}
     found = judged(ctx, _d(ev), rows)
-    st.markdown(judged_html(found), unsafe_allow_html=True)
+    st.markdown(judged_html(found, ctx), unsafe_allow_html=True)
     return found
 
 
@@ -952,6 +953,13 @@ def _resource_blocks(ctx: ui.Context, ev, kind: str, rid: str, day: date) -> lis
     return [assistant._block(r) for r in evs.to_dict("records")]
 
 
+def _fills_the_day(b: assistant.Block, day: date) -> bool:
+    """Whether a room's, vehicle's or horse's booking covers the whole day shown (a closure all day, a lodge stay
+    through it), as time off all day does in assistant.hours."""
+    first = pd.Timestamp(day)
+    return pd.Timestamp(b.start) <= first and pd.Timestamp(b.end) >= first + pd.Timedelta(hours=23, minutes=45)
+
+
 def assistant_html(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: list[str],
                    resources: list[tuple[str, str]], narrow: bool = False) -> tuple[str, int, list[assistant.Row], int]:
     """(the grid as HTML, its quarter-hour columns, the people's rows, how many rows are busy then): an "Everyone"
@@ -965,6 +973,8 @@ def assistant_html(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: lis
     lo, hi = assistant.hours(rows, prop)
     for _, _, blocks in res_rows:
         for b in blocks:
+            if _fills_the_day(b, day):
+                continue  # a closure or a stay all day says nothing about which hours to show (drawn clipped)
             lo = min(lo, pd.Timestamp(b.start).hour if pd.Timestamp(b.start).date() == day else lo)
             hi = max(hi, (pd.Timestamp(b.end).hour + (1 if pd.Timestamp(b.end).minute else 0))
                      if pd.Timestamp(b.end).date() == day else hi)
@@ -1544,8 +1554,8 @@ def open_edit(event_id: str, field: str = "", start=None, end=None, page: str = 
               rule: str = "") -> None:
     """Open Change this booking (a callback) for one booking: on a field (`field`), or with a new time filled in
     (`start`, `end`: a Calendar drop). `why`: what it was opened to fix, in words (a hit's headline from Conflicts'
-    "Move it", or the rule a Calendar drag breaks), said on its top line; `rule`: that hit's rule id, so Suggested
-    times offer only times that clear it. Details closes: one pop-up at a time; ui.show_details draws it."""
+    "Move it", or from a Calendar drag the conflict on the booking it was likely moved to fix, calendar_view.drag_whys),
+    said on its top line; `rule`: that hit's rule id, so Suggested times offer only times that clear it. Details closes: one pop-up at a time; ui.show_details draws it."""
     page = page or (st.session_state.get("_rb_dialog") or {}).get("page", "")
     ui._close_details()
     st.session_state.pop(assign.ASSIGN, None)
@@ -1604,7 +1614,7 @@ def draw(ctx: ui.Context, asked: dict) -> None:
     if ev is None:
         st.info("This booking isn't in the current snapshot any more.")
         return
-    ui.subsection(str(ev["title"]))
+    ui.subsection(ui.title_words(ev, ctx))  # the program in words ("Pickleball · Q.G."), as Details' heading says it
     if not can_change(ctx, ev):
         show_said(ctx, where)
         st.markdown("<p class='rb-ed-text'>This booking can't be changed here: it's over, cancelled, time off or "
@@ -1635,7 +1645,7 @@ def draw(ctx: ui.Context, asked: dict) -> None:
                 st.session_state[k] = row.get("kind") if row.get("kind") in kinds else kinds[-1]
             values["duty_kind"] = st.selectbox("Kind", kinds, key=k, format_func=rstore.DUTY_KINDS.get)
         else:
-            text_line("What", str(ev["title"]), f"The title is set in {ui.source_name(ev.get('source'))}.")
+            text_line("What", ui.title_words(ev, ctx), f"The title is set in {ui.source_name(ev.get('source'))}.")
         # When
         if modes["when"] == EDITS:
             values["when"] = when_control(ev, eid, start0, end0, "dlg")

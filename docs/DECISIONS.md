@@ -549,6 +549,35 @@ owner answers. **Who:** the owner, and the program managers for the Team day.
   Wave 20, with the Lodge and Vehicles & rooms pages.
 - **Why:** the rooms and vehicles are theirs to run.
 
+### 55. Whose changes "Your changes" lists, and who may undo them
+
+- **Default:** with sign-in on, "yours" is the signed-in person: every change carries their one-way tag, never a
+  name, and only they may undo it (an admin's too). With sign-in off, it is this role's changes in My programs, plus
+  changes about no booking or a booking with no program; another role's change can't be undone. Leadership also sees
+  Everyone's changes, with no Undo.
+- **Why:** on a shared computer or the public sample, a role is not a person, but signed in it is.
+
+### 56. Assignments without Needs someone
+
+- **Default:** Assignments is Drafts, Your changes and Duties (and Horses for Equestrian). Finding people for a
+  booking is Open needs' job: an old Needs someone link, and To do's "Find an instructor for N lessons", open Open
+  needs on those bookings.
+- **Why:** one place to fill a booking, which leads with the best fit, instead of two lists that said it twice.
+
+### 57. Leadership's Calendar opens on what needs attention
+
+- **Default:** Leadership's Week opens once a session with the problem chips picked; Show all brings everything
+  back. Other roles open on everything.
+- **Why:** as on Whole center (49), Leadership's first question is what needs it.
+
+### 58. Two schedule facts still to confirm
+
+- **Default:** Moab Rafting runs in spring, summer and fall only (`CALENDARS['moab']['seasons']`, Apr 16 to Nov 24),
+  so in winter the Program picker says "out of season" instead of "nothing booked"; the Equestrian session sheet has
+  one tab per Monday-to-Sunday week, so it covers to the Sunday of its last tab. Both are TO CONFIRM, with the
+  Adventure team and with Equestrian.
+- **Why:** an empty week should say why, and where a sheet stops decides when Roundup says its copy has run out.
+
 ## Decided
 
 ### Roundup opens on today, and every drafted change is built

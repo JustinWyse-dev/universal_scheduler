@@ -117,8 +117,9 @@ def test_the_page_hands_its_clicks_to_callbacks(monkeypatch):
     main = [c for c in calls if c["key"].startswith("fc-")][-1]
     mini = [c for c in calls if c["key"].startswith("mini-")][-1]
     assert isinstance(main["on_change"], functools.partial) and main["on_change"].func is cv._clicked
-    key, blocks, needy = main["on_change"].args
+    key, blocks, needy, whys = main["on_change"].args
     assert isinstance(needy, dict)  # a counted block's lessons that need an instructor (open_group)
+    assert isinstance(whys, dict)  # Wave 17: what a drag fixes, for Change this booking's "why" (drag_whys)
     assert key == main["key"] and key.endswith("-0") and isinstance(blocks, dict)  # the nonce ends the key
     assert any(k.startswith("day-") for k in blocks)  # the days' "to fix" chips open their lists
     assert mini["on_change"].func is cv._mini_clicked and mini["on_change"].args == (mini["key"],)

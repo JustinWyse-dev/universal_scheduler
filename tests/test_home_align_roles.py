@@ -236,6 +236,51 @@ def test_homes_conflicts_pop_up_draws_the_conflicts_pane(monkeypatch):
         home.conflicts_heading(2, date(2026, 12, 24)).endswith("on Thu Dec 24")
 
 
+def _room_hit_today() -> str:
+    """The key of a room double-booked on TODAY in the sample, which Lodge & operations decides (found by what it
+    is, never by counting the sample's hits)."""
+    snap = data.load_snapshot("sample")
+    v = rules.run_all_checks(snap.events, snap.staff, snap.resources)
+    keys = v.loc[(v["date"] == TODAY) & (v["rule_id"] == "room_double_booked"), "key"].tolist()
+    assert keys, "the sample plants a room double-booked on its Wednesday"
+    return str(keys[0])
+
+
+def test_homes_conflicts_pop_up_keeps_a_line_for_the_last_conflict_answered_then_close_ends_it(monkeypatch):
+    """Wave 16 left this: answering the last conflict in Home's Conflicts pop-up closed it with no word of what
+    was done. Now the answered hit leaves its line in its place (Fine as booked, with Withdraw), the heading says
+    nothing is left, and Close ends the pop-up."""
+    key = _room_hit_today()
+    at = open_as(monkeypatch, "home", LODGE, {"day": TODAY.isoformat()},
+                 **{home.CONFLICTS: {"day": TODAY.isoformat(), "keys": [key], "program": "", "title": ""}})
+    assert errors(at) == []
+    why = [r for r in at.radio if r.label == "Why it's fine as booked"]
+    assert why, "Lodge & operations may say a room double-booking is fine as booked"
+    why[0].set_value("They share it")
+    save = [b for b in at.button if str(b.key or "").startswith("fab-save-")]
+    save[0].click().run()
+    assert errors(at) == []
+    assert home.CONFLICTS in at.session_state  # the pop-up is still open
+    words = " ".join(str(m.value) for m in at.markdown)
+    assert "Fine as booked: They share it." in words
+    assert home.nothing_left_heading(TODAY) in words
+    assert [b for b in at.button if b.label == "Withdraw"], "Withdraw stays where it was done"
+    at.button(key="home-conf-close").click().run()
+    assert errors(at) == [] and home.CONFLICTS not in at.session_state
+
+
+def test_a_conflicts_count_opens_on_its_hits_as_they_are_now(monkeypatch):
+    """What a click did to a hit before (conflicts.JUST) is forgotten when a count opens the pop-up again."""
+    import streamlit as st
+    state = {conflicts_view.JUST: {"k1": {"kind": "in_hand"}, "k2": {"kind": "fix"}}}
+    monkeypatch.setattr(st, "session_state", state)
+    monkeypatch.setattr(ui, "_close_details", lambda: None)
+    home._open_conflicts(TODAY.isoformat(), ["k1"])
+    assert list(state[conflicts_view.JUST]) == ["k2"] and state[home.CONFLICTS]["keys"] == ["k1"]
+    assert home.nothing_left_heading(TODAY) == "Nothing left to decide on Wed Dec 16"
+    assert home.nothing_left_heading(TODAY, "Conflicts this week") == "Nothing left to decide in this list"
+
+
 # ---------------------------------------------------------------------------
 # (h) To do's Find someone opens Fill this booking with Back to To do
 # ---------------------------------------------------------------------------

@@ -357,3 +357,21 @@ def test_the_people_on_a_booking_with_a_problem_come_first():
     # Nothing wrong: the team panel's own order.
     calm = day_live[day_live["event_id"] != "recB"]
     assert manager_home.team_people(ctx, TODAY, "Recreation", calm) == plain
+
+
+def test_homes_board_links_never_name_a_tab_the_viewer_cant_open(monkeypatch):
+    """L14 (Wave 17): Home's links under a program's board go only to tabs Program schedules draws for this viewer:
+    the ski Calendar only once the team's calendar is connected, the Audit only for a program manager or
+    Leadership."""
+    from roundup.views import programs
+    lead = SimpleNamespace(view=SimpleNamespace(role="Leadership", staff_id=""))
+    staff = SimpleNamespace(view=SimpleNamespace(role="Staff member", staff_id="x"))
+    monkeypatch.setattr(programs, "ski_calendar_connected", lambda: False)
+    assert not manager_home.may_open_tab(lead, "calendar")
+    monkeypatch.setattr(programs, "ski_calendar_connected", lambda: True)
+    assert manager_home.may_open_tab(lead, "calendar") and not manager_home.may_open_tab(staff, "calendar")
+    assert manager_home.may_open_tab(lead, "audit") and not manager_home.may_open_tab(staff, "audit")
+    for program, links in manager_home.BOARD_LINKS.items():
+        for words, cal, tab, managers in links:
+            label = {"day": "Day", "week": "Week", "audit": "Audit", "horses": "Horses"}.get(tab, tab.title())
+            assert managers or label not in programs._MANAGER_TABS, (program, words)

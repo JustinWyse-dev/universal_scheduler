@@ -104,7 +104,6 @@ def test_home_draws_whos_working_as_that_list_and_opens_a_persons_day(monkeypatc
     [board] = [m.value for m in at.markdown if "rb-working" in m.value]
     assert "Scheduled on" in board and board.count("class='rb-who'") >= 3
     assert home.WORKING_HINT_PLANNER in [c.value for c in at.caption]
-    assert home.WORKING_HINT.startswith("Click a person")
     # Time blocks draw their own clickable grid on the same page: one click handler for both, so no clash.
     at.segmented_control(key="home_view").set_value("Time blocks").run()
     assert errors(at) == [] and at.session_state["home_view"] == "Time blocks"
@@ -203,7 +202,8 @@ def test_details_put_the_best_fit_on_the_booking_in_place_with_undo(monkeypatch,
     said = _text(" ".join(m.value for m in box.markdown))
     name = re.search(r"How to fix: (.+?) is the best fit: on this program's team and free for the whole block\.",
                      said).group(1)
-    assert "breaks no rule Roundup checks" in said and "Free then:" in said
+    assert "breaks no rule Roundup checks" in said
+    assert any(x.label.startswith("Other choices (") for x in box.expander)  # Free then, folded under the best fit
     # Free then is a row per person that wraps (a canvas table cut "Just after" at the pop-up's edge), each with
     # Assign (the Assign pop-up on them, views/fill.py); the first is the best fit.
     assert not box.dataframe
@@ -211,7 +211,7 @@ def test_details_put_the_best_fit_on_the_booking_in_place_with_undo(monkeypatch,
     assert free and f">{html.escape(name)}" in free[0] and "Best fit" in _text(free[0])
     assert len([b for b in box.button if b.label == "Assign"]) == len(free)
     # The Assign form's buttons: Assign and publish (primary, the publish icon, as every Publish), then a draft.
-    [go] = [b for b in box.button if b.label == "Assign and publish"]
+    [go] = [b for b in box.button if b.label == "Assign and publish" and (b.key or "").endswith("-publish")]
     assert (go.proto.type, go.proto.icon) == ("primary", ":material/publish:")
     assert [b.label for b in box.button if b.key and b.key.startswith(go.key.removesuffix("-publish"))] == [
         "Assign and publish", "Save as a draft"]
@@ -282,7 +282,7 @@ def test_leadership_assigns_the_best_fit_from_details_and_it_counts_at_once(monk
     [box] = at.get("dialog")
     said = _text(" ".join(m.value for m in box.markdown))
     assert "is the best fit" in said and "Who needs to know:" in said
-    [go] = [b for b in box.button if b.label == "Assign and publish"]
+    [go] = [b for b in box.button if b.label == "Assign and publish" and (b.key or "").endswith("-publish")]
     assert (go.proto.type, go.proto.icon) == ("primary", ":material/publish:")
     wanted = [fill.button_words(ctx, n) for n in fill.needs_here(ctx, ev)]  # the Assign pop-up, worded by the need
     assert wanted and set(wanted) <= {b.label for b in box.button}
@@ -344,64 +344,21 @@ def test_assign_and_publish_says_what_it_did_in_the_pop_up_in_one_run(monkeypatc
 
 
 # ---------------------------------------------------------------------------
-# Assignments > Duties: said under the list, where the buttons were; no "Publish 0 drafts"
+# Assignments > Duties: what a row's button did is said in that row's place, inside the tab
 # ---------------------------------------------------------------------------
-def _ctx_for(db) -> SimpleNamespace:
-    """A stand-in context: the store, the role, its rights and what Roundup keeps (no bookings: each published draft
-    is then said in the plain words, "Published 1 duty")."""
-    return SimpleNamespace(store=db, view=SimpleNamespace(role=PM), snap=SimpleNamespace(mode="sample"),
-                           can=lambda right: store.can(PM, right), plans=planning.Plans.from_store(db), by_id={},
-                           staff_name=lambda staff_id: str(staff_id))
-
-
-def test_publish_and_remove_on_duties_say_what_they_did_under_the_list(monkeypatch):
-    import streamlit as st
-    state: dict = {}
-    monkeypatch.setattr(st, "session_state", state)
-    db = store.Store.open("sample")
-    duty = db.add("duties", PM, "Invented duty", title="Invented duty", kind="barn", department="Equestrian",
-                  day="2026-12-18", start_time="08:00", end_time="09:00", staff_id="", location="",
-                  status="draft", created_by_role=PM)
-    assign._publish_duties(_ctx_for(db), [duty], [])
-    assert assign.DONE not in state  # not the page's own line at the top, out of view
-    ok, said = state[assign.NOTES][assign.DUTIES]
-    assert ok and said == "Published 1 draft: everyone in Roundup sees it now."  # a real singular
-    assign._remove_duties(_ctx_for(db), [duty])
-    assert state[assign.NOTES][assign.DUTIES] == (True, "Removed 1 duty.")
-    assign._remove_duties(SimpleNamespace(**{**vars(_ctx_for(db)), "view": SimpleNamespace(role="Volunteer")}),
-                          [int(db.rows("duties").iloc[0]["id"])])
-    assert state[assign.NOTES][assign.DUTIES][0] is False  # a refusal, in the same place
-
-
-def test_duties_offer_publish_only_when_a_ticked_duty_has_a_draft(monkeypatch):
-    import contextlib
-
-    import streamlit as st
-    drawn: list[str] = []
-    monkeypatch.setattr(st, "container", lambda **kw: contextlib.nullcontext())
-    monkeypatch.setattr(st, "button", lambda label, **kw: drawn.append(label))
-    monkeypatch.setattr(ui, "action_button", lambda kind, label, key, spoken="", **kw: drawn.append(label))
-    db = store.Store.open("sample")
-    published = [int(i) for i in db.rows("duties", status=store.PUBLISHED)["id"]
-                 if not assign._duty_changes(db, [int(i)])][:2]
-    assign.duty_actions(_ctx_for(db), published)
-    assert drawn == ["Open", "Remove 2"]  # nothing to publish: no greyed-out "Publish 0 drafts"
-    drawn.clear()
-    draft = db.add("duties", PM, "Invented duty", title="Invented duty", kind="barn", department="Equestrian",
-                   day="2026-12-18", start_time="08:00", end_time="09:00", staff_id="", location="",
-                   status="draft", created_by_role=PM)
-    assign.duty_actions(_ctx_for(db), [*published, draft])
-    assert drawn == ["Publish 1 draft", "Open", "Remove 3"]
-
-
 def test_the_duties_tab_says_what_its_buttons_did_inside_the_tab(monkeypatch):
-    at = open_as(monkeypatch, "assign", PM, None,
-                 **{assign.NOTES: {assign.DUTIES: (True, "Published 1 draft: everyone in Roundup sees it now.")}})
+    # Remove says it in its row's place (assignments.remove_duty, note(..., "asgdu-<n>")); a row gone since is
+    # said at the end of the list (assign.show_rest), never at the top of the page or in another tab.
+    said = "Removed: Invented duty, Fri Dec 18. It\u2019s off the schedule."
+    at = open_as(monkeypatch, "assign", PM, {"tab": "duties"}, **{assign.NOTES: {"asgdu-0": (True, said)}})
     assert errors(at) == []
     tabs = {t.label: t for t in at.tabs}
     duties = tabs["Duties"]
-    assert any("Published 1 draft" in m.value and "rb-done" in m.value for m in duties.markdown)
-    assert not any("Published 1 draft" in m.value for t in at.tabs if t.label != "Duties" for m in t.markdown)
+
+    def shown(m) -> str:
+        return m.value.replace("\u00a0", " ")  # a date is kept together on screen (ui.keep_together)
+    assert any(said in shown(m) and "rb-done" in m.value for m in duties.markdown)
+    assert not any(said in shown(m) for t in at.tabs if t.label != "Duties" for m in t.markdown)
 
 
 # ---------------------------------------------------------------------------
@@ -493,7 +450,7 @@ def test_the_script_clicks_a_name_in_whos_working_as_the_screen_says():
     flat = _flat(SCRIPT)
     assert "Tick the row of the instructor" not in flat
     assert "Click the name of the instructor who is on three things" in flat
-    assert home.WORKING_HINT.startswith("Click a person")
+    assert home.WORKING_HINT_PLANNER.startswith("Click a name")
 
 
 def test_the_script_promises_only_what_every_size_shows():
@@ -514,7 +471,7 @@ def test_the_script_promises_only_what_every_size_shows():
 def test_the_script_shows_the_best_fit_put_on_in_place():
     """The cycling club's Details: the best fit first, Assign and publish right there, Undo beside what it did."""
     flat = _flat(SCRIPT)
-    assert "**Details** opens on **How to fix**: the best fit" in flat
+    assert "**Details** opens on **What to do**, starting with **How to fix**: the best fit" in flat
     assert "Click **Assign and publish**: they're on the lesson at once" in flat and "**Undo**" in flat
     assert ui.ACTION_WORDS["Assign and publish"] == "publish" and ui.ACTION_WORDS["Undo"] == "undo"
 
@@ -557,7 +514,7 @@ def test_assign_and_publish_keeps_undo_only_when_it_closed_no_offer(monkeypatch,
     free = [s for s in ctx.snap.staff["staff_id"] if s not in ctx.volunteer_ids][:2]
     assert db.offer_shift(PM, ev["event_id"], "instructor", free)
     [box] = at.get("dialog")
-    [go] = [b for b in box.button if b.label == "Assign and publish"]
+    [go] = [b for b in box.button if b.label == "Assign and publish" and (b.key or "").endswith("-publish")]
     go.click().run()
     assert errors(at) == [] and reruns["rerun"] == 0
     assert set(db.rows("shift_offers")["status"]) == {store.OFFER_FILLED}

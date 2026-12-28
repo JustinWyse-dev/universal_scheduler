@@ -160,13 +160,13 @@ def booking_focus(ev) -> dict:
 
 def nothing_open(behind: bool = False, filtered: bool = False) -> str:
     """What 'What needs people' says when nothing is open. Behind a pop-up opened for one booking (named above
-    the tabs) it's "nothing else"; with some programs or kinds of need left out it says only what was checked,
-    so "every program has its instructor" is said only when every program and kind was."""
+    the tabs) it's "nothing else"; with some programs or needs left out (the program picker, the chips) it says only
+    what was checked, so "every program has its instructor" is said only when every program and need was."""
     if behind:
-        return ("Nothing else is open in this range for the programs and kinds of need picked." if filtered
+        return ("Nothing else is open in this range for the programs and needs picked." if filtered
                 else "Nothing else is open in this range.")
     if filtered:
-        return "Nothing open in this range for the programs and kinds of need picked."
+        return "Nothing open in this range for the programs and needs picked."
     return "Nothing open in this range: every program has its instructor, staff, volunteers and horses."
 
 
@@ -231,16 +231,23 @@ def volunteer_spots(events: pd.DataFrame, ski_volunteers: pd.DataFrame | None, f
       word (AM, PM, all day), and start and end are the ski sheet's half days (config.SKI_SHIFT_HALVES), to
       sort by.
 
-    Counts only, never who. Pure, so the TV board can use it too.
+    `what` is the booking's title in words (words.title), as every list of them says it. Counts only, never who.
+    Pure, so the TV board can use it too.
     """
     rows = []
     on = (events[(events["end"] > pd.Timestamp(first)) & (events["start"].dt.date <= last)]
           if events is not None and not events.empty else None)
     found = open_needs(on) if on is not None and not on.empty else pd.DataFrame(columns=COLUMNS)
-    for r in found[found["kind"] == "volunteers"].to_dict("records"):
+    found = found[found["kind"] == "volunteers"]
+    # Each booking's title in words (words.title: "EAL · Sample Elementary School" on the session sheet ->
+    # "Equine Assisted Learning · Sample Elementary School"), read from its own row.
+    rows_of = ({str(e["event_id"]): e for e in on[on["event_id"].astype(str).isin(found["event_id"].astype(str))]
+                .to_dict("records")} if not found.empty else {})
+    for r in found.to_dict("records"):
         whole = (r["end"] - r["start"]) >= pd.Timedelta(hours=14)
         rows.append({"date": max(r["date"], first), "start": r["start"], "end": r["end"],
-                     "when": "All day" if whole else rules.fmt_range(r["start"], r["end"]), "what": r["title"],
+                     "when": "All day" if whole else rules.fmt_range(r["start"], r["end"]),
+                     "what": _named(rows_of.get(str(r["event_id"])) or r),
                      "program": r["department"], "spots": int(r["count"]), "event_id": str(r["event_id"]),
                      "area": "", "shift": "", "role": ""})
     am, pm = C.SKI_SHIFT_HALVES["AM"], C.SKI_SHIFT_HALVES["PM"]
@@ -289,6 +296,15 @@ def sources_for(keys: tuple[str, ...], departments=None) -> tuple[str, ...]:
 # Who's free
 # ---------------------------------------------------------------------------
 FREE_COLUMNS = ["staff_id", "name", "role", "department", "status", "usual", "hours_this_week", "before", "after"]
+
+
+def _named(ev) -> str:
+    """A booking's title with its codes said in words ("FTB - Sample Rehab Partners" -> "Fat Tire Biking · Sample
+    Rehab Partners", words.title): the volunteer spots, and the bookings just before and after a free time."""
+    from . import words
+    return words.title(ev) or str(ev["title"])
+
+
 AT_WORK = "At work and free"
 BETWEEN = "Working that day, free then (adds hours)"  # "that day": the booking may be days away
 OFF_SHIFT = "Not working that day (adds hours)"
@@ -512,8 +528,8 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
         rows.append({"staff_id": p["staff_id"], "name": p["name"], "role": p["role"], "department": p["department"],
                      "status": AT_WORK if on_shift else (BETWEEN if evs else OFF_SHIFT), "usual": usual,
                      "hours_this_week": round(hours.get(p["staff_id"], 0.0), 1),
-                     "before": (f"{before[-1]['title']} until {rules.fmt_time(before[-1]['end'])}" if before else ""),
-                     "after": (f"{after[0]['title']} at {rules.fmt_time(after[0]['start'])}" if after else "")})
+                     "before": (f"{_named(before[-1])} until {rules.fmt_time(before[-1]['end'])}" if before else ""),
+                     "after": (f"{_named(after[0])} at {rules.fmt_time(after[0]['start'])}" if after else "")})
     out = pd.DataFrame(rows, columns=FREE_COLUMNS)
     if out.empty:
         return out

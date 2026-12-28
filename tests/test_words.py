@@ -382,16 +382,12 @@ NAMED = [form.format(code=code, name=p["name"]) for code, p in C.PROGRAMS.items(
 EXAMPLE = re.compile(r'code such as "[A-Z]{2,4}"')
 # Codes Roundup still writes on a page, each to be fixed with ui.program_words or roundup/words.py: (page, words beside
 # the code). The scan fails on an entry no page needs any more, so each comes off this list with its fix.
-# - ("calendar-cards", ""): the Calendar's cards (the event list calendar_view hands its calendar component) still say
-#   a booking's own title with its code ("AR - Morning Group"): calendar package, Wave 17.
 # - (page, PLACEHOLDER): a picker on that page still shows Streamlit's own "Choose options" or "Choose an option"
-#   (Dec 26, 2026: the Calendar's More filters, Staff & hours' Department and Role, Prepare files' Blackout days, My
-#   availability's dates you can't make it), for each page's own package to give words of its own. Conflicts' Rules
-#   picker says its own words since Wave 16.
+#   (Dec 26, 2026: Staff & hours' Department and Role, Prepare files' Blackout days, My availability's dates you can't
+#   make it), for each page's own package to give words of its own. Conflicts' Rules picker says its own words since
+#   Wave 16, and the Calendar's pickers and cards (its event list too) since Wave 17.
 PLACEHOLDER = "Choose options"
-NOT_YET: set[tuple[str, str]] = {("calendar-cards", ""),
-                                 *((page, PLACEHOLDER) for page in ("calendar", "staff", "prepare",
-                                                                    "my-availability"))}
+NOT_YET: set[tuple[str, str]] = {*((page, PLACEHOLDER) for page in ("staff", "prepare", "my-availability"))}
 # Streamlit's own words in an empty picker ("Choose options", "Choose an option"): a picker says what it picks.
 STREAMLIT_PLACEHOLDERS = ("Choose options", "Choose an option", "Choose or add options", "Choose or add an option")
 # The roles that plan read where the data's folder is, beside its mode on About the data (health._admin_words); a
@@ -628,8 +624,7 @@ def _card_words(card: dict) -> list[str]:
 def test_ski_lessons_and_both_tv_boards_show_no_code_alone(monkeypatch, data_words):
     """Ski lessons as a staff member and as a program manager, ?board=tv and ?board=ski-tv, on a sample weekday
     with lessons offsite: no program, department or resort code on its own ("Offsite at Deer Valley", "Deer Valley
-    1"), and no setting's name. The Calendar's cards (the event list it hands its component) are scanned too; they
-    are on NOT_YET until the calendar package (Wave 17)."""
+    1"), and no setting's name. The Calendar's cards (the event list it hands its component) are scanned too."""
     from datetime import datetime
 
     from .test_pages import _board
@@ -651,10 +646,7 @@ def test_ski_lessons_and_both_tv_boards_show_no_code_alone(monkeypatch, data_wor
     at = run_page(monkeypatch, "calendar", "Leadership", {"day": "2026-12-08"})
     assert errors(at) == [] and cards
     left = [w for c in cards for w in _card_words(c) if codes_in(w, data_words)]
-    if ("calendar-cards", "") in NOT_YET:
-        assert left, "fixed: take ('calendar-cards', '') off NOT_YET"
-    else:
-        assert left == []
+    assert left == []
 
 
 # ---------------------------------------------------------------------------
@@ -752,7 +744,7 @@ def test_the_assign_pop_up_and_change_this_booking_say_no_code_or_setting(monkey
     asked = {"event_id": e["event_id"], "kind": fixes.FORM_KIND[need["kind"]], "replaces": need["replaces"],
              "why": need["why"], "page": "calendar", "pick": "", "hit": ""}
     editing = {"event_id": e["event_id"], "page": "calendar", "field": "", "start": "", "end": ""}
-    for title, state, drawn in (("Assign", {ui.ASSIGN: asked}, ("Settles:", "Assign and publish")),
+    for title, state, drawn in (("Fill this booking", {ui.ASSIGN: asked}, ("Settles:", "Assign and publish")),
                                 ("Change this booking", {ui.EDIT: editing}, ("When", "Cancel"))):
         at = open_as(monkeypatch, "calendar", pm, query, **state)
         assert errors(at) == [], title

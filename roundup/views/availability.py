@@ -158,6 +158,10 @@ def _names(codes) -> str:
 
 _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some support",
                  "III": "Level III · one-to-one support"}
+# The Support level pickers show the level alone: a picked choice is drawn in a one-line box that can't wrap, and
+# "Level III · one-to-one support" is cut off in a narrow column. What each level means is in the picker's help.
+_SUPPORT_SHORT = {"I": "Level I", "II": "Level II", "III": "Level III"}
+SUPPORT_TIP = "Level I: mostly independent. Level II: some support. Level III: one-to-one support."
 
 
 def render(ctx: ui.Context) -> None:
@@ -190,8 +194,8 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
                                                          "that runs on these dates.")
         c = st.columns([1, 2, 2])
         size = c[0].number_input("Group size", min_value=1, max_value=200, value=8, step=1, key="avail_size")
-        support = c[1].selectbox("Support level", C.SUPPORT_LEVELS, format_func=lambda s: _SUPPORT_HELP[s],
-                                 key="avail_support")
+        support = c[1].selectbox("Support level", C.SUPPORT_LEVELS, format_func=lambda s: _SUPPORT_SHORT[s],
+                                 key="avail_support", help=SUPPORT_TIP)
         btype = c[2].selectbox("Booking type", C.BOOKING_TYPES, key="avail_type")
         st.form_submit_button("Find open times", type="primary")
     if not shown:
@@ -422,8 +426,8 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
         btype = top[2].selectbox("Booking type", C.GROUP_BOOKING_TYPES, key="gb_type")
         row = st.columns(4, vertical_alignment="bottom")
         size = row[0].number_input("Group size", min_value=1, max_value=200, step=1, key="gb_size")
-        support = row[1].selectbox("Support level", C.SUPPORT_LEVELS, format_func=lambda s: _SUPPORT_HELP[s],
-                                   key="gb_support")
+        support = row[1].selectbox("Support level", C.SUPPORT_LEVELS, format_func=lambda s: _SUPPORT_SHORT[s],
+                                   key="gb_support", help=SUPPORT_TIP)
         per_day = row[2].number_input("Most activities a day", min_value=1, max_value=6, step=1, key="gb_per_day")
         weekdays = row[3].checkbox("Weekdays only", key="gb_weekdays")
         st.markdown("**What the group needs**")

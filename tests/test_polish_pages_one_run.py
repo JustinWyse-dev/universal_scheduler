@@ -237,7 +237,10 @@ def test_publish_and_discard_write_in_the_click_and_say_so_where_the_draft_was(m
     at = run_page(monkeypatch, "assign", PM, {"tab": "drafts"})
     db = at.session_state["_rb_store_sample"]
     evs = data.load_snapshot("sample").events
-    later = evs[(evs["source"] != planning.SOURCE) & ~evs["all_day"].astype(bool)
+    # Two bookings still to come in the program manager's own program (My programs: Recreation): Wave 17's Drafts
+    # tab lists another program's drafts read-only, under their own heading, with no Publish or Discard.
+    assert at.session_state["view_depts"] == ["Recreation"]
+    later = evs[(evs["source"] != planning.SOURCE) & ~evs["all_day"].astype(bool) & (evs["department"] == "Recreation")
                 & (evs["start"] >= pd.Timestamp(pinned))].sort_values("start")
     ids = [db.add("assignments", PM, "Invented draft", event_id=e["event_id"], kind="equipment",
                   value=f"Invented kit {i}", status="draft", created_by_role=PM)

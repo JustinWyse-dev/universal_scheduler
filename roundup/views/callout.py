@@ -471,7 +471,8 @@ def _undo_mark(ctx: ui.Context) -> None:
     click added. Said where the done line was."""
     found = st.session_state.get(MARKED) or {}
     try:
-        ctx.store.undo_batch(ctx.view.role, found.get("batch"), by_key=_by_key(ctx.store))
+        # events_by_id: a shift that has started since is refused (store.STARTED), as every Undo refuses one
+        ctx.store.undo_batch(ctx.view.role, found.get("batch"), by_key=_by_key(ctx.store), events_by_id=ctx.by_id)
     except NotAllowed as e:
         assign.note(str(e), SAID, ok=False)
         return
@@ -662,7 +663,8 @@ def _save_all(ctx: ui.Context, staff_id: str, event_ids: list[str], publish: boo
 def _undo_all(ctx: ui.Context) -> None:
     found = st.session_state.get(ALL_DONE) or {}
     try:
-        ctx.store.undo_batch(ctx.view.role, found.get("batch"), by_key=_by_key(ctx.store))
+        # events_by_id: a shift that has started since is refused (store.STARTED), as every Undo refuses one
+        ctx.store.undo_batch(ctx.view.role, found.get("batch"), by_key=_by_key(ctx.store), events_by_id=ctx.by_id)
     except NotAllowed as e:
         assign.note(str(e), ALL_KEY, ok=False)
         return
@@ -806,7 +808,7 @@ def _fit_card(ctx: ui.Context, ev: dict, found, form: str) -> str:
                 + (f"<span class='rb-ff-fit'>{home_rail._words(reason[:1].upper() + reason[1:])}</span>" if reason
                    else "") + "</div>", unsafe_allow_html=True)
     if new is not None and not new.empty:
-        st.markdown(assign.problems_html(new, ""), unsafe_allow_html=True)
+        st.markdown(assign.problems_html(new, "", ctx), unsafe_allow_html=True)
     return str(person["staff_id"])
 
 

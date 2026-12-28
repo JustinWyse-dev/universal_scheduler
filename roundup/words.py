@@ -86,6 +86,14 @@ def title(ev, resources=None) -> str:
     etype = _text(_get(ev, "event_type"))
     if etype == "vehicle" and re.fullmatch(C.VEHICLE_PATTERN, code):
         name = vehicle(code, resources)
+        # The trip's words may lead with the program it carries ("B05- SH Winter Session 1 transport"): that
+        # program in words too ("Bus 05 · Sled Hockey · Winter Session 1 transport"). Initials stay as they are.
+        carried = re.match(r"^(?P<code>[A-Z]{2,4}(?:/[A-Z]{2,4})*)\s+(?P<more>\S.*)$", rest)
+        if carried and readiness.programs_said(carried.group("code")):
+            rest = readiness.named_title({"title": f"{carried.group('code')} - {carried.group('more')}",
+                                          "program_code": carried.group("code")})
+        elif re.fullmatch(r"[A-Z]{2,4}(?:/[A-Z]{2,4})*", rest) and readiness.programs_said(rest):
+            rest = readiness.programs_said(rest)  # "B05- AR": "Bus 05 · Archery"
     elif _KIND_CODES.get(code) == etype:
         name = kind(etype)
     else:

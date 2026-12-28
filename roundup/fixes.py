@@ -31,7 +31,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from . import config as C
-from . import needs, planning, rules, rulesettings, skicover
+from . import needs, planning, rules, rulesettings, skicover, words
 
 LIMIT = 4
 SAVED = "Saved as a draft; publish it from Assignments."
@@ -88,14 +88,20 @@ def _when(ev) -> str:
 
 
 def _title(ev) -> str:
-    t = str(ev.get("title") or "the booking")
-    return f"“{t if len(t) <= 50 else t[:47].rstrip() + '…'}”"
+    """A booking's name in a sentence, its codes in words (words.title: "AR - Morning Group" reads “Archery · Morning
+    Group”), whole: a sentence wraps, so a name is never cut short with "…"."""
+    return f"“{words.title(ev) or 'the booking'}”"
 
 
 def _short(ev) -> str:
-    """A booking's name short enough for a button."""
-    t = str(ev.get("title") or "the booking")
-    return t if len(t) <= 26 else t[:24].rstrip() + "…"
+    """A booking's name on a button ("Swap in Emery P. · Archery · Morning Group"), its codes in words, whole: a
+    button's words wrap between words, so its name is never cut short with "…". A van's or bus's trip is named by the
+    trip alone ("Move to Van 03 · School field trip", never "Move to Van 03 · Van 12 · School field trip"): its
+    vehicle is what the fix changes, and the line under the label names it."""
+    named = words.title(ev) or "the booking"
+    if str(ev.get("event_type") or "") == "vehicle" and named != str(ev.get("title") or ""):
+        return named.partition(" · ")[2] or named
+    return named
 
 
 def _week_hours(evs: list[dict], sid: str) -> float:
@@ -489,7 +495,7 @@ def _why_words(code: str, about, ev: dict) -> str:
     if code == rules.NOT_FREE_BUSY:
         if str(about.get("event_id")) == str(ev["event_id"]):
             return ""
-        return f"already on {about['title']} then ({rules.fmt_range(about['start'], about['end'])})"
+        return f"already on {words.title(about) or 'another booking'} then ({rules.fmt_range(about['start'], about['end'])})"
     if code == rules.NOT_FREE_HOURS:
         return f"would go over {float(about):g} hours this week"
     if code == rules.NOT_FREE_DAYS_OFF:
@@ -675,7 +681,9 @@ def need_of(ev: dict, hits=None, *, staff: pd.DataFrame | None = None,
     - kind: "instructor", "staff", "room", "vehicle", "horse" or "volunteers";
     - replaces: whom or what a pick takes the place of (a swap), "" to add one beside them;
     - why: plain words ("Wren G. is on time off then."), never a reason for time off or for not making a shift;
-    - settles: the keys of the hits on it a pick in that place would settle.
+    - settles: the keys of the hits on it a pick in that place would settle;
+    - check: True when only a check asks for it (a pick outside someone's usual hours, say): nothing is missing,
+      so it is said as a check ("ⓘ Check: …"), never as "No instructor".
 
     From needs.needs_of with time off in (away.py's mark): someone on it on time off then is a swap, so the
     time-off conflict settles with it; someone who said they can't make it is off it already, so the need is an
@@ -733,7 +741,7 @@ def need_of(ev: dict, hits=None, *, staff: pd.DataFrame | None = None,
         kind = form if form != "staff" else ("instructor" if ev.get("event_type") in C.PROGRAM_EVENT_TYPES
                                              and len(on) == 1 else "staff")
         out.append({"kind": kind, "count": 1, "replaces": what, "why": why_of(h, form, what, staff),
-                    "settles": [h["key"]]})
+                    "settles": [h["key"]], "check": h.get("severity") == "check"})
     order = {k: i for i, k in enumerate(NEED_KINDS)}
     return sorted(out, key=lambda x: order.get(x["kind"], len(order)))
 

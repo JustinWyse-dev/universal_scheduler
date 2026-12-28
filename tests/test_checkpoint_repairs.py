@@ -224,7 +224,7 @@ def test_the_script_has_the_live_tv_scene_and_leaderships_folded_to_do():
     flat = re.sub(r"\s+", " ", script)
     assert "| 5 | Live on the TV boards |" in flat and "## 5. Live on the TV boards" in flat
     scene = flat[flat.index("## 5. Live on the TV boards"):flat.index("## Close")]
-    for words in ("?board=tv", "**Offer it to 6 volunteers**", "**Pick it up**", "Just filled: Private lesson",
+    for words in ("?board=tv", "**Offer it to 14 volunteers**", "**Pick it up**", "Just filled: Private lesson",
                   "?board=ski-tv", "**Assign and publish**", "Just filled: Ski lesson"):
         assert words in scene, words
     assert "never by whom" in scene and "It never says to whom" in scene  # the board names nobody

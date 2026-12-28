@@ -35,10 +35,11 @@ def answerable(ev, now) -> bool:
 
 
 def words(ev) -> str:
-    """'IC - Winter Session 1, Thu Dec 17 at 3:45 PM'."""
+    """'Indoor Climbing · Winter Session 1, Thu Dec 17 at 3:45 PM': the booking named in words (ui.title_words, never
+    "IC - Winter Session 1"), as its done line and the change saved with it say it."""
     start = pd.Timestamp(ev["start"])
     at = "all day" if ev.get("all_day") else f"at {rules.fmt_time(start)}"
-    return f"{ev['title']}, {start:%a %b} {start.day} {at}"
+    return f"{ui.title_words(ev) or ev['title']}, {start:%a %b} {start.day} {at}"
 
 
 def state_chip(state: str) -> str:

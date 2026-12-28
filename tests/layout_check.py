@@ -1027,6 +1027,18 @@ DETECT_JS = r"""
       }
     }
 
+    // ---- cut: a one-line box whose words are wider than it (an <input>, which can't wrap: a select box's picked
+    // choice is drawn in one now). Its end is hidden and nothing shows that it is.
+    for (const el of doc.querySelectorAll('input')) {
+      const type = (el.getAttribute('type') || 'text').toLowerCase();
+      if (!['text', 'search'].includes(type) || !el.value || skipped(el) || !shown(el)) continue;
+      const B = R(el);
+      if (B.r - B.l < 2 || B.b - B.t < 2) continue;
+      const over = el.scrollWidth - el.clientWidth;
+      if (over > 1) report('cut', el, B, {text: clean(el.value).slice(0, 60), by: over,
+                                          detail: `${over} px of the box's words cut off (an input can't wrap)`});
+    }
+
     // ---- midword: a word of letters split across two lines
     const WORD = /[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu;
     for (const T of texts) {

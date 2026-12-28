@@ -80,7 +80,7 @@ def test_a_planner_sees_their_day_with_time_off_never_its_entry_or_reason():
         assert "This booking" in words and "Ski lesson · Z.Z." in words
         assert "On time off then" in words
         assert f"Time off, {rules.fmt_range(pd.Timestamp(f'{D} 08:00'), pd.Timestamp(f'{D} 10:00'))}" in words
-        assert "AR - Noon Group" in words and "No usual hours on file" in words
+        assert "Archery · Noon Group" in words and "No usual hours on file" in words  # its program in words
         assert "dentist" not in markup and "OFF" not in markup
 
 
@@ -139,7 +139,7 @@ def test_a_bar_carries_no_words_of_its_own():
     team, _ = day_panel.team_html(ctx, DAY)
     bars = re.findall(r'<button type="button" class="rb-dp-bar[^"]*"[^>]*>(.*?)</button>', team)
     assert bars and all(b == "" for b in bars)
-    assert re.search(r'data-mark="⚠︎" aria-label="AR - Afternoon Group, [^"]*Conflict"', html.unescape(team))
+    assert re.search(r'data-mark="⚠︎" aria-label="Archery · Afternoon Group, [^"]*Conflict"', html.unescape(team))
     assert day_panel.bar_mark(ctx, next(b for r in day_panel.assistant.day_rows(
         ctx.snap.events, ctx.snap.staff, ctx.plans, DAY, ["kim"]) for b in r.blocks)) == "⚠︎"
 
@@ -219,7 +219,8 @@ def test_both_panels_draw_in_a_page(monkeypatch):
     at = AppTest.from_function(_panel_app, default_timeout=60).run()
     assert not at.exception
     shown = " ".join(_text(m.value) for m in at.markdown)
-    assert "This booking" in shown and "Busy then: AR - Morning Group" in shown
+    # The booking it clashes with is named in words, as everywhere a booking is named ("AR - Morning Group").
+    assert "This booking" in shown and "Busy then: Archery · Morning Group" in shown and "AR - " not in shown
     assert "2 of 41 hours this week" in shown or "2 of 41 hours in the week of" in shown
     assert "Everyone shown" in shown and "1 of 2 busy then" in shown
     assert "Light band: usual hours." in shown

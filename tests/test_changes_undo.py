@@ -433,6 +433,19 @@ def test_h_older_lines_that_name_no_row_are_counted_one_each_in_words():
     assert [(x["summary"], x["count"]) for x in found] == [("Added 2 change requests", 2)]
 
 
+def test_a_mark_out_reads_by_its_first_answer_never_added_2_shift_answers():
+    """Someone called out writes one answer per shift in one click: the line says whose and which, by the first
+    and how many more (changes.SAID_EACH), as each answer's own words do."""
+    db = fresh()
+    face = db.as_person("k1")
+    with face.batch():
+        face.decline_shifts(PM, "", "ash-ridge", ["group", "second"],
+                            summaries={"group": "Ash R. can't make it: Archery · Group", "second": "Ash R. can't make it: B"})
+    found = changes.lines(changes.mine(read(db), role=PM, by_key="k1", now=NOW))
+    assert [x["summary"] for x in found] == ["Ash R. can't make it: Archery · Group (and 1 more)"]
+    assert "shift answers" not in found[0]["summary"]
+
+
 def test_every_table_has_words():
     assert {t for t in rstore.TABLES if t not in ("audit_log", *rstore.QUIET_TABLES)} <= set(changes.TABLE_WORDS)
 
@@ -564,3 +577,70 @@ def test_a_person_put_on_a_booking_whose_offers_then_closed_as_filled_has_no_und
     assert not changes.may_undo(rows[rows["id"] == aid].iloc[0].to_dict(), PM, "", NOW, by_id())
     with pytest.raises(NotAllowed, match=rstore.OFFERS_CLOSED):
         db.undo(PM, aid, now=NOW, events_by_id=by_id())
+
+
+def _signin_headers(email: str, role: str = "Roundup.ProgramManager") -> dict[str, str]:
+    """The headers App Service would send for an invented signed-in person."""
+    import base64
+    import json
+
+    from roundup import auth
+    claims = [{"typ": "name", "val": email.split("@")[0].title()}, {"typ": "roles", "val": role}]
+    body = {"auth_typ": "aad", "claims": claims, "name_typ": "name", "role_typ": "roles"}
+    return {auth.PRINCIPAL_HEADER: base64.b64encode(json.dumps(body).encode()).decode("ascii"),
+            auth.PRINCIPAL_NAME_HEADER: email}
+
+
+def test_the_page_store_is_the_signed_in_persons_face_and_the_plain_store_with_sign_in_off(monkeypatch):
+    """ui.signed_in_store (what ui.context writes through): with sign-in off it is the store itself; with sign-in on
+    each person's face carries their one-way tag, never their address, and an admin's face keeps its mark too."""
+    from roundup import auth
+    db = fresh()
+    monkeypatch.delenv(auth.AUTH_ENV, raising=False)
+    assert ui.signed_in_store(db) is db and ui.signed_in_store(None) is None
+    monkeypatch.setenv(auth.AUTH_ENV, "azure")
+    for email in ("pm.one@example.org", "pm.two@example.org"):
+        monkeypatch.setattr(auth, "request_headers", lambda e=email: _signin_headers(e))
+        face = ui.signed_in_store(db)
+        assert type(face).BY_KEY == auth.signin_key(auth.current_user()) and "example" not in type(face).BY_KEY
+        assign_staff(face, "group" if email.startswith("pm.one") else "third")
+    keys = read(db)["by_key"].tolist()
+    assert len(set(keys)) == 2 and "" not in keys
+    admin = ui.signed_in_store(ui.admin_store(db))
+    assert type(admin).BY_ADMIN and type(admin).BY_KEY == auth.signin_key(auth.current_user())
+
+
+def test_two_program_managers_signed_in_to_the_running_app_write_with_different_tags(monkeypatch):
+    """L2 in a running app (ROUNDUP_AUTH=azure, fake headers): ui.context hands each page its person's face, so two
+    program managers' changes carry two tags; with sign-in off the page writes with none."""
+    from streamlit.testing.v1 import AppTest
+
+    from roundup import auth
+
+    from .test_pages import RUNNER, errors
+    faces = []
+    real = Store.as_person
+
+    def spy(self, key):
+        faces.append(str(key or ""))
+        return real(self, key)
+    monkeypatch.setattr(Store, "as_person", spy)
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "find")
+
+    def run(email: str | None) -> None:
+        if email is None:
+            monkeypatch.delenv(auth.AUTH_ENV, raising=False)
+        else:
+            monkeypatch.setenv(auth.AUTH_ENV, "azure")
+            monkeypatch.setattr(auth, "request_headers", lambda: _signin_headers(email))
+        at = AppTest.from_file(RUNNER, default_timeout=120)
+        at.run()
+        assert errors(at) == []
+    run("pm.one@example.org")
+    one = faces[-1]
+    run("pm.two@example.org")
+    two = faces[-1]
+    assert one and two and one != two and "example" not in one + two
+    before = len(faces)
+    run(None)
+    assert all(face == "" for face in faces[before:])  # nobody signed in: the plain store, no face with a tag

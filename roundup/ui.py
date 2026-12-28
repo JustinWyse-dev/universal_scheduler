@@ -850,6 +850,17 @@ def admin_store(db: rstore.Store | None) -> rstore.Store | None:
     return face
 
 
+def signed_in_store(db: rstore.Store | None, user: auth.User | None = None) -> rstore.Store | None:
+    """`db` as the signed-in person writes to it (Store.as_person on auth.signin_key, a one-way tag, never a name):
+    their changes carry the tag in the audit log, so Your changes and Undo know whose they are, two program managers
+    apart. With sign-in off nobody is signed in and it is `db` itself, untouched (a store a test wraps stays wrapped).
+    It composes with an admin's face (admin_store first). None stays None."""
+    if db is None:
+        return None
+    key = auth.signin_key(auth.current_user() if user is None else user)
+    return db.as_person(key) if key else db
+
+
 SOON_DAYS = 7  # "View as" opens on someone with a booking from the day shown through this many days on
 
 
@@ -916,7 +927,10 @@ def _sidebar_view(staff: pd.DataFrame, mode: str, soon=frozenset()) -> View:
         if team.empty:
             st.caption("No staff found on the shared calendars.")
         else:
-            labels = dict(zip(team["staff_id"], team["name"] + " · " + team["role"]))
+            # Each with their role ("Pat Example · instructor"); with larger text the name alone, which the
+            # sidebar's one-line box holds whole (a picked choice can't wrap).
+            labels = dict(zip(team["staff_id"], team["name"] if text_scale() > 1.0 else
+                              team["name"] + " · " + team["role"]))
             sid = st.selectbox("Person", list(labels), index=_first_on_soon("view_person", list(labels), soon),
                                format_func=labels.get, key="view_person")
             view.staff_id, view.staff_name = sid, dict(zip(team["staff_id"], team["name"]))[sid]
@@ -978,6 +992,7 @@ def context() -> Context:
     db = open_store(mode)
     if view.admin:
         db = admin_store(db)  # saved as the role viewed as, marked "(admin)" in the audit log
+    db = signed_in_store(db)  # with sign-in on, each change carries its person's one-way tag (Your changes, Undo)
     version = db.version()  # before the plans are read: a write in between only means reading them again (fresh)
     key = plans_key(db.fingerprint(), rstore.can(view.role, "publish"))  # likewise never newer than the plans
     snap, violations, attention, plans = load_planned(mode, view.role, db)
@@ -3373,7 +3388,7 @@ def _best_fit(ctx: Context, ev, key: str) -> bool:
                 f"{html.escape(keep_together(fixes.about(person)))}.{html.escape(keep_together(swap))}",
                 unsafe_allow_html=True)
     st.markdown(assign_view.problems_html(new, (f"Putting {first} in {who}'s place" if instead else f"Adding {first}")
-                                          + " breaks no rule Roundup checks."), unsafe_allow_html=True)
+                                          + " breaks no rule Roundup checks.", ctx), unsafe_allow_html=True)
     asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": instead}
     what = name + (f" instead of {name_or_someone(ctx, instead, short=False)}" if instead else "")
     summary = f"{what} on {ev['title']} ({assign_view.when(ev)})"
@@ -3426,7 +3441,7 @@ def _free_rows(ctx: Context, ev, ranked: list[dict], key: str) -> None:
         assign_view._open_assign(eid, "staff", repl, why, pick=staff_id)
     with st.container(key=f"rb_free_rows_{wkey(key, eid)}"):
         for p in ranked:
-            needs_view._person_row(p, wkey("free", key, eid), ctx.levels, on_assign, str(evd["title"]))
+            needs_view._person_row(p, wkey("free", key, eid), ctx.levels, on_assign, title_words(evd, ctx))
 
 
 def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
@@ -3608,86 +3623,11 @@ def _booking_actions(ev, ctx: Context, key: str) -> None:
 
 
 def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
-    """Full details for one event: what, when, where, who, any problems with a fix, and links. `fit`: shown on its
-    own, so a booking that needs someone gets its best fit first (status_panel)."""
-    cals = ev.get("cals") or [ev.get("cal", "other")]
-    chips = "".join(cal_chip(k) for k in cals)
-    badge = "" if ev["status"] == "confirmed" else status_badge(ev["status"])
-    st.markdown(f"{chips}{badge}<span class='rb-muted'>{html.escape(kind_line(ev, cals))}</span>",
-                unsafe_allow_html=True)
-    status_panel(ev, ctx, key, fit=fit)
-    named = who(ev, ctx, short=False)
-    rows = [("When", when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]
-    staffing, total = _staff_rows(ev, ctx, named["teach"])
-    rows += staffing
-    rows.append((people.WORDS["vol"], volunteering_words(ev, ctx, named["vol"])))
-    if ev["event_type"] == "individual lesson" and named["part"]:
-        initials = "." in "".join(named["part"])
-        rows.append((people.WORDS["part"], ", ".join(named["part"]) + (" (initials only)" if initials else "")))
-    if pd.notna(ev["capacity"]):
-        left = ev["spots_remaining"]
-        spots = "" if pd.isna(left) else (f" · overbooked by {int(-left)}" if left < 0 else
-                                          f" · {int(left)} spot{'s' if left != 1 else ''} left")
-        booked = int(ev["booked"]) if pd.notna(ev["booked"]) else "?"
-        rows.append(("Signed up", f"{booked} of {int(ev['capacity'])}{spots}"))
-    elif pd.notna(ev["booked"]):
-        label = {"ski_schedule": "On the roster", "equestrian_schedule": "Riders"}.get(ev["source"], "People")
-        rows.append((label, f"{int(ev['booked'])}" + (" (estimate)" if ev["status"] == "estimate" else "")))
-    rows += total
-    if ev["group_name"]:
-        rows.append((people.WORDS["part"], ev["group_name"]))
-    if ev["program"] and ev["program"] != ev["title"]:
-        rows.append(("Program", ev["program"]))  # its name, never its code (names everywhere, owner Dec 23, 2026)
-    rows += [("Vehicles", ", ".join(ev["vehicles"])),
-             ("Horses" if ev["source"] == "equestrian_schedule" else "Equipment", ", ".join(ev["equipment"])),
-             ("Notes", people.shown_notes(ev, ctx.roster, ctx.volunteer_names_ok, plans=ctx.plans))]
-    if ev["parse_confidence"] != "high":
-        rows.append(("Please check", "Some details were read from the entry's wording, so check the original if "
-                                     "anything looks off."))
-    from .views import edit
-    if not edit.detail_rows(ctx, ev, rows, key):  # a role that assigns: each field's row opens its control in place
-        st.markdown(_kv(rows), unsafe_allow_html=True)
-    planner = plans_here(ctx)
-    v, a = problems_for(ctx, ev["event_id"])
-    if not planner:
-        # Only the hits this role sees on Conflicts (never a colleague's hours, days off or time off), without
-        # the planners' fixes and checks.
-        seen = ctx.scoped_violations
-        v = v[v["key"].isin(set(seen["key"]))] if not v.empty and not seen.empty else v.iloc[0:0]
-        a = a.iloc[0:0]
-    if not v.empty or not a.empty:
-        st.markdown(_problems_html(v, a, steps=planner), unsafe_allow_html=True)
-    planned = plan_lines(ev, ctx)
-    if not plan_block(ev, ctx, key) and planned:  # plan_block: with Undo beside what a role that assigns may take back
-        items = "".join(f"<li>{status_badge(s) if s != 'published' else ''}{html.escape(t)}</li>" for s, t in planned)
-        st.markdown(f"<div class='rb-plans'><strong>Planned in Roundup</strong><ul>{items}</ul></div>",
-                    unsafe_allow_html=True)
-    _booking_actions(ev, ctx, key)
-    # The Salesforce offerings this row shows (each booking once: their sign-ups are on this row).
-    sold = [ctx.by_id[h] for h in ctx.twin_pairs.get(ev["event_id"], ()) if h in ctx.by_id]
-    if ctx.can("change_requests") and PAGES.get("prepare") is not None:
-        from .exports.change_requests import target_of
-        asked = next((e for e in (ev, *sold) if target_of(e) is not None), None)
-        if asked is not None:
-            st.page_link(PAGES["prepare"], label="Ask Salesforce for a change to this", icon=":material/edit_note:",
-                         query_params={"cr": str(asked["event_id"])})
-    if planner:
-        teams = rules.who_needs_to_know(ev, ctx.snap.staff)
-        st.markdown(f"<span class='rb-muted'><strong>Who needs to know:</strong> {html.escape(' · '.join(teams))}"
-                    "</span>", unsafe_allow_html=True)
-    links = st.columns([1, 1, 1.4], vertical_alignment="center")
-    if ev["web_link"]:
-        links[0].link_button(f"Open in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}", ev["web_link"],
-                             key=wkey("src", key, ev["event_id"]), icon=":material/open_in_new:")
-    board = board_link(ev)
-    if board and PAGES.get("programs") is not None:
-        links[1].page_link(PAGES["programs"], label=board[1], icon=":material/view_timeline:",
-                           query_params={"cal": board[0], "day": ev["start"].date().isoformat()})
-    if ctx.snap.mode == "sample":
-        note = " · sample event, so there's nothing to open in Outlook or Salesforce"
-    else:
-        note = f" · record {ev['source_id']}" if ev["source_id"] and not ev["web_link"] else ""
-    links[2].caption(f"Source: {source_label(ev)}{' · sign-ups from Salesforce' if sold else ''}{note}")
+    """Full details for one booking: views/details.draw, the same Details whichever page opened it (status line,
+    What to do, the facts, History in Roundup, the buttons). `fit`: shown on its own, so a booking that needs someone
+    gets its best fit first; False in a list of several."""
+    from .views import details
+    details.draw(ctx, ev, key=key, page=(st.session_state.get(details.DIALOG) or {}).get("page", ""), fit=fit)
 
 
 def volunteering_words(ev, ctx: Context, listed: list[str]) -> str:
@@ -4758,10 +4698,9 @@ def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
         subsection(title_words(ev, ctx))  # the program in words ("Archery · Morning Group"), never its code
         event_detail(ev, ctx, key="dlg", fit=True)
         return
-    subsection(heading or f"{len(evs)} events")
-    st.caption("Open any one for details, who needs to know and a link to the source." if plans_here(ctx)
-               else "Open any one for details and a link to the source.")
-    event_expanders(evs, ctx, key="dlg", limit=80)
+    subsection(heading or f"{len(evs)} bookings")
+    from .views import details
+    details.many(ctx, ids, heading=heading, key="dlg")  # each a row that opens its Details here, with Back
 
 
 # Boards on Program schedules are HTML tables (a grid of Streamlit buttons would lose the row and column

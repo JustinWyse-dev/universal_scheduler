@@ -220,3 +220,16 @@ def test_an_items_number_and_mark_sit_side_by_side_with_the_booking_beside_them(
                      found)
     text = found[found.index("rb-ff-text"):]
     assert "rb-st" not in text and "data-rb-open" in text and "Move one booking." in text
+    assert "<span class='rb-sr'> Conflict</span>" in found
+
+
+def test_a_screen_reader_hears_no_instructor_once_in_fix_first():
+    """Wave 16 left this: the mark's hidden word and the item's own words both said "No instructor"."""
+    it = fixfirst.Item(1, fixfirst.INSTRUCTOR, ("e1",), "Archery \u00b7 Morning Group, 10:30 AM", "No instructor.",
+                       fixfirst.MARKS[fixfirst.INSTRUCTOR])
+    found = home_rail.item_html(it)
+    spoken = re.sub(r"<span aria-hidden='true'>[^<]*</span>", "", found)
+    assert len(re.findall("No instructor", re.sub(r"<[^>]+>", " ", spoken))) == 1
+    staff = fixfirst.Item(2, fixfirst.STAFF, ("e2",), "Front desk, 8:00 AM", "Needs 1 more staff.",
+                          fixfirst.MARKS[fixfirst.STAFF])
+    assert "Needs people" not in home_rail.item_html(staff)

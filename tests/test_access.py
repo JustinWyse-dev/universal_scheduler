@@ -349,19 +349,14 @@ def test_roomy_calendar_gives_days_room_and_compact_fits_the_screen(monkeypatch)
     assert "min-width: calc" not in calendar_view._spacing_css("Week")
 
 
-def test_every_calendar_card_names_its_program_in_words():
-    """Colors alone never tell programs apart: each card starts with its program's name."""
+def test_no_calendar_card_carries_a_tag_its_color_bar_and_my_calendars_are_the_key():
+    """No card carries a calendar tag ("REC", "SKI"): its color bar does, its words name the program, and My
+    calendars is the key (Wave 17)."""
     from roundup.views import calendar_view
-    css = calendar_view._tag_css()
-    for key in C.CALENDARS:
-        tag = calendars.tag(key)
-        assert tag and len(tag) <= 16 and tag == tag.strip()
-        assert f'.fc-timegrid-event.rb-cal-{key} .fc-event-title::before {{ content: "{tag}"; }}' in css
-        assert f".fc-daygrid-event.rb-cal-{key} .fc-event-title::before" in css
+    css = calendar_view._short_css() + calendar_view._daygrid_css("Month") + calendar_view._daygrid_css("Week")
+    assert "::before" not in css and not hasattr(calendar_view, "_tag_css")
     assert calendars.tag("ski") == "Ski" and calendars.tag("equestrian") == "Equestrian"
     assert calendars.tag("no-such-calendar") == calendars.tag("other")
-    # A narrow card ends the name in "…" instead of splitting a word.
-    assert "text-overflow: ellipsis" in css and "white-space: nowrap" in css
 
 
 VIEWS = Path(__file__).resolve().parents[1] / "roundup" / "views"
@@ -401,8 +396,9 @@ def test_department_chips_say_the_full_name_to_screen_readers():
     assert 'aria-hidden="true"' in chip  # the short tag isn't read out as well
 
 
-# Parts of a page in a module of their own, and the page that draws them (Home, round 2: the chip line).
-DRAWN_BY = {"chips.py": "manager_home.py"}
+# Parts of a page in a module of their own, and the page that draws them (Home, round 2: the chip line; Wave 17:
+# Assignments' planning parts, whose page is views/assignments.py).
+DRAWN_BY = {"chips.py": "manager_home.py", "assign.py": "assignments.py"}
 
 
 def test_every_page_that_opens_details_shows_them():
@@ -507,3 +503,24 @@ def test_master_row_is_ticked_only_when_all_are_on_and_its_label_is_plain(monkey
     assert state[ui.group_key(group)] is True
     # The label is also the spoken name: no markdown stars to be read out.
     assert labels[-1] == f"{group} · all on" and "*" not in "".join(labels)
+
+
+@pytest.mark.parametrize("text", ["default", "xlarge"])
+def test_view_as_names_each_person_whole_with_larger_text(monkeypatch, text):
+    """The sidebar's Person picker draws the one picked in a one-line box that can't wrap: "Alpine Powder ·
+    instructor" was cut off at 1366 px with extra-large text (layout_check). With larger text each choice is the
+    name alone; at the usual size it keeps the role."""
+    from streamlit.testing.v1 import AppTest
+
+    from roundup import ui
+
+    from .test_pages import RUNNER, errors
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "find")
+    at = AppTest.from_file(RUNNER, default_timeout=120)
+    at.session_state["view_role"] = "Staff member"
+    at.session_state[ui.ACCESS_KEY] = Settings(text=text)
+    at.run()
+    assert errors(at) == []
+    choices = at.selectbox(key="view_person").options
+    with_role = [c for c in choices if " · " in c]
+    assert choices and (with_role == [] if text == "xlarge" else len(with_role) == len(choices))

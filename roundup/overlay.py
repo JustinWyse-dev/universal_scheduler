@@ -70,10 +70,13 @@ def block_of(ev, all_blocks: list[Block]) -> str:
 
 def _short(ev) -> str:
     """What an item says: its program in words and its group ("Archery · Afternoon Group",
-    readiness.programs_said); the code only when Roundup knows no name for it."""
+    readiness.programs_said); the code only when Roundup knows no name for it. A title from a sheet, Salesforce or
+    GoMeddo already says what it is, unless it starts with its own code (the school district's "TB - Ridge Middle"
+    reads "Teambuilding · Ridge Middle", words.title)."""
     code = ev.get("program_code") or ""
     if ev["source"] != "outlook" or not code:
-        return ev["title"]  # sheet, Salesforce and GoMeddo titles already say what it is
+        from . import words
+        return words.title(ev) or ev["title"]
     rest = ev.get("group_name") or ev["title"]
     if code and rest.startswith(code):
         rest = rest[len(code):].lstrip(" -–·")

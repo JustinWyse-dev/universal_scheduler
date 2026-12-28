@@ -69,11 +69,14 @@ HELP: dict[str, Help] = {
         "in Roundup. Riders, participants and notes are never searched."),
     "calendar": Help(
         "What is on, when and where, on every calendar you pick.",
-        ("Pick the calendars and the view: Day, Work week, Week, Month or Agenda.",
-         "Click an event for who is on it and what it still needs.",
+        ("Pick the calendars and the view: Day, Work week, Week, Month or Agenda. The “On screen:” chips are "
+         "the key and count what is shown; pick one to see only those cards. On a phone they sit under Filters.",
+         "Click a booking for who is on it and what it still needs. On Day, Staff lanes shows each person's day "
+         "instead; a ski group's count lists its lessons that need an instructor, each with Find someone.",
          "Program managers and Leadership fill and change a booking from its details: Find an instructor (or a "
-         "room, or a horse) opens Assign right there, the best picks first; click When, Where or Teaching, or "
-         "Change this booking for several at once. On a computer, drag it to a new time in Day, Work week or Week."),
+         "room, or a horse) opens Fill this booking right there, the best picks first; click When, Where or "
+         "Teaching, or Change this booking for several at once. On a computer, drag it to a new time in Day, Work "
+         "week or Week. Leadership's Week opens on what needs attention; Show all shows everything."),
         "The shared Outlook calendars and Salesforce bookings, as of the time in the header, plus changes made in "
         "Roundup. A change made in Roundup is saved in Roundup only: someone changes Outlook or Salesforce too."),
     "programs": Help(
@@ -95,17 +98,19 @@ HELP: dict[str, Help] = {
         "made on the sheets."),
     "needs": Help(
         "Which lessons still need an instructor, staff, volunteers or a horse.",
-        ("Start with No instructor: those lessons can't run.",
-         "Use Who could cover to find someone who is free: Assign beside a name shows their day and what putting "
-         "them on it breaks, right under them.",
-         "Offer an open shift: the first person to confirm gets it. A volunteer spot goes through the volunteer "
-         "team, who decide what goes out."),
+        ("Pick a chip to list only that kind of need; How soon says when they fall. No instructor comes first: "
+         "those lessons can't run.",
+         "Assign puts the best fit on it in one pop-up; Other choices lists everyone free, each with why.",
+         "Who's free opens on the next time something needs someone: Assign beside a name. Offer an open shift: "
+         "the first person to confirm gets it. A volunteer spot goes through the volunteer team, who decide what "
+         "goes out."),
         "Worked out from the schedule: what each lesson needs against who is on it."),
     "callout": Help(
         "Which shifts someone who called out leaves, and who could cover each.",
-        ("Pick who called out and the days they'll miss.",
-         "Mark them out of every shift then at once: nobody is asked why.",
-         "Under each shift, Assign beside a name and publish: it's on Home at once."),
+        ("Pick who called out (the people working today come first) and the days they'll miss.",
+         "Mark them out: one button for every shift then, with time off if you need it. Nobody is asked why.",
+         "Assign each shift's best fit, or Assign all and review them first. Undo takes back a click that was a "
+         "mistake."),
         "The shared calendars and program sheets, Roundup's own plans, and the same staff rules as Open needs: "
         "no other booking then, weekly hours, days off and time off."),
     "my": Help(
@@ -129,11 +134,12 @@ HELP: dict[str, Help] = {
          "each booking it leaves without an instructor or staff."),
         "Answers people give on My availability, kept in Roundup."),
     "assign": Help(
-        "Who is on each lesson and duty, and what a change would break.",
-        ("Your changes comes first: what you changed today or this week, newest first, each opening its booking, "
-         "with Undo on an assignment.",
-         "Pick a lesson or duty and put someone on it, and read the warnings before you save.",
-         "Publish drafts so they reach Home and the TV board."),
+        "What is waiting to be published, what you changed, and the duties.",
+        ("Drafts: Publish the ones that are clear, so they reach Home and the TV board; Review lists only the ones "
+         "with a conflict.",
+         "Your changes: what you changed today or this week, newest first, each with See it, and Undo where it "
+         "still works.",
+         "Duties: change or remove a duty, this week or next. Finding people for a booking is on Open needs."),
         "The schedule, plus plans saved in Roundup. Nothing is written to Outlook or Salesforce."),
     "prepare": Help(
         "Files to upload to HandsOn Connect, GoMeddo or Salesforce, made from Roundup's plans.",

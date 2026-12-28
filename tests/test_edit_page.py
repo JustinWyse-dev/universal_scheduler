@@ -229,3 +229,59 @@ def test_on_a_phone_the_grid_shows_the_hours_around_the_booking():
     _, narrow, _, _ = edit.assistant_html(ctx, ev, prop, staff, rooms, narrow=True)
     span_h = (pd.Timestamp(ev["end"]).ceil("h") - pd.Timestamp(ev["start"]).floor("h")) / pd.Timedelta(hours=1)
     assert narrow <= (span_h + 4) * 4 and narrow <= wide
+
+
+def test_a_room_closed_all_day_never_stretches_the_grid_to_midnight(monkeypatch):
+    """A closure (or a stay) that fills the day says nothing about which hours to show: the grid keeps the working
+    day, as time off all day does (assistant.hours), and draws the closure across it. Before, a room closed all day
+    stretched Everyone's day from 12 AM, the booking a sliver in it. And the pop-up names the booking in words."""
+    from roundup import assistant
+    ctx = _planned()
+    ev = _lesson(ctx)
+    prop = assistant.Proposed(pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"]), ev["title"], ev["event_id"],
+                              ev["event_type"])
+    staff = edit.current(ctx, ev, "staff")
+    day = pd.Timestamp(prop.start.date())
+    whole = assistant.Block("shut", "Closed · floor refinishing", day, day + pd.Timedelta(days=1), "other", "closure")
+    part = assistant.Block("early", "Closed early", day + pd.Timedelta(hours=5), day + pd.Timedelta(hours=6), "other",
+                           "closure")
+    _, plain, _, _ = edit.assistant_html(ctx, ev, prop, staff, [])
+    monkeypatch.setattr(edit, "_resource_blocks", lambda *a, **k: [whole])
+    grid, closed, _, _ = edit.assistant_html(ctx, ev, prop, staff, [("room", "MPR3")])
+    assert closed == plain < 24 * 4 and "Closed · floor refinishing" in grid
+    monkeypatch.setattr(edit, "_resource_blocks", lambda *a, **k: [part])
+    _, early, _, _ = edit.assistant_html(ctx, ev, prop, staff, [("room", "MPR3")])
+    assert early > plain  # a closure for part of the day still shows its hours
+    assert edit._fills_the_day(whole, day.date()) and not edit._fills_the_day(part, day.date())
+
+
+def test_move_it_and_a_drag_open_change_this_booking_saying_what_it_was_opened_to_fix(monkeypatch):
+    """Conflicts' Move it passes the conflict's headline and rule (edit.top_line marks it), and so does a Calendar drag
+    of a card with an open conflict (calendar_view.drag_whys); a card with none opens with no top line."""
+    import streamlit as st
+
+    from roundup import clash
+    from roundup.views import conflicts
+    ctx = _planned()
+    hits = ctx.violations[ctx.violations["severity"] == "conflict"]
+    hit = next(h for h in hits.to_dict("records") if any(str(i) in ctx.by_id for i in h["event_ids"]))
+    eid = next(str(i) for i in hit["event_ids"] if str(i) in ctx.by_id)
+    seen = {}
+    with monkeypatch.context() as m:
+        m.setattr(st, "session_state", seen, raising=False)
+        conflicts._move_it(eid, "conflicts", clash.headline(hit, ctx.by_id), str(hit["rule_id"]))
+    assert seen[edit.EDIT]["why"] == clash.headline(hit, ctx.by_id) and seen[edit.EDIT]["rule"] == hit["rule_id"]
+    assert edit.top_line(ctx, ctx.by_id[eid], seen[edit.EDIT]["why"], hit["rule_id"]).startswith("⚠︎ Conflict: ")
+    hit_ids = {str(i) for ids in ctx.violations["event_ids"] for i in (ids or ())}
+    calm = next(e for e in ctx.snap.events["event_id"].astype(str)
+                if not hit_ids & {e, *map(str, ctx.twin_pairs.get(e, ()))})
+    whys = calendar_view.drag_whys([{"id": eid, "editable": True}, {"id": calm, "editable": True},
+                                    {"id": eid + "-not-dragged"}], ctx)
+    assert list(whys) == [eid] and whys[eid][0] and whys[eid][1]
+    state = {"callback": "eventChange", "eventChange": {"event": {"id": eid, "start": "2026-12-16T15:00:00Z",
+                                                                  "end": "2026-12-16T16:00:00Z"}}}
+    seen = {}
+    with monkeypatch.context() as m:
+        m.setattr(st, "session_state", seen, raising=False)
+        calendar_view._handle_click(state, {}, None, whys)
+    assert seen[edit.EDIT]["why"] == whys[eid][0] and seen[edit.EDIT]["rule"] == whys[eid][1]

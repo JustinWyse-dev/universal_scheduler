@@ -536,9 +536,12 @@ def _filters(ctx: ui.Context, day_live: pd.DataFrame, program: str) -> tuple[set
 
 
 def may_open_tab(ctx: ui.Context, tab: str) -> bool:
-    """May this viewer open that tab of Program schedules (programs._role_tabs for their role)? A link to a tab they
-    can't open is never drawn."""
+    """May this viewer open that tab of Program schedules (programs._role_tabs for their role; the ski Calendar only
+    once the team's calendar is connected, programs.ski_calendar_connected)? A link to a tab they can't open is never
+    drawn."""
     label = {"day": "Day", "week": "Week", "audit": "Audit", "horses": "Horses"}.get(tab, tab[:1].upper() + tab[1:])
+    if label == "Calendar" and not programs.ski_calendar_connected():
+        return False
     return bool(programs._role_tabs(ctx, [label]))
 
 

@@ -1639,7 +1639,35 @@ def drag_events(fc_events: list[dict], ctx: ui.Context, view: str) -> list[dict]
     return out
 
 
-def _handle_click(state, blocks: dict[str, dict], needy: dict[str, list[str]] | None = None) -> None:
+def drag_whys(fc_events: list[dict], ctx: ui.Context) -> dict[str, tuple[str, str]]:
+    """What a drag is likely made to fix: for each card a planner may drag (editable) with an open conflict, or else
+    a check, on it or a twin it shows, that hit's headline and rule, so Change this booking opens saying it ("⚠︎
+    Conflict: Move one of Rowan D.'s two bookings at 12:45 PM.", edit.top_line). Worked out as the calendar is drawn:
+    the drop's callback has no context."""
+    v = ctx.violations
+    if v is None or v.empty:
+        return {}
+    from .. import clash
+    gone = ui.dismissed()
+    hits: dict[str, list[dict]] = {}
+    for h in v[v["severity"].isin(("conflict", "check"))].to_dict("records"):
+        if h.get("key") not in gone:
+            for i in h.get("event_ids") or ():
+                hits.setdefault(str(i), []).append(h)
+    out = {}
+    for fc in fc_events:
+        if not fc.get("editable"):
+            continue
+        eid = str(fc.get("id"))
+        found = [h for i in (eid, *ctx.twin_pairs.get(eid, ())) for h in hits.get(str(i), ())]
+        if found:
+            h = min(found, key=lambda x: x["severity"] != "conflict")  # a conflict before a check
+            out[eid] = (clash.headline(h, ctx.by_id), str(h.get("rule_id") or ""))
+    return out
+
+
+def _handle_click(state, blocks: dict[str, dict], needy: dict[str, list[str]] | None = None,
+                  whys: dict[str, tuple[str, str]] | None = None) -> None:
     """A card, a counted block or a day's chip opens Details; a day in Month opens that day. A counted block with
     lessons that need an instructor (`needy`: its id -> those lessons, for a role that assigns) opens its own list
     with those first, each with Find someone (open_group). A card dropped at a new time (eventChange) opens Change
@@ -1653,7 +1681,9 @@ def _handle_click(state, blocks: dict[str, dict], needy: dict[str, list[str]] | 
         eid = moved.get("id")
         if eid and eid not in blocks and moved.get("start") and moved.get("end"):
             from . import edit
-            edit.open_edit(str(eid), field="when", start=moved["start"], end=moved["end"], page=PAGE)
+            why, rule = (whys or {}).get(str(eid), ("", ""))  # drag_whys: what it was likely moved to fix
+            edit.open_edit(str(eid), field="when", start=moved["start"], end=moved["end"], page=PAGE, why=why,
+                           rule=rule)
         else:
             ui.bump("cal")
         return
@@ -1677,9 +1707,10 @@ def _handle_click(state, blocks: dict[str, dict], needy: dict[str, list[str]] | 
         ui.bump("cal")
 
 
-def _clicked(key: str, blocks: dict[str, dict], needy: dict[str, list[str]] | None = None) -> None:
+def _clicked(key: str, blocks: dict[str, dict], needy: dict[str, list[str]] | None = None,
+             whys: dict[str, tuple[str, str]] | None = None) -> None:
     """The calendar's on_change: it runs before the page does, so a click takes one run, not two."""
-    _handle_click(st.session_state.get(key), blocks, needy)
+    _handle_click(st.session_state.get(key), blocks, needy, whys)
 
 
 # ---------------------------------------------------------------------------
@@ -1941,7 +1972,8 @@ def render(ctx: ui.Context) -> None:
                 calendar(events=fc_events, options=_options(ctx, view, anchor, scale=scale, hours=hours, fit=fit,
                                                             picked=bool(picked), records=on_screen),
                          custom_css=look, callbacks=callbacks, key=key,
-                         on_change=functools.partial(_clicked, key, clickable, needy))
+                         on_change=functools.partial(_clicked, key, clickable, needy,
+                                                     drag_whys(fc_events, ctx) if "eventChange" in callbacks else {}))
         in_view = ui.in_range(shown, first, last)
     # The download sits at the end of the chips' row (a phone: under the panel), so nothing under the calendar makes
     # the page scroll.

@@ -39,7 +39,10 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    as" is locked, except for an admin (app role `Roundup.Admin`, `auth.is_admin`), who may view as any role or
    person (starting as Leadership): the header says "Admin viewing as …", and what they change is saved as that
    role and marked "(admin)" in the audit log (`ui.AdminStore`; the words are a hint, typed text can end "(admin)"
-   too; the log's own column `by_admin`, `Store.BY_ADMIN`, is the record). `ROUNDUP_ADMIN_VIEW_AS=off` (`config.ADMIN_VIEW_AS`) locks admins too, and `?as=` is ignored on
+   too; the log's own column `by_admin`, `Store.BY_ADMIN`, is the record). With sign-in on, every change, an admin's
+   too, also carries its person's one-way tag in `audit_log.by_key` (`ui.signed_in_store`, `Store.as_person`), so
+   Your changes and Undo are that person's own. `ROUNDUP_ADMIN_VIEW_AS=off` (`config.ADMIN_VIEW_AS`) locks admins too,
+   and `?as=` is ignored on
    Azure, for admins too. An admin's tab reloads once its sign-in ends or someone else opens Roundup in
    that browser (`auth.session_check_script`; every signed-in page sends a one-way tag, `auth.signin_key`,
    never a name or address). With sign-in on and no signed-in person or no Roundup role, nothing is
@@ -281,6 +284,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   organization the sample invents is "Sample ..." (a school "... (sample)"), and nothing in data/sample says
   "demo"; the planted availability requests are named from their first day.
   Tests: `tests/test_sampleshift.py`, `tests/test_sample_names.py`, `tests/test_real_clock.py`.
+- **The sample's busy weeks** (Wave 16b, `roundup/sample_data.py`): after `_closures`, `Generator.build()` adds
+  `_week_b_group` (`WEEK_B_GROUP`, a B-week group stay with its GF shifts, evening programs, bus trip, Big Picture row
+  and lodge rooms), `_competition_training` (two invented Competition coaches on para alpine gate training Mon, Wed and
+  Fri), `_teen_night` (camps, Fridays), `_more_trips` (early van and bus trips, ending by 9:00 AM, so the seed's van
+  draft stays on V12) and `_fill_template_weeks` (Recreation and Adventure to `FILL_TARGET` programs a day, Mon to Sat;
+  Saturday mornings and the second Wednesday's 9:00 block left alone); `portal()` adds Community and Competition
+  offerings, `lodge()` `MORE_STAYS`. Most Equestrian lessons have their volunteers (one private short on days 1, 3, 5,
+  9 and 11, the Wednesday and Friday group lessons, EAL and the Recovery Center group); `MORE_VOLUNTEERS` are on the
+  ski sheet's weekend rows only. Every later row is added after every other, draws nothing from `self.rng` and raises
+  no rule hit. The sample books Christmas and New Year's like any other day (red days close them in Booking only).
+  Tests find bookings by what they are,
+  never by counting the sample (`tests/test_sample_shape.py`).
 - **Salesforce**: `roundup/salesforce/`. `gateway.SalesforceReader` is the one interface, with three
   backends: `sample.py` (JSON fixtures in `data/sample/salesforce/`, written by
   `roundup.sample_data`), `snapshot.py` (today's Metabase CSVs, renamed through the mapping) and
@@ -354,20 +369,32 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   placement rules in `roundup/calendars.py`. Colors come from seven families (`CALENDAR_FAMILIES`):
   give a new calendar an existing family. Families must pass `tests/test_branding.py` in light and
   dark (contrast, color-blind separation, never mistaken for Moab Orange); see `docs/BRANDING.md`.
-- **Calendar page**: `roundup/views/calendar_view.py`. Chips above the calendar count what is on screen
-  ("✕ 2 need an instructor", "! 3 need people", "⚠︎ 1 with a conflict", "✓ 9 ready") and are its key;
-  picking chips shows only those cards (session key `cal_show`; Show all clears it). In Day, Work week
-  and Week one line under each day's name sums it up (`DayLine`: "14 lessons · ✕ 2 need an instructor ·
-  18 of 24 volunteers", or "✓ All ready"), and a day with problems gets a "3 to fix" chip at the top of
-  its all-day row, as in Month, that lists them (`fix_chips`). Every card leads with its status in an
-  icon and words and keeps its calendar's color bar. A Week card's hover text opens on pointer hover
-  only, never on focus, and names volunteers only where `ctx.volunteer_names_ok` allows. Rows of 15
+- **Calendar page**: `roundup/views/calendar_view.py`. Chips above the calendar start "On screen:" in Home's one
+  chip look, words and order (`views/chips.py` through `HOME_KINDS`), then the Calendar's own Cancelled and "✎ Changed
+  in Roundup"; a problem with nothing on screen is a quiet zero. They are its key, and picking chips shows only those
+  cards (session key `cal_show`; Show all clears it); Leadership's Week opens once a session with the problem chips
+  picked (`preset_attention`). In Day, Work week and Week one line under each day's name sums it up (`DayLine`: "14
+  lessons · ✕ 2 need an instructor · 18 of 24 volunteers", or "✓ All ready"), and a day with problems gets a "3 to fix"
+  chip at the top of its all-day row, as in Month, that lists them (`fix_chips`); chips, day lines and "to fix" count
+  only `overview.is_lesson` bookings (`counts_as_lesson`), as Home and the TV do. Every card leads with one status in
+  an icon and words (`status_line`: a conflict adds "⚠︎" beside the status's mark, never Ready with Conflict), then the
+  booking in words (`readiness.named_title`), who teaches, "6 of 8 signed up" (`signed_up`), volunteers and the place;
+  a changed booking starts with "✎" in its own text. No card carries a calendar tag: its color bar does, and My
+  calendars is the key. A Week card's hover text opens on pointer hover only, never on focus, never takes the pointer,
+  hides while a card is dragged, and names volunteers only where `ctx.volunteer_names_ok` allows. Day has "Calendar |
+  Staff lanes" for the roles that plan (`team_day.draw` for the bookings shown, `lanes_for`); a counted ski block lists
+  its lessons that need an instructor first, each with Find someone (`open_group`) for the roles that assign. More
+  filters say "Everyone", "Every place", "Every kind" and "All programs". Rows of 15
   minutes, 30 minutes or 1 hour; hours fitted to what is on screen (`fit_hours`; an overnight event
   shows only its ends), All hours, Fit to screen. Volunteers still needed count whatever status wins
-  (`readiness.volunteers_needed`). One calendar per view (`calendar_key`; Month one per month, a phone's
-  list one per range): Back, Forward and Today move it through its options (`validRange`, Agenda's
-  `visibleRange`), never draw a new one. Month cards wrap to three lines between words; a time stays whole,
-  and a card too narrow for it leaves it out. A week's days are 10rem (the grid scrolls sideways past that),
+  (`readiness.volunteers_needed`). One calendar per view (`calendar_key`; Month five weeks from this Monday,
+  `MONTH_WEEKS`, Back and Forward moving 4 weeks; a phone's list one per range): Back, Forward and Today move it
+  through its options (`validRange`, Agenda's `visibleRange`), never draw a new one. Month's cards grow to fit, and
+  only a word wider than its card ends in "…"; a time stays whole, and a card too narrow for it leaves it out. Agenda
+  is in strict time order. The time grid opens on the first booking shown, or an hour before now when today is on
+  screen (`scroll_hour`). On a phone the Calendar opens on Agenda, one line a booking (`phone_line`), and a "Filters (N
+  on)" pop-over holds the chips, search, calendars, filters and Download; Month shows marks only. A week's days are
+  10rem (the grid scrolls sideways past that),
   narrowing to 7.5rem only in a frame that then holds the whole week (`DAY_FIT_REM`: 1366 px beside the menu).
   The calendar gets the height (Dec 21, 2026): no "Needs attention" strip here (not in `ui.STRIP_PAGES`; the
   chips and each day's "N to fix" chip count the same problems); the toolbar (Today, ‹ ›, the title with Help,
@@ -380,13 +407,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   A planner drags a card in Day, Work week or Week on a computer (`can_drag`, `drag_events`: editable per card, only
   where Roundup owns its time; 15-minute snap): the drop only opens Change this booking with the new time, and
   saves nothing (Cancel puts the card back). A click on a day opens it only in Month.
-  Tests: `tests/test_calendar_view.py`, `tests/test_calendar_page.py` (AppTest).
+  Tests: `tests/test_calendar_view.py`, `tests/test_calendar_page.py` (AppTest), `tests/test_calendar_finish.py`.
 - **Program schedule files**: `roundup/sources/ski.py` (the ski sheet, a Google Sheet downloaded as
   Excel and imported with `.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<xlsx>"`) and
   `roundup/sources/school.py` (`data/raw/school_district.csv`). Tests: `tests/test_schedules.py`.
 - **Equestrian session sheet**: `roundup/sources/equestrian.py` (a Google Sheet with one tab per week,
   downloaded as Excel and imported with `.\.venv\Scripts\python.exe -m roundup.import_schedule equestrian
-  "<xlsx>"`; writes `data/raw/equestrian_schedule.csv`). Horses on it become resources (type `horse`).
+  "<xlsx>"`; writes `data/raw/equestrian_schedule.csv`). It covers to the Sunday of its last week tab
+  (`data._find_ends`: the last lesson's Monday + 6; one tab per Monday-to-Sunday week, TO CONFIRM with Equestrian).
+  Horses on it become resources (type `horse`).
   `roundup/eqsync.py` gives sheet instructors' first names the one matching person on the NAC Equestrian
   calendar and folds each Outlook group into the sheet's line for it (the Outlook copy is dropped, so
   nobody looks double-booked); the comparison is `Snapshot.eq_sync`. Sheet lessons have no program code
@@ -462,7 +491,14 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (one row per booking, each day's volunteers and a daily total) and names nobody. A week puts 7, 4, 2 or
   1 days to a row by the room it has (`WEEK_CSS`, `WEEK_7_REM` and the rest). Wave 16: on a computer a Program
   picker (`programs._program_picker`, key `prog_pick`) comes first in the week toolbar, each choice "Program · its
-  worst count" for the week (`_programs_for`, `_may_open`). A Week card leads with its status mark and word
+  worst count" for the week (`_programs_for`, `_may_open`); on a phone or with large text only the names, without
+  words in brackets (`programs.SHORT_PICKER`, `picker_name`: an input can't wrap, and tests/layout_check.py flags one
+  whose words are cut). A program
+  with nothing on it says why: `CALENDARS` takes optional `seasons` (only Moab Rafting, Spring to Fall, TO CONFIRM;
+  none means all year, judged by `rules.season_for`), the picker says "Moab Rafting · out of season" for a week wholly
+  outside them (`programs._out_of_season`), and its empty week reads "Moab Rafting runs in spring, summer and fall
+  (Apr 16 to Nov 24): nothing is booked in winter." (`programs._season_line`). A Week card leads with its status mark
+  and word
   (`_card_label` on `readiness.card_bits(named=True)`), says who teaches, counts volunteers and sign-ups, a staff gap
   "! Needs 1 more staff" and a double-booked van or bus "⚠︎ Conflict: Bus 05 is double-booked" (`_vehicle_hits`),
   never Ready beside a conflict. Above the days, "This week:" chips (Home's `chips` look, counts from
@@ -473,27 +509,40 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   buttons each with that day's worst mark (`prog_wk_day`). Tests: `tests/test_programs_board.py`,
   `tests/test_programs_people.py`, `tests/test_week_boards.py`.
 - **Ski section and TV board**: `view_ski` in `views/programs.py` has Audit, Day, Week, Season, Volunteer
-  shifts, CE trainings, Calendar and Lesson coverage (short names: one row at 1366 px beside the menu). Audit and
+  shifts, CE trainings, Calendar and Lesson coverage (short names: one row at 1366 px beside the menu). It opens every
+  role on Day, the volunteer team on Volunteer shifts (`programs.ski_first_tab`); `?tab=` still wins. Audit and
   Lesson coverage (`views/ski_audit.py`, each drawn only while open) are a program manager's and Leadership's
-  (`programs._MANAGER_TABS`, `_manages`); Calendar is every planning role's; a staff member gets Day to CE
+  (`programs._MANAGER_TABS`, `_manages`); Calendar is every planning role's, drawn only once the team's Outlook
+  calendar is connected (`programs.ski_calendar_connected`; until then `?tab=calendar` opens Day); a staff member gets
+  Day to CE
   trainings, a volunteer the same without Volunteer shifts, and the Day tab's Short strip shows a volunteer its
   count of volunteer spots short as a chip, never the list (`programs._ski_short_strip`). The Audit: Today,
   Tomorrow, Next 14 days or Custom range; each source's "as of" and its own out-of-date line
   (`ski_audit.stale_line`, `C.SKI_AUDIT_STALE_HOURS`); "N of M lessons match"; a count per AUD label, Possible match
-  and Can't check yet, each a filter whose count is its cards (`ski_audit.rows_for`, `count_for`); Who could cover
-  on AUD-08, 09 and 10 opens Details, on AUD-01 Open needs (`?cover=<booking_key>`); the old Salesforce match is
+  and Can't check yet, each a filter whose count is its cards (`ski_audit.rows_for`, `count_for`); Find someone on
+  AUD-08 and 09 (in the place of the person a must-rule holds against, `skicover.must_staff`) and 10 opens Fill this
+  booking, on AUD-01 Open needs (`?cover=<booking_key>`); the old Salesforce match is
   its Half-day totals; What changed since a `skiaudit.SINCE` choice, counted back from `skiaudit.clock`, its "today"
   and "yesterday" on Utah's clock (`ski_audit.words_now`). Lesson coverage lists the coverage sheet's open, pending
   and approved requests ("ⓘ Check" when asked fewer than the notice days ahead), never a reason.
   Volunteer shifts is one tab with a front or back of house choice (`ski_vol_area`); the addresses
-  front-of-house, back-of-house and salesforce-match still open (`_OLD_TABS`, `_OLD_SKI_AREAS`). Day: Who could
-  cover and "ⓘ Two resorts today" (SKI-PREF-02) for roles that plan; the Short strip, the board's "need an
-  instructor" and AUD-10 all count `programs.ski_lessons` through skidays ("(1 with a draft)"). Week: a "✕ Need an
+  front-of-house, back-of-house and salesforce-match still open (`_OLD_TABS`, `_OLD_SKI_AREAS`); its shifts show as
+  seats ("●●○ 2 of 3", `programs.seats`), most short first. Day: Who could cover and "ⓘ Two resorts today"
+  (SKI-PREF-02) for roles that plan; the Short strip ("✕ N lessons need an instructor", "! N volunteer spots short", ⓘ
+  for Salesforce bookings the sheet doesn't show), the board's "need an instructor" and AUD-10 all count
+  `programs.ski_lessons` through skidays ("(1 with a draft)"); under each half day, for a role that plans and never at
+  the Front desk, "4 instructors free · 2 on call" (`skicover.free_counts`, never a volunteer); above the board, "Need
+  an instructor · <day>" lists each such lesson, soonest first, resort by name, with Find someone (Fill this booking)
+  for roles that assign (`programs.ski_to_find`, `_ski_find_list`). On a phone, away from the desk, morning then
+  afternoon cards, red first, and no TV board link. The Audit's chips put the words first and the label small after
+  ("Booked in Salesforce, not on the ski sheet · AUD-01 · 6"); Lesson coverage
+  has Find a sub on each open request's lessons (`ski_audit.sub_lessons`), never a reason. Week: cells in words
+  (`programs.week_cell_words`: "2 lessons", "On call", "On shift", "Off"), a "✕ Need an
   instructor" row and mark-only cells (`_cell(marks_only=True)`) that wrap after their bar (`_pair`); managers get
   lessons per instructor (SKI-PREF-03, flagged only once the Rules tab's most is above 0). Season: managers get
   SKI-PREF-01 as initials. Volunteer shifts and CE sign-ups come in as counts through
   `roundup/sources/ski_extra.py` (names are dropped; a tab with no file says what's needed); the season sums are in
-  `roundup/skiseason.py`. Tests: `tests/test_ski_audit_tab.py`.
+  `roundup/skiseason.py`. Tests: `tests/test_ski_audit_tab.py`, `tests/test_ski_board.py`.
   The TV boards are `roundup/tv.py` (what they show) and `views/tv.py` (drawing, clock, paging, refresh). On a TV
   use `?board=ski-tv` (Ski & Snowboard), `?board=tv` (every program) or `?board=tv&programs=equestrian,rec` (only
   some programs); "View as: Display (TV board)" shows every program. `app.py` sends them all there before the
@@ -566,13 +615,24 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `privacy_settings`, right `privacy`: Offered shifts and Privacy settings, below; Wave 14 `check_ins` and right
   `check_in`, Front-desk check-in above; Wave 16 a `reason` column on `overrides` (`Reason__c`), one of
   `store.FINE_REASONS`, Fine as booked's three, while `REVIEW_REASONS` keeps the older ones that saved reviews may
-  hold). An Undo removes only the row it saved (`store.saved_row` / `same_row`,
+  hold; Wave 17 `audit_log` columns `by_key`, `batch` and `event_id`, below). An Undo removes only the row it saved
+  (`store.saved_row` / `same_row`,
   `Store.remove(expect=)`), else says "Nothing left to undo: it was changed or taken back since." and its done line
   loses Undo (`assign.still_saved`, `assign.forget_undone`); ids are never given again (AUTOINCREMENT; an older file
   is rebuilt when it opens, `Store._never_reuse_ids`). `Store.change_booking` saves
   Change this booking (below) in one transaction, every row in the audit log, all drafts or all published; its
   kinds are `store.CHANGE_KINDS` (`<kind>_off` takes someone or something off, `volunteers_needed`), and Roundup
-  never marks a booking cancelled or confirmed. A store file from an older
+  never marks a booking cancelled or confirmed. **Undo any change** (Wave 17): `audit_log` keeps `by_key` (a one-way
+  tag, never a name), `batch` (one id per click, `Store.batch()`) and `event_id`. `Store.undo(role, audit_id)` and
+  `Store.undo_batch(role, batch)` take back what the store recorded (an assignment or part of Change this booking only
+  as saved, a published draft back to a draft; a can't make it said for someone; time off a planner added; an offer, a
+  hand up, an ask to the volunteer team), by whoever made it (`store.ONLY_THEIRS` otherwise; `STARTED` once the booking
+  has started), each in one transaction and its own audit batch (`store.UNDONE`). `roundup/changes.py` (pure: `mine`,
+  `everyone`, `history`, `may_undo`, `lines`, one line per click, a draft and its publish once) feeds
+  `views/changes_view.py` (Your changes: Today or This week, See it, Undo where it works; Leadership also gets
+  Everyone's, with no Undo). Check-ins are in none of them. "Yours" is the signed-in person on Azure, and this role's
+  changes in My programs with sign-in off (docs/DECISIONS.md). Tests: `tests/test_changes_undo.py`. A store file from
+  an older
   Roundup gets the new tables and columns when it opens (two workers at once are
   fine), its reviews' fingerprints moved into their column. `ui.open_store()` gives real mode the
   one file in `data/raw/` and sample mode a copy of `data/sample/store_seed.json` (built by
@@ -595,13 +655,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `duty-<id>` with `replaces`, `assign._duty_change`, seen by planners only, one at a time, named in the
   Duties tab's Status) and publishing it makes it the duty's own (`assign.fold_into_duties`, from
   `publish_drafts`). `rules.run_all_checks(...,
-  plans=)` adds the availability and horse checks. Pages: `views/assign.py` (Assignments) and
-  `views/my_schedule.py` (My schedule). Assignments follows My programs: Duties lists their duties and says
-  how many it leaves out, the Add a duty form opens on the program's usual kind (`assign.DUTY_KIND_FOR`),
-  and Horses shows only with Equestrian in My programs (or none picked); its tabs are found by label, never
-  by place. A role that plans opens on Your changes (below); `?tab=drafts`, `changes` or `needs`, and To do's
-  `?ids=` (Needs someone), pick the tab. Time off never has a reason, anywhere; it runs From one day To another (at most
-  `assign.TIME_OFF_DAYS`, 31), one `availability_exceptions` row per day, each approved on its own, and before
+  plans=)` adds the availability and horse checks. Pages: `views/assignments.py` (Assignments; its planning parts,
+  the Assign form, duties, availability, horses and drafts, are `views/assign.py`) and `views/my_schedule.py` (My
+  schedule). Assignments (Wave 17) is tabs found by label (`asg_tabs`): "Drafts (N)" first when a role that publishes
+  has drafts that count (`avail.waiting_for`: My programs, from today on), then Your changes (`changes_view.render(ctx,
+  key="asg")`), Duties (This week / Next week; Change, Remove asked once, Details; the Add a duty form opens on the
+  program's usual kind, `assign.DUTY_KIND_FOR`) and Horses (Equestrian in My programs, or none picked). Drafts opens on
+  a check line ("3 drafts in Recreation · 2 clear · 1 breaks a rule"), "Publish the 2 that are clear" and "Review the 1
+  with a conflict"; another program's drafts are read-only for a program manager, publishable for Leadership; after a
+  Publish, one line with Undo (each row back to a draft while still as published). Needs someone is Open needs' now:
+  `?tab=needs` and `?ids=` on /assign open Open needs. A `?tab=` is followed once, then leaves the address. Time off
+  never has a reason, anywhere; it runs From one day To another (at most `assign.TIME_OFF_DAYS`, 31), one
+  `availability_exceptions` row per day, each approved on its own, and before
   the button `assign.cover_html` names the bookings the person is on then (`booked_in`); a request says "On: …"
   (`assign.on_lines`), and after Approve "Find cover: <title>" opens Open needs on it (`?offer=`).
   **Changed in Roundup**: a published plan tags its booking `changed:<id>` (a move also `moved-from:`), and for
@@ -610,11 +675,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   schedule and program board cells. A line saying a change was made links to where it shows (`ui.where_it_shows`,
   through `assign.note(shows=)`); it and its Undo stay until the next save there or the pop-up closes
   (`assign.forget_said`). Details' Planned in Roundup lines have Undo (`ui.plan_block`), and its Notes say whom a
-  swap replaced and a moved booking's old time (`people.shown_notes(plans=)`). Your changes (`assign.your_changes`)
-  lists this role's changes today or this week, newest first (an Assign and publish once, `assign.SAME_CLICK`),
-  each opening Details, Undo on an assignment; Publish the N drafts saves each draft with its own words
-  (`assign.each_said`), so each has its own line and Undo; Home's
-  rail says "Your changes today (N)" (`home._rail_changes`). The seed's answers and published plans are dated
+  swap replaced and a moved booking's old time (`people.shown_notes(plans=)`). Your changes (`changes_view`, above)
+  lists your changes today or this week, newest first, one line per click, each opening Details, Undo where it works;
+  Publish the N drafts saves each draft with its own words (`assign.each_said`); Home's rail says "Your changes today
+  (N)" (`home._rail_changes`, `changes_view.lines_for`). Changed since you looked (`views/changed.py`) reads the same
+  log through `changes.everyone`: every role's, never an Undo. The seed's answers and published plans are dated
   `sample_store.said_on`, before the clock. Tests: `tests/test_store.py`, `tests/test_needs_scope.py`,
   `tests/test_store_rights.py`, `tests/test_changes_marked.py`, `tests/test_your_changes.py`.
 - **My schedule** (`views/my_schedule.py`): "Hours, week of ..." is Monday to Sunday of the shown day's week,
@@ -700,12 +765,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   whose own menu has it) and Go to Home, after the header, and draws nothing of the page. It is a
   deny-list, so a new page is open to every role until `ui.MENU_HIDE` lists it or `app.NEEDS_RIGHT` names a
   right it needs (`tests/test_page_gate.py`).
-  Details fits the role (`ui.plans_here`): ways to fix a booking and who needs to know only for a role that
-  plans; a staff member or volunteer gets what it still needs in plain lines (`ui.need_lines`) and only the
-  hits they would see on Conflicts. For a role that plans, Details on a ski sheet lesson (`ui.status_panel`'s
+  Details is one part (`views/details.py`, Wave 17: `details.draw`, through `ui.event_detail`), the same whichever
+  page opens it: one status line (the need said once, Changed in Roundup, a conflict's `clash.headline`; never Ready
+  beside a conflict); What to do for the roles that plan (the best fit with Other choices, a conflict's best
+  ready-made fix with its buttons in words, the ski hook); the facts with their pencils (`edit.detail_rows`); Notes
+  with only the lines not shown above; History in Roundup (`changes.history`: newest first, five then Show all, Undo
+  where `changes.may_undo`, "A volunteer"); one row of buttons; for planners "Where this comes from" folded.
+  Several bookings open `details.many`, each row leading with its day. A staff member or volunteer answers their own
+  booking there (`answer.buttons`), gets what it still needs in plain lines (`ui.need_lines`) and only the hits they
+  would see on Conflicts. For a role that plans, Details on a ski sheet lesson (`ui.status_panel`'s
   ski hook, `ski_cover.details`) states its must-rule problems ("⚠︎ Conflict:") and checks ("ⓘ Check:"), then,
   when it needs an instructor or a must-rule is broken, the best fit or a "How to fix:" line and Who could
-  cover in place of the Free then table. A broken must-rule also puts Conflict in its status line (Conflicts
+  cover in place of Other choices. A broken must-rule also puts Conflict in its status line (Conflicts
   doesn't count the ski must-rules yet: none runs in `rules.run_all_checks`), and with a conflict Ready says
   only "An instructor is on it." Lodge & operations' attention strip counts only vehicles, rooms, shared
   equipment and lodge turnovers (`ui.LODGE_RULES`, `ui._lodge_strip`). Every decision button (Approve,
@@ -728,13 +799,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `tab.open`; Streamlit 1.59 or later), Altair is imported inside chart code (views/staff.py,
   views/resources.py), and `tests/time_pages.py` times Home in sample mode (the sample world unless
   `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`).
-- **Fill it in place** (`views/fill.py`): one Assign pop-up over any page (`assign._open_assign(event_id, kind,
-  replaces, why, page=, pick=, hit=)`, session `_rb_assign`). `ui.show_details` is the one pop-up router (Change
+- **Fill it in place** (`views/fill.py`): one pop-up over any page, titled "Fill this booking" (`fill.TITLE`;
+  `assign._open_assign(event_id, kind, replaces, why, page=, pick=, hit=)`, session `_rb_assign`). `ui.show_details`
+  is the one pop-up router (Change
   this booking, then Assign, then Details; never two in a run; a page's own pop-ups ask `ui.pop_up_open`). Rebuilt
   in Wave 16 (Fill this booking): one top line, the booking in words, its day and time, its need with its mark and
   why (`fixes.need_of`, `fill.needs_here`: time off is a swap, so "Scheduled on time off" settles with "No
   instructor"; a decline is an add; a room, vehicle or horse hit replaces the one in it; volunteers are a count
-  only); then the top three picks (`fixes.rank_people`, or free rooms, vehicles, horses; a ski sheet lesson's lists,
+  only; a need only a check asks for reads "ⓘ Check", never "No instructor"); then the top three picks
+  (`fixes.rank_people`, or free rooms, vehicles, horses; a ski sheet lesson's lists,
   never a pick that breaks a ski must-rule), each card with its role and level ("Instructor · Level 3", "Intern ·
   assists"), state, an hours bar and what it settles and breaks; Pick shows "✓ Picked" and their day beside it
   (day_panel); "More people (N)", "Left out (N), and why" and "How we pick" (`fixes.ORDER_WORDS`) folded under
@@ -755,8 +828,16 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   one (`edit.fields_for`). Then what it fixes and would break (`planning.Trial`), Publish and Save as a draft,
   or only "Save as a draft anyway" when it breaks a conflict (`edit.save_choices`), and Cancel. "Change this
   booking" has every field beside the scheduling assistant (everyone on it on a quarter-hour grid; a click on
-  its top row moves the time; three suggested times). Assignments → Duties' Change opens it for a duty; the
-  Calendar's drag opens it with the new time. Its Undo puts the pop-up's fields back as the booking now is
+  its top row moves the time; up to three suggested times). Suggested times (Wave 17) are only times still to come
+  that clear what it was opened to fix (`open_edit(why=, rule=)`, said on its top line, "⚠︎ Conflict: …" or "ⓘ Check:
+  …", `edit.top_line`), keep everyone inside their usual hours, free and off time off, keep its room, vehicle or horse
+  free, sit in its program's time blocks on a day it runs, and break nothing new (`edit.look_for_times` on
+  `planning.Trial`; `edit.really_new`), each saying why ("Clears the 10:30 block · Ellis H. free · The Hub free");
+  with none that day, "No time on Tue clears it. Try Wed Jan 6." Moving From moves To by the same amount
+  (`edit.follow_to`), and To lists only later times. The footer (its done line, See it on the Calendar, Undo, then
+  Publish · Save as a draft · Cancel) stays on screen. Conflicts' Move it passes the hit's headline and rule, and the
+  Calendar's drag the conflict the card has (`calendar_view.drag_whys`). Assignments → Duties' Change opens it for a
+  duty; the Calendar's drag opens it with the new time. Its Undo puts the pop-up's fields back as the booking now is
   (`edit.undo`). A list that picks people, rooms or days never offers "Select all" (`select_all=False`: here, My
   availability's days, Prepare files' Resources and Blackout days); Offer's "Who to ask" keeps it. Tests:
   `tests/test_edit.py`, `tests/test_edit_page.py`, `tests/test_cp2_rights_undo.py`.
@@ -788,7 +869,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   own count line or chips. home.py keeps the parts they share: the toolbar (`home._toolbar`: the day, its arrows,
   the one h1 with Help), To do (below), Shifts you offered, the program lines (`todo.program_lines` over
   `overview.program_lines`), the conflicts pop-up (`home.CONFLICTS`, through a token that rides `ui.board_clicks`,
-  never a rule key; it draws `conflicts.hit_pane`, the Conflicts page's pane), On duty (Who's free, Open needs
+  never a rule key; it draws `conflicts.hit_pane`, the Conflicts page's pane; one a click answered leaves its line,
+  with Undo, Reopen or Withdraw, in its place, `home.answered_here`, and with none left the heading says "Nothing left
+  to decide on Thu Dec 24" and Close ends it), On duty (Who's free, Open needs
   `?tab=free`, and Someone called out for the roles that assign, `home.duty_links`), Availability, "Your changes
   today" (`home._rail_changes`), Who's working (an HTML list that wraps, `home.working_html`; for a role that plans
   hours in words and a week bar, `home.week_bar_html`, each name opening Someone's schedule,
@@ -821,7 +904,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   order, at 1366 and 375 px).
 - **Home for program managers and Leadership** (`views/manager_home.py`): one program at a time (owner answer 4c,
   Dec 22, 2026). Under the title one "Program" switcher (a segmented control on a computer; a select box on a phone or
-  past `MOST_SEGMENTS` choices): My programs (every program with lessons that week, busiest first, for Leadership or
+  past `MOST_SEGMENTS` (8) choices): My programs (every program with lessons that week, busiest first, for Leadership or
   with none picked), then "Whole center", each with its worst count as a mark, a number and words ("Equestrian · ✕ 1
   needs an instructor"). Leadership opens on Whole center, a program manager on the first of My programs
   (`default_program`: this visit's pick, `?cal=`, Program schedules' program; never remembered across visits); a
@@ -962,8 +1045,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   A program manager, Leadership and Lodge & operations get only this week's conflicts that are theirs to
   decide, "Decide 2 conflicts this week" (`todo._yours`, as Conflicts counts them, never one in hand or
   waiting); Group reservations gets none. A row keeps its path: "Find an instructor for N lessons" opens
-  Assignments' Needs someone on those N (`?ids=`, "The N from To do", `assign.from_todo`; one booking's "Find
-  someone" opens Fill this booking over Home instead, `fill.open_fill(back="todo")`, its done line then offering
+  Open needs on those N (`?ids=`, "The N from To do", each with its best fit, `views/needs.from_todo`; one booking's
+  "Find someone" opens Fill this booking over Home instead, `fill.open_fill(back="todo")`, its done line then offering
   "Back to To do"), and Review opens Conflicts on this week, yours to decide (`?range=week&mine=1&from=&to=`,
   `conflicts._from_address`), with the same count. "This week" is today to Sunday everywhere (`counts.this_week`).
   A staff member confirms by the day: one row a day ("Confirm Thu Dec 24: your shift and 3 lessons",
@@ -1024,15 +1107,20 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   made before Dec 22, 2026 stay open. Tests: `tests/test_signoff.py`, `tests/test_team_signoff.py`.
 - **Someone called out** (`views/callout.py`, `/callout`, in the Fix menu of program managers and
   Leadership; `app.NEEDS_RIGHT` keeps it closed to roles without the `assignments` right): pick a staff member
-  (never a volunteer; My programs first) and the days. "Mark them out" is one "can't make it" per shift, in one
-  transaction (`Store.decline_shifts`, as `confirm_shift`: no note, no reason), with "Also add time off for
-  these days" (all day, approved at once, a day already off skipped and said under the pickers, `off_already`).
-  What it did is counted from the schedule with the answers in it, as the cards say it (`callout.marked_words`:
-  "Marked Pat E. out of 4 shifts. 2 need someone: find cover below. 2 still have someone on them."). Each shift
-  then lists who could cover (`fixes.cover`, in `fixes.rank_people`'s one order; a ski sheet lesson only people
-  checked off for it, "N people checked off for it are free then", in the ski lists' order) with Assign (the
-  check under the name, `fill.confirm_under`; the Assign form for anyone else) and everyone left out with a
-  plain reason (`fixes.left_out` on `rules.why_not`, the checks `rules.free_staff` runs, `_left_out`).
+  (never a volunteer) and the days. The picker lists the staff working today first, soonest first ("Indy T. ·
+  Recreation · 10:30 AM", Utah's clock), then My programs, then everyone (`callout.picker`, kept while someone is
+  picked: `callout.picks`); their day is `day_panel.person_panel`. One button, "Mark Indy T. out of 4 shifts", is one
+  "can't make it" per shift (`Store.decline_shifts`, as `confirm_shift`: no note, no reason), with "Also add time off
+  for these days" (all day; approved at once for someone in My programs, asked for otherwise; a day already off
+  skipped, `off_already`), in one `Store.batch`. Its done line is said once where the button was, counted from the
+  cover plan's own lists (`callout.plan_of`, `marked_counts`, `marked_words`: "Marked Pat E. out of 4 shifts · 2 need
+  someone · 2 still have someone"). The cover plan has a row per shift that needs someone ("✕ No instructor" or "!
+  Needs staff", then where offering it stands) with the best fit as Fix first draws it, Assign (the check under the
+  name, `fill.confirm_under`) and Other choices (Fill this booking); a ski sheet lesson only people checked off for it,
+  in the ski lists' order; everyone left out has a plain reason (`fixes.left_out` on `rules.why_not`). "Assign all N
+  best fits" opens a review in place, judged together through `planning.Trial` (never one person on two shifts at
+  once); whatever breaks a rule is saved as a draft; Publish all and Save all as drafts each write one batch. Every
+  click has one Undo (`Store.undo_batch`).
   Open needs links to it from Who's free and from a need someone can't make. Hands up, store table `help_offers`
   (`Store.offer_help` / `withdraw_help`: your own only, no note and no reason), drawn by `callout.hand_up`: a staff
   member free for an open need says "I can take this" in Open needs, a volunteer "I can help" in Details
@@ -1042,10 +1130,20 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   counted, never named. Details offers "Mark
   Pat E. out" for each person on staff on a booking still to come (`ui.mark_out_ids`: a role that assigns; never a
   volunteer, time off, a banner, a meeting, or a cancelled or ended booking), opening `/callout?person=&day=` (never
-  a day before today). Tests: `tests/test_callout.py`, `tests/test_mark_out.py`.
+  a day before today). Tests: `tests/test_callout.py`, `tests/test_callout_plan.py`, `tests/test_mark_out.py`.
 - **Open needs page**: `views/needs.py` draws what `roundup/needs.py` works out. Ranges are
   `needs.RANGES` (The day, This week to Sunday, Next week Monday to Sunday, Next 14 days; `range_days`);
-  What needs people and Volunteers open on Next 14 days. The Volunteers tab lists every short volunteer
+  What needs people and Volunteers open on Next 14 days, and the title says the range (`views/needs.title_words`:
+  "Open needs · Tue Dec 15 to Mon Dec 28", "· 3 from To do"). Wave 17 leads with the fix: one chip row (key
+  `needs_kind_pick`, Home's chip look) counts each kind of need and filters; "How soon: Today 1 · Tomorrow 0 · In 2 to
+  7 days 1 · Later 0" (`seats.how_soon`); each need is a card (mark and words, the booking by name opening Details,
+  why, never a reason), and for a role that assigns its best fit as Fix first draws it (`views/needs.best_fit` on
+  `fixes.rank_people`, kept per plans picture in `_rb_needs_fit`) with Assign (Fill this booking on that pick) and
+  Other choices; on a phone one Find someone. Lessons whose only instructor is in a draft are listed for the roles
+  that publish (`draft_only_needs`). `?ids=` lists only those bookings, with Show all. The day lists its numbered
+  needs, then up to `TEAM_DAYS` (3) programs' staff lanes (`team_day.draw`), the numbers as pins; Leadership sees
+  programs worst first, a program past `LEAD_FOLD` (5) needs folded to one line with Show. The Volunteers tab lists
+  every short volunteer
   spot once (`needs.volunteer_spots`: bookings that ask for volunteers, counted on their first day in the
   range, the session sheet, and the ski team's front- and back-of-house shifts, `skiseason.short`),
   counted and never named. It opens on My programs (`ui.program_choice`, key `needs_vol_dept`), and
@@ -1053,9 +1151,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Leadership); for a program manager and Leadership it reads "Ask the volunteer team to offer a spot", and the
   volunteer team gets its Urgent spots to offer above the tab (Offered shifts, above). Who's free opens on the
   first of My programs with that program's time blocks
-  and staff pool (`program_choices`, `time_blocks`, `pool_code`), on the next block to start by Utah's clock
-  (`todo.now_for`, in sample mode too), one row per person ("11 people on the Recreation and Adventure teams are
-  free then", `needs.who_words`); a program manager's
+  and staff pool (`program_choices`, `time_blocks`, `pool_code`), on the block of the next booking there that needs
+  someone (`opening_time`, Utah's clock; with none, "Nothing in Recreation needs anyone 9:00 AM to 10:15 AM. Next: Wed
+  Dec 30, 2:15 PM." and a Go to button), one row per person ("11 people on the Recreation and Adventure teams are free
+  then", `needs.who_words`; for a role that plans a state word, `FREE_STATE`, outside usual hours last, role, level and
+  an hours bar); a program manager's
   (or Leadership's) Assign beside a name opens `assign.assign_form` on that person for what's booked then
   (`bookings_at`) that still needs someone, or says "Nothing then needs anyone" (`NOTHING_THEN`) and links that
   day's next need in the program. To a role that doesn't plan it names people only (`needs.person_html(brief=True)`:
@@ -1097,7 +1197,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   order in words), free for the whole booking with its setup and takedown, already at work, within their usual
   hours, the fewest hours this week, My programs, the booking's own department, name (`needs.rank_key`; the ski
   lists keep their three groups, each in `skicover.rank_key`'s order); never anyone on it, who said they can't
-  make it, on time off, or a volunteer. Details' best fit and Free then, Who could cover, Someone called out,
+  make it, on time off, or a volunteer. Details' best fit and Other choices, Who could cover, Someone called out,
   Conflicts' person fixes and the Assign form's Person picker all take it, so the first, marked "Best fit", is the
   same person everywhere, each with a plain why (`fixes.why_line`). The Person picker uses Who could cover's rows;
   on a ski sheet lesson it lists only people checked off for it until "Show everyone" (which says why the rest
@@ -1150,7 +1250,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   never results and no booking is found by a volunteer's name; a volunteer finds only themselves, as "Sam
   R.". Whom a lesson or a ski-sheet session ("SOAR · J.S.") is for, initials, notes and tags are never
   searched, and time off is never a result. Picking a booking opens Details, a person My schedule, a
-  horse, room or vehicle its bookings, and a day Home. "free", "available" or "cover" (`search.FREE_WORDS`) asks
+  horse, room or vehicle its bookings (`details.many`, each row leading with its day), and a day Home. "free",
+  "available" or "cover" (`search.FREE_WORDS`) asks
   who is free: the first result is "Who's free Saturday in Recreation", Open needs' Who's free on that day and the
   program the words name, else the first of My programs (`Finder.free_result`); never for a volunteer. Results read
   in words (`words.title`: "Archery · Morning Group", "Bus 05"), and a code typed (B05, AR) still finds its thing.
@@ -1205,7 +1306,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   show the plain arrow (`ui._frame_css`). A highlight or a hand only where a click opens something: a program
   board's row lights up only with a button, link or `data-rb-open` in it (`tr:has(...)`), and the Calendar shows
   the hand on a day only in Month. A select box's choices wrap between words (a list of more than 25, drawn a
-  screen at a time in fixed rows, keeps Streamlit's one line). A line of names or times wraps after a slash between
+  screen at a time in fixed rows, keeps Streamlit's one line), but the picked one is drawn in a box that can't wrap,
+  so a narrow picker's choices are short: Booking's support levels ("Level II", their meaning in its help), View
+  as's people by name alone with larger text; Open needs' Volunteers picks the day, then a booking that day from
+  choices that wrap (`views/needs._spot_pick`). A line of names or times wraps after a slash between
   names and never inside "8:30 AM": `ui.soft_breaks` (`<wbr>`, or `ui.ZWSP` in a plain label). A click is
   one run: its work is done in a callback (`on_click`, `on_select`; `ui.event_table`), not before an
   `st.rerun` (only a pop-up that closes on Save needs one), and what it did is one quiet line where it was
@@ -1234,7 +1338,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   "Archery · Morning Group"; a vehicle, "Bus 05"; "Group facilitator shift"; "Manager on duty"; initials untouched),
   `words.resort` ("Deer Valley"), `words.offsite`, `words.vehicle`, `words.kind`, `words.program`; `ui.title_words`
   reads it with the snapshot's resources. Home's pictures and rows, Details, To do, Find, the TV boards and Ski
-  lessons say a booking's program by name, never its code. `tests/test_words.py` fails on "demo" in any string a person could read under
+  lessons say a booking's program by name, never its code, and so do the rule words that quote a booking (Conflicts'
+  pane and its clash strip, Fill this booking, Change this booking, a draft's line: `details.named_words`,
+  `named_frame`; rules.py keeps its own words for the rule digest). `tests/test_words.py` fails on "demo" in any
+  string a person could read under
   `roundup/` (Python and TOML) or in app.py; identifiers, comments, docstrings and `ROUNDUP_DEMO_*` names are
   left alone. It also runs every page as every role (and Ski lessons, both TV boards and the Calendar's card data)
   and fails on a program, department or resort code alone (`ui.program_words` names programs in full, without their
@@ -1323,7 +1430,8 @@ $env:DATA_MODE = "real"; .\.venv\Scripts\streamlit.exe run app.py --server.headl
 ```
 
 For a change to layout or styling, also run the layout check (sample data, its own server and headless
-browser; it lists text that overlaps, spills, is cut off or breaks mid-word, and a bar torn in two, and
+browser; it lists text that overlaps, spills, is cut off (an input's words too) or breaks mid-word, and a bar torn in
+two, and
 fails if it finds any):
 
 ```powershell

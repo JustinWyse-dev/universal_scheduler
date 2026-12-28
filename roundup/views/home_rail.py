@@ -102,7 +102,13 @@ def item_html(it: fixfirst.Item, ctx: ui.Context | None = None) -> str:
 
 
 def _mark_word(it: fixfirst.Item) -> str:
-    return {"no_instructor": " No instructor", "conflict": " Conflict"}.get(it.look, " Needs people")
+    """What the mark says to a screen reader, unless the item's own words already say it: "No instructor." read once,
+    never "No instructor ... No instructor.", and "Needs people" never before "Needs 1 more staff."."""
+    word = {"no_instructor": "No instructor", "conflict": "Conflict"}.get(it.look, "Needs people")
+    said = str(it.what or "").casefold()
+    if word.casefold() in said or (it.look == "needs" and said.startswith("needs")):
+        return ""
+    return f" {word}"
 
 
 def _fit(ctx: ui.Context, ev: dict) -> tuple | None:

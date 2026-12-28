@@ -112,7 +112,7 @@ def test_who_is_free_puts_people_at_work_first_and_skips_the_busy():
     free = needs.who_is_free(df, staff, pd.Timestamp(f"{WED} 10:30"), pd.Timestamp(f"{WED} 11:45"))
     assert list(free["staff_id"]) == ["ana", "cal"]  # ben is teaching; volunteers aren't staff
     assert free.iloc[0]["status"] == needs.AT_WORK and free.iloc[1]["status"] == needs.BETWEEN
-    assert free.iloc[1]["after"].startswith("CY - Later at 1:00")
+    assert free.iloc[1]["after"].startswith("Cycling \u00b7 Later at 1:00")  # its program in words, not "CY"
 
 
 def test_who_is_free_leaves_out_part_day_time_off_only_when_it_overlaps():
@@ -334,7 +334,7 @@ def test_volunteer_spots_lists_every_short_spot_once_counted_never_named():
         (17, "AM shift", "Front of house: Lift assist", "Ski & Snowboard", 2, ""),
         (17, "All day", "Back of house: Lodge set-up", "Ski & Snowboard", 1, ""),
         (17, when("2026-12-17 15:00", "2026-12-17 15:50"), "Private lesson · C.D.", "Equestrian", 2, "eq"),
-        (18, when("2026-12-18 08:00", "2026-12-18 11:00"), "AR - Helpers", "Recreation", 1, "ar"),
+        (18, when("2026-12-18 08:00", "2026-12-18 11:00"), "Archery · Helpers", "Recreation", 1, "ar"),  # in words
         (18, "PM shift", "Front of house: Volunteer", "Ski & Snowboard", 1, "")]
     assert list(spots.columns) == needs.SPOT_COLUMNS  # how many, when and where: nothing about who
     # Nothing booked and no ski sheet imported: an empty list, not an error.
@@ -416,7 +416,7 @@ def test_the_page_behind_a_pop_up_names_its_booking():
 def test_the_messages_say_only_what_was_checked():
     assert needs.nothing_open() == ("Nothing open in this range: every program has its instructor, staff, "
                                     "volunteers and horses.")
-    assert needs.nothing_open(filtered=True) == "Nothing open in this range for the programs and kinds of need picked."
+    assert needs.nothing_open(filtered=True) == "Nothing open in this range for the programs and needs picked."
     assert needs.nothing_open(behind=True) == "Nothing else is open in this range."
     # "Nothing else needs volunteers" only behind a booking's own volunteer spots, never behind a staffing need.
     assert needs.no_spots("volunteers") == "Nothing else needs volunteers then."
@@ -517,7 +517,8 @@ def test_a_program_manager_assigns_from_whos_free_in_one_pop_up(needs_page):
     assert errors(at) == []
     sid = at.session_state["needs_free_asg"]["staff_id"]
     assert at.selectbox(key="free-asg-who").value == sid  # the form opens on the person picked
-    assert not [s for s in at.selectbox if s.key == "free-asg-to"]  # on the one booking that needs someone
+    # on the one booking that needs someone: no choice of booking
+    assert not [s for s in [*at.selectbox, *at.radio] if s.key == "free-asg-to"]
     db = _store(at)
     before = len(db.rows("assignments"))
     at.button(key="free-asg-add").click().run()
@@ -554,9 +555,11 @@ def test_whos_free_assign_offers_only_what_still_needs_someone(needs_page):
     assert errors(at) == []
     [box] = at.get("dialog")
     assert any(page.NOTHING_THEN in m.value for m in box.markdown)
-    assert not [s for s in at.selectbox if s.key in ("free-asg-who", "free-asg-to")]  # no form on a full booking
+    # no form on a full booking
+    assert not [s for s in [*at.selectbox, *at.radio] if s.key in ("free-asg-who", "free-asg-to")]
     [link] = box.get("page_link")
-    assert "PB - Q.G." in link.proto.label and "2:15" in link.proto.label
+    words = link.proto.label.replace("\xa0", " ")
+    assert "Pickleball · Q.G." in words and "PB - " not in words and "2:15" in words  # the booking in words
     assert parse_qs(link.proto.query_string) == {"offer": [_pb_qg()], "day": [TODAY.isoformat()]}
 
 
@@ -749,18 +752,16 @@ def _covered(snapshot, dept: str) -> dict:
     return next(r for r in act.to_dict("records") if not needs.needs_of(r))
 
 
-def test_assignments_names_the_booking_behind_its_assign_pop_up(needs_page, sample_snapshot):
-    # Details' "Assign someone or something to this" opens Assignments at ?event=. Behind its pop-up the Needs
-    # someone tab names that booking and never says nothing needs a person (Adventure has no gap in the sample's
-    # next two weeks, so the tab is otherwise empty).
-    ev_ = _covered(sample_snapshot, "Adventure")
-    eid = ev_["event_id"]
+def test_assignments_at_an_event_address_opens_the_assign_pop_up_with_no_needs_someone_tab(needs_page,
+                                                                                         sample_snapshot):
+    # An address with ?event= opens the Assign pop-up over Assignments (views/assignments.py). Needs someone moved to
+    # Open needs (which names the booking behind its pop-up: the focus line test above), so Assignments has no such
+    # tab to say nothing needs a person.
+    eid = _covered(sample_snapshot, "Adventure")["event_id"]
     at = needs_page(PM, {"event": eid, "programs": "adventure"}, page="assign")
     assert errors(at) == []
     assert at.session_state["_rb_assign"]["event_id"] == eid
-    text = " ".join(m.value for m in _tab(at, "Needs someone").markdown)
-    assert html.escape(needs.focus_line(needs.booking_focus(ev_))) in text
-    assert "Nothing else needs a person or a horse" in text and "Nothing needs a person" not in text
+    assert "Needs someone" not in [t.label for t in at.tabs]
 
 
 def test_the_assign_link_in_details_on_assignments_opens_only_the_assign_pop_up(needs_page, sample_snapshot):

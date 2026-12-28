@@ -437,7 +437,9 @@ def _nothing_then(ctx: ui.Context, start, choice: str, skip) -> None:
         return
     at = pd.Timestamp(need["start"])
     st.page_link(ui.PAGES[PAGE], icon=":material/person_search:",
-                 label=ui.keep_together(f"Next that day{where}: {need['title']} at {rules.fmt_time(at)}, "
+                 label=ui.keep_together(f"Next that day{where}: "
+                                        f"{ui.title_words(ctx.by_id.get(need['event_id']) or need, ctx)} at "
+                                        f"{rules.fmt_time(at)}, "
                                         f"{needs_mod.KINDS[need['kind']]['one']}. Who could cover it"),
                  query_params={"offer": str(need["event_id"]), "day": at.date().isoformat()})
 
@@ -473,10 +475,13 @@ def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
         else:
             _nothing_then(ctx, start, choice, set(booked["event_id"]))
         return
-    labels = {r["event_id"]: " · ".join(x for x in (r["title"], rules.fmt_range(r["start"], r["end"]), r["need"]) if x)
+    labels = {r["event_id"]: " · ".join(x for x in (ui.title_words(ctx.by_id.get(r["event_id"]) or r, ctx),
+                                                     rules.fmt_range(r["start"], r["end"]), r["need"]) if x)
               for r in targets.to_dict("records")}
     ids = list(labels)
-    eid = ids[0] if len(ids) == 1 else st.selectbox(
+    # Choices whose words wrap: a select box shows its pick in a box that never wraps, too narrow for a booking's
+    # whole words in a pop-up on a phone.
+    eid = ids[0] if len(ids) == 1 else st.radio(
         f"Assign {name} to", ids, format_func=labels.get, key=f"{ASG}-to",
         help=f"What's booked {when} in the program picked that still needs someone.")
     _preset(ctx, eid, sid)
@@ -1286,6 +1291,21 @@ def _days_out(d: date, today: date) -> str:
     return "today" if n == 0 else "tomorrow" if n == 1 else f"in {n} days" if n > 1 else f"{-n} days ago"
 
 
+def _spot_pick(rows: list[dict], title: str):
+    """The booking to offer: its day, then one of that day's bookings. A select box shows its pick in a box that never
+    wraps, too narrow on a phone, with larger text or in a narrow window for "Equine Assisted Learning · Sample
+    Elementary School · Tue Jan 5, 1:15 PM–2:15 PM" (layout_check found one cut off at 375 px), so the select box
+    holds the day ("Tue Jan 5 · 2 bookings") and that day's bookings follow as choices whose words wrap. Gives the
+    booking's id."""
+    days = sorted({r["date"] for r in rows})
+    count = {d: sum(1 for r in rows if r["date"] == d) for d in days}
+    day = st.selectbox(title, days, format_func=lambda d: f"{d:%a %b} {d.day} · {ui.plural(count[d], 'booking')}",
+                       key="needs_vol_day", width=round(380 * ui.text_scale()))
+    on_day = {r["event_id"]: f"{r['when']} · {r['what']}" for r in rows if r["date"] == day}
+    return st.radio(f"Which booking on {day:%a %b} {day.day}", list(on_day), format_func=on_day.get,
+                    key=f"needs_vol_one_{day:%Y%m%d}")
+
+
 def _spot_need(ctx: ui.Context, r: dict) -> dict:
     """A booking's volunteer spots as the offer pop-up takes them."""
     ev = ctx.by_id.get(r["event_id"]) or {}
@@ -1361,13 +1381,10 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
                    "volunteer team decides on the rest.")
     if rstore.can_offer(ctx.view.role, "volunteers") and not mine.empty:
         rows = mine.drop_duplicates("event_id").to_dict("records")
-        labels = {r["event_id"]: f"{r['what']} · {r['date']:%a %b} {r['date'].day}, {r['when']}" for r in rows}
         # A program manager or Leadership asks the volunteer team, whose yes sends a spot out (views/offer.py).
         ask = rstore.needs_sign_off(ctx.view.role, "volunteers")
-        with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="needs_vol_offer"):
-            pick = st.selectbox("Ask the volunteer team to offer a spot" if ask else "Offer a spot to volunteers",
-                                list(labels), format_func=labels.get, key="needs_vol_pick",
-                                width=round(420 * ui.text_scale()))
+        with st.container(gap="small", key="needs_vol_offer"):
+            pick = _spot_pick(rows, "Ask the volunteer team to offer a spot" if ask else "Offer a spot to volunteers")
             r = next((x for x in rows if x["event_id"] == pick), None)
             need = _spot_need(ctx, r) if r else None
             st.button("Ask the volunteer team" if ask else "Offer this shift", key="needs_vol_go",

@@ -1,4 +1,5 @@
-"""Assignments: plan who and what goes where, in Roundup only.
+"""The planning parts behind Assignments (the page itself is views/assignments.py), Fill this booking and Open
+needs: the Assign form and pop-up, duties, availability, horses, drafts and their Publish, and Undo.
 
 The planning loop from shift-scheduling tools: see what needs someone, pick from who's free (people
 already at work first), see what the choice would break before adding it, keep it as a draft only
@@ -19,7 +20,6 @@ import streamlit as st
 
 from .. import config as C
 from .. import data
-from .. import help as page_help
 from .. import needs as needs_mod
 from .. import avail, icons, offers, planning, rules, todo, ui
 from ..store import (ASSIGN_KINDS, DRAFT, DUTY_KINDS, HORSE_REASONS, PUBLISHED, QUIET_TABLES, SELF_APPROVED,
@@ -230,10 +230,14 @@ def mode_note(ctx: ui.Context) -> str:
             "GoMeddo or HandsOn Connect.")
 
 
-def problems_html(found: pd.DataFrame, none_text: str) -> str:
-    """What a choice would break, in words, each with its severity spelled out (not just a color)."""
+def problems_html(found: pd.DataFrame, none_text: str, ctx: ui.Context | None = None) -> str:
+    """What a choice would break, in words, each with its severity spelled out (not just a color). With `ctx`, each
+    booking a hit names is named in words, as Details names it (details.named_frame)."""
     if found.empty:
         return f"<div class='rb-ok'>✔︎ {html.escape(none_text)}</div>"
+    if ctx is not None:
+        from . import details
+        found = details.named_frame(ctx, found)
     items = []
     for v in found.to_dict("records"):
         conflict = v["severity"] == "conflict"
@@ -487,7 +491,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     else:
         found = _with_ski_rules(ctx, ev, asg, planning.preview(ctx.snap.events, ctx.snap.staff, ctx.snap.resources,
                                                                ctx.plans, assignment=asg))
-    st.markdown(problems_html(found, "No conflicts with the rules Roundup checks."), unsafe_allow_html=True)
+    st.markdown(problems_html(found, "No conflicts with the rules Roundup checks.", ctx), unsafe_allow_html=True)
     conflicts = int((found["severity"] == "conflict").sum()) if not found.empty else 0
     what = ctx.staff_name(value) if kind == "staff" else ctx.resource_name(value)
     if instead:
@@ -687,91 +691,15 @@ def from_address() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Tab: Needs someone
+# An old Needs someone address (Needs someone is Open needs' now: views/assignments._to_open_needs)
 # ---------------------------------------------------------------------------
-def _behind_pop_up(ctx: ui.Context):
-    """The booking the Assign pop-up is open for, or opens for on this run (the address's ?event=, from an
-    event's Details), or None."""
-    a = st.session_state.get("_rb_assign")
-    eid = (a.get("event_id") if a else None) or st.query_params.get("event")  # ?event= is used once (above)
-    return ctx.by_id.get(eid) if eid else None
-
-
 FROM_TODO = "ids"  # ?ids=<event ids, comma between>: the bookings a To do row counted (todo._no_instructor)
-NEED_KINDS = ["instructor", "staff", "horse"]  # what Needs someone lists (volunteer spots are Open needs')
+NEED_KINDS = ["instructor", "staff", "horse"]  # what a booking can need someone for (volunteer spots are Open needs')
 
 
 def from_todo() -> list[str]:
     """The bookings To do sent here (?ids=), in its order; [] without them."""
     return [i for i in dict.fromkeys(str(st.query_params.get(FROM_TODO) or "").split(",")) if i]
-
-
-def _show_all_needs() -> None:
-    """"Show all" beside the bookings from To do: the tab lists what its own filters pick again, and stays open
-    (?tab=needs: Your changes comes first for a role that plans)."""
-    if FROM_TODO in st.query_params:
-        del st.query_params[FROM_TODO]
-        st.query_params["tab"] = "needs"
-
-
-def _needs_tab(ctx: ui.Context, day: date) -> None:
-    behind = _behind_pop_up(ctx)
-    if behind is not None:  # the page behind the pop-up names its booking, never "nothing needs a person"
-        st.markdown(f"<div class='rb-note'>{icons.icon('needs')}<span>"
-                    f"{html.escape(needs_mod.focus_line(needs_mod.booking_focus(behind)))}</span></div>",
-                    unsafe_allow_html=True)
-    c1, c2 = st.columns([1, 1.4], vertical_alignment="bottom")
-    span = c1.segmented_control("Show", ["Next 7 days", "Next 14 days"], default="Next 14 days", key="asg_span",
-                                required=True) or "Next 14 days"
-    shown = ui.program_choice(ctx, "asg_dept", container=c2)
-    last = day + timedelta(days=6 if span == "Next 7 days" else 13)
-    events = ctx.fold_ski(ui.in_range(ctx.snap.events, day, last))
-    if shown is not None:
-        events = events[events["department"].isin(shown)]
-    # A hidden Salesforce twin's needs on the row that shows it (ctx.needs_of), as Open needs and To do count them.
-    found = needs_mod.open_needs(events, day, last, needs_for=ctx.needs_of)
-    found = found[found["kind"].isin(NEED_KINDS)]
-    picked = from_todo()
-    if picked:  # To do's "Find an instructor for 12 lessons": those 12, whatever the filters, until Show all
-        mine = ctx.fold_ski(ctx.snap.events[ctx.snap.events["event_id"].isin(picked)])
-        sent = needs_mod.open_needs(mine, needs_for=ctx.needs_of)
-        sent = sent[sent["kind"].isin(NEED_KINDS)] if not sent.empty else sent
-        n = int(sent["event_id"].nunique()) if not sent.empty else 0
-        with st.container(horizontal=True, gap="small", vertical_alignment="center", key="asg_from_todo"):
-            words = f"The {n} from To do" if n else "Nothing from To do needs anyone now"
-            st.markdown(f"<div class='rb-note'>{icons.icon('needs')}<span>{html.escape(words)}</span></div>",
-                        unsafe_allow_html=True)
-            # As the Calendar's and the ski Audit's "Show all" beside what a list is narrowed to.
-            st.button(f"Show all {int(found['event_id'].nunique()) if not found.empty else 0}", key="asg_show_all",
-                      type="tertiary", icon=":material/close:", on_click=_show_all_needs,
-                      help="Every booking the filters above pick that still needs someone.")
-        found = sent
-        if found.empty:
-            return
-    if found.empty:
-        st.markdown(f"<div class='rb-ok'>✔︎ Nothing {'else ' if behind is not None else ''}needs a person or a "
-                    f"horse {day:%b} {day.day} – {last:%b} {last.day}.</div>", unsafe_allow_html=True)
-        return
-    st.caption(f"{ui.plural(int(found['event_id'].nunique()), 'booking')} still need someone. Volunteer needs "
-               "are on Open needs: the volunteer team fills them in HandsOn Connect.")
-    for d, rows in found.groupby("date", sort=True):
-        ui.subsection(f"{d:%A, %B} {d.day}")
-        for i, need in enumerate(rows.to_dict("records")):
-            k = needs_mod.KINDS[need["kind"]]
-            c1, c2, c3 = st.columns([6, 1.2, 1.2], vertical_alignment="center", gap="small")
-            c1.markdown(f"<div class='rb-attn rb-attn-needs'><span class='rb-kind'>{icons.icon(k['icon'])} "
-                        f"{html.escape(k['head'])}:</span> {html.escape(need['title'])} · "
-                        f"{html.escape(rules.fmt_range(need['start'], need['end']))}"
-                        f"<span class='rb-fix'>{html.escape(need['detail'])}</span></div>", unsafe_allow_html=True)
-            key = ui.wkey("asg-n", need["event_id"], need["kind"], i)
-            if ctx.can("assignments"):
-                c2.button("Assign", key=key, icon=":material/person_add:", type="tertiary",
-                          on_click=_open_assign, args=(need["event_id"], "horse" if need["kind"] == "horse" else "staff"))
-                ui.name_button(key, f"Assign: {need['title']}")
-            key = ui.wkey("asg-d", need["event_id"], need["kind"], i)
-            c3.button("Details", key=key, icon=":material/open_in_new:", type="tertiary",
-                      on_click=ui.open_details, args=([need["event_id"]], PAGE, need["title"]))
-            ui.name_button(key, f"Details: {need['title']}")
 
 
 # ---------------------------------------------------------------------------
@@ -836,7 +764,7 @@ def _duty_form(ctx: ui.Context, day: date) -> None:
            "start_time": t1.strftime("%H:%M"), "end_time": t2.strftime("%H:%M"), "staff_id": who, "location": where}
     if who:
         found = planning.preview(ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, duty=row)
-        st.markdown(problems_html(found, f"No conflicts for {ctx.staff_name(who)} on {first:%a %b} {first.day}."),
+        st.markdown(problems_html(found, f"No conflicts for {ctx.staff_name(who)} on {first:%a %b} {first.day}.", ctx),
                     unsafe_allow_html=True)
     n = len(days)
     if st.button(f"Add {ui.plural(n, 'duty', 'duties')} as drafts" if n > 1 else "Add as a draft",
@@ -868,98 +796,6 @@ def _duty_table(ctx: ui.Context, duties: pd.DataFrame) -> pd.DataFrame:
                      "Who": ctx.staff_name(d["staff_id"]) if d["staff_id"] else "⚠︎ Needs someone",
                      "Program": d["department"], "Where": d["location"] or "", "Status": status})
     return pd.DataFrame(rows, columns=["Day", "Time", "Duty", "Who", "Program", "Where", "Status"])
-
-
-def _duties_tab(ctx: ui.Context, day: date) -> None:
-    duties = ctx.plans.duties
-    last = day + timedelta(days=13)
-    hidden = 0
-    if not duties.empty:
-        d = duties["day"].astype(str).str[:10]
-        duties = duties[(d >= day.isoformat()) & (d <= last.isoformat())].sort_values(["day", "start_time"])
-        if ctx.view.programs:  # My programs' duties only (every program's when none are picked)
-            mine = duties["department"].isin(ctx.view.programs)
-            hidden, duties = int((~mine).sum()), duties[mine]
-    if ctx.can("duties"):
-        with st.expander("Add a duty", icon=":material/add_task:", expanded=duties.empty):
-            _duty_form(ctx, day)
-    where = f" in {ui.programs_phrase(ctx.view.programs)}" if ctx.view.programs else ""
-    verb = "isn't" if hidden == 1 else "aren't"
-    left_out = (f" {ui.plural(hidden, 'duty', 'duties')} in other programs {verb} shown (My programs, in the side "
-                "menu)." if hidden else "")
-    if duties.empty:
-        show_done(DUTIES)  # the last one removed: said here
-        st.info(f"No duties planned{where} {day:%b} {day.day} – {last:%b} {last.day}.{left_out}")
-        return
-    st.caption(f"{ui.plural(len(duties), 'duty', 'duties')}{where} {day:%b} {day.day} – {last:%b} {last.day}: barn "
-               f"chores, opening and closing, schooling, trainings and the rest of the work that isn't a booking."
-               f"{left_out}")
-    table = _duty_table(ctx, duties)
-    if not ctx.can("duties"):
-        ui.event_table(table, [f"duty-{int(i)}" for i in duties["id"]], "duty_tbl", PAGE, headings=table["Duty"])
-        return
-    state = st.dataframe(table, hide_index=True, on_select="rerun", selection_mode="multi-row",
-                         key=f"duty_pick-{ui.nonce('duty_pick')}")
-    picked = [int(duties.iloc[i]["id"]) for i in (state.selection.rows if state and state.selection else [])]
-    st.caption("Tick duties to publish, open or remove them.")
-    show_done(DUTIES)  # what Publish or Remove did, where its buttons were (the ticks and the buttons are gone)
-    if picked:
-        duty_actions(ctx, picked)
-
-
-DUTIES = "duties"  # where the Duties tab's Publish and Remove say what they did: under the list (note, show_done)
-
-
-def duty_actions(ctx: ui.Context, picked: list[int]) -> None:
-    """The buttons for the ticked duties, side by side, the yes first (ui.action_button); each a callback, so a
-    click is one run. Publish only when a ticked duty has a draft to publish (none: no greyed-out "Publish 0")."""
-    drafts = [i for i in picked if ctx.store.get("duties", i)["status"] == "draft"]
-    changes = _duty_changes(ctx.store, picked)  # drafts saved on published duties (_duty_change)
-    n = len(drafts) + len(changes)
-    with st.container(horizontal=True, gap="small", vertical_alignment="center", key="duty_acts"):
-        if n:
-            ui.action_button("publish", f"Publish {ui.plural(n, 'draft')}", "duty_pub",
-                             disabled=not ctx.can("publish"), on_click=_publish_duties, args=(ctx, drafts, changes))
-        st.button("Open", key="duty_open", icon=":material/open_in_new:", on_click=ui.open_details,
-                  args=([f"duty-{i}" for i in picked], PAGE, "Duties"))
-        if len(picked) == 1 and ctx.can("assignments"):  # its title, kind, day, times, place and person
-            from . import edit
-            st.button("Change", key="duty_change", icon=":material/edit_calendar:", on_click=edit.open_edit,
-                      args=(f"duty-{picked[0]}",), kwargs={"page": PAGE})
-        st.button(f"Remove {len(picked)}", key="duty_rm", icon=":material/delete:", on_click=_remove_duties,
-                  args=(ctx, picked))
-
-
-def _publish_duties(ctx: ui.Context, drafts: list[int], changes: list[int]) -> None:
-    """Publish the ticked duties' drafts (a callback): said under the list, where the buttons were."""
-    n = len(drafts) + len(changes)
-    pairs = [("duties", int(i)) for i in drafts] + [("assignments", int(i)) for i in changes]
-    said = each_said(ctx, pairs)  # one line each in Your changes, naming its duty
-    try:
-        for table, i in pairs:
-            publish_drafts(ctx, table, [i], said[(table, i)])
-    except NotAllowed as e:
-        note(str(e), DUTIES, ok=False)
-        return
-    ui.bump("duty_pick")
-    note(f"Published {ui.plural(n, 'draft')}: everyone in Roundup sees {'it' if n == 1 else 'them'} now.", DUTIES)
-
-
-def _remove_duties(ctx: ui.Context, picked: list[int]) -> None:
-    """Remove the ticked duties (a callback): said under the list, where the buttons were."""
-    try:
-        for i in picked:
-            row = ctx.store.get("duties", i)
-            if row is None:
-                continue
-            for c in _duty_changes(ctx.store, [i]):  # a change waiting on it goes with it
-                ctx.store.remove("assignments", c, ctx.view.role, f"Removed with its duty: {row['title']}, {row['day']}")
-            ctx.store.remove("duties", i, ctx.view.role, f"Removed duty: {row['title']}, {row['day']}")
-    except NotAllowed as e:
-        note(str(e), DUTIES, ok=False)
-        return
-    ui.bump("duty_pick")
-    note(f"Removed {ui.plural(len(picked), 'duty', 'duties')}.", DUTIES)
 
 
 # ---------------------------------------------------------------------------
@@ -1684,37 +1520,6 @@ def draft_items(ctx: ui.Context) -> list[dict]:
     return sorted(items, key=lambda x: (x["start"], x["text"]))
 
 
-def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]] | None = None) -> None:
-    """Every draft. `counted` ((table, id)): the ones Home's To do and this page's note count (avail.waiting:
-    My programs, from today on) come first, and only they are published all at once; the rest are under
-    "Other drafts", each published from its own card."""
-    show_done("drafts", ctx)  # what "Publish the N drafts" just did, with links to where they show
-    if not items:
-        show_rest("drafts-main", 0, ctx)  # the last draft, just published or discarded
-        show_rest("drafts-rest", 0, ctx)
-        st.markdown("<div class='rb-ok'>✔︎ No drafts. Everything planned in Roundup is published.</div>",
-                    unsafe_allow_html=True)
-        return
-    clean = [it for it in items if not it["conflicts"] and (counted is None or (it["table"], it["id"]) in counted)]
-    st.caption("Drafts show only to people who plan. Publishing shows them to everyone in Roundup (Home, Calendar, "
-               "My schedule, the TV board). A draft with a conflict needs a tick before it can be published.")
-    if ctx.can("publish") and clean:
-        where = f" in {ui.programs_phrase(ctx.view.programs)}" if counted is not None and ctx.view.programs else ""
-        ui.action_button("publish", f"Publish the {ui.plural(len(clean), 'draft')}{where} with no conflicts",
-                         "pub_clean", on_click=_publish_clean, args=(ctx, [(it["table"], it["id"]) for it in clean]))
-    if counted is None:
-        _draft_cards(ctx, items)
-        return
-    _draft_cards(ctx, [it for it in items if (it["table"], it["id"]) in counted])
-    rest = [it for it in items if (it["table"], it["id"]) not in counted]
-    if rest:
-        ui.subsection("Other drafts")
-        where = f"in programs other than {ui.programs_phrase(ctx.view.programs)}, or " if ctx.view.programs else ""
-        st.caption(f"Drafts {where}on a day already past. Home's To do doesn't count them, and each is "
-                   "published from its own card.")
-    _draft_cards(ctx, rest, "drafts-rest")
-
-
 NAMED = 3  # changes a publish names before "and N more"
 
 
@@ -1769,34 +1574,6 @@ def each_said(ctx: ui.Context, pairs: list[tuple[str, int]]) -> dict[tuple[str, 
     return out
 
 
-def _publish_clean(ctx: ui.Context, clean: list[tuple[str, int]]) -> None:
-    """Publish the N drafts with no conflicts (a callback): said above the drafts, naming each, with links to where
-    they show. Each is published with its own words (each_said), so Your changes names each booking."""
-    words, events, people_ = published_parts(ctx, clean)
-    said = each_said(ctx, clean)
-    try:
-        for table, i in clean:
-            publish_drafts(ctx, table, [i], said[(table, int(i))])
-    except NotAllowed as e:
-        note(str(e), "drafts", ok=False)
-        return
-    note(published_words(words, len(clean)), "drafts", shows=(events, people_, False))
-
-
-def _publish_one(ctx: ui.Context, table: str, row_id: int, text: str, when_: str, conflicts: int,
-                 where: str) -> None:
-    """Publish one draft (a callback): said where its card was, with links to where it shows."""
-    words, events, people_ = published_parts(ctx, [(table, row_id)])
-    try:
-        publish_drafts(ctx, table, [row_id], f"Published: {text} ({when_})"
-                       + (" despite a conflict" if conflicts else ""))
-    except NotAllowed as e:
-        note(str(e), where, ok=False)
-        return
-    note(published_words(words, 1) if words else f"Published: {full_stop(text)}", where,
-         shows=(events, people_, False))
-
-
 def _discard(ctx: ui.Context, table: str, row_id: int, text: str, when_: str, where: str) -> None:
     """Discard one draft (a callback): said where its card was."""
     try:
@@ -1805,38 +1582,6 @@ def _discard(ctx: ui.Context, table: str, row_id: int, text: str, when_: str, wh
         note(str(e), where, ok=False)
         return
     note(f"Discarded: {text}.", where)
-
-
-def _draft_cards(ctx: ui.Context, items: list[dict], spot: str = "drafts-main") -> None:
-    """A card per draft. What Publish or Discard did is said in the card's place (the card leaves)."""
-    for n, it in enumerate(items):
-        show_done(f"{spot}-{n}", ctx)
-        with st.container(border=True, key=f"draft-{it['table']}-{it['id']}"):
-            st.markdown(f"{ui.status_badge('draft')} **{ui._md(it['kind'])}:** {ui._md(it['text'])} · "
-                        f"{ui._md(it['when'])}", unsafe_allow_html=True)
-            if it["problems"].empty:
-                st.markdown("<div class='rb-ok'>✔︎ No conflicts.</div>", unsafe_allow_html=True)
-            else:
-                st.markdown(problems_html(it["problems"], ""), unsafe_allow_html=True)
-            anyway = True
-            if it["conflicts"] and ctx.can("publish"):  # the tick first, then Publish beside the other buttons
-                anyway = st.checkbox("Publish anyway: I've checked the conflict", key=f"anyway-{it['table']}-{it['id']}")
-            # Side by side, the yes first (ui.action_button): Publish, Discard, then Details.
-            with st.container(horizontal=True, gap="small", vertical_alignment="center",
-                              key=f"draft-act-{it['table']}-{it['id']}"):
-                ui.action_button("publish", "Publish", ui.wkey("pub", it["table"], it["id"]), f"Publish: {it['text']}",
-                                 disabled=not (anyway and ctx.can("publish")), on_click=_publish_one,
-                                 args=(ctx, it["table"], it["id"], it["text"], it["when"], it["conflicts"],
-                                       f"{spot}-{n}"))
-                ui.action_button("discard", "Discard", ui.wkey("discard", it["table"], it["id"]),
-                                 f"Discard: {it['text']}", disabled=not ctx.can(planning_right(it["table"])),
-                                 on_click=_discard, args=(ctx, it["table"], it["id"], it["text"], it["when"],
-                                                          f"{spot}-{n}"))
-                k = ui.wkey("open", it["table"], it["id"])
-                st.button("Details", key=k, icon=":material/open_in_new:", type="tertiary",
-                          on_click=ui.open_details, args=([it["event_id"]], PAGE, it["text"]))
-                ui.name_button(k, f"Details: {it['text']}")
-    show_rest(spot, len(items), ctx)
 
 
 def planning_right(table: str) -> str:
@@ -1975,113 +1720,3 @@ def change_html(ctx: ui.Context, r: dict, now: datetime) -> str:
     when_ = html.escape(ui.keep_together(planning.when_words(r["at"], now)))
     return (f"<div class='rb-yc'><span class='rb-yc-when'>{when_}</span>{words}"
             f"<span class='rb-yc-kind'>{html.escape(kind)}</span></div>")
-
-
-def _more_changes(n: int) -> None:
-    st.session_state[MORE_CHANGES] = n
-
-
-def _changes_tab(ctx: ui.Context) -> None:
-    """Your changes: what was changed in Roundup as this role today or this week (your_changes), newest first. Each
-    line opens its booking in Details; Undo beside an assignment takes it back (ui._undo_plan: store.remove, through
-    store.RIGHTS, in the audit log; a swap puts the person back by itself), said under its line. The log keeps the
-    role, not a person, so the tab says whose ("Changes made as Program manager")."""
-    role = ctx.view.role
-    now = data.mountain_now()
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="yc_bar"):
-        span = st.segmented_control("Show", CHANGE_SPANS, default=CHANGE_SPANS[0], key="yc_span", required=True,
-                                    label_visibility="collapsed") or CHANGE_SPANS[0]
-        st.markdown(f"<div class='rb-muted'>Changes made as <strong>{html.escape(role)}</strong>, newest first."
-                    "</div>", unsafe_allow_html=True)
-    rows = your_changes(ctx, span, now)
-    if not rows:
-        page_help.empty(f"No changes made as {role} {'today' if span == CHANGE_SPANS[0] else 'this week'}.",
-                        "What you assign, publish, approve or answer in Roundup shows here, newest first. Undo takes "
-                        "back an assignment.")
-        return
-    shown = max(CHANGES_SHOWN, int(st.session_state.get(MORE_CHANGES, CHANGES_SHOWN)))
-    with st.container(key="yc_list"):
-        for r in rows[:shown]:
-            aid = int(r["id"])
-            line = change_html(ctx, r, now)
-            if r["undo"] is None:
-                st.markdown(line, unsafe_allow_html=True)
-            else:
-                title = str(ctx.by_id[r["event_id"]]["title"]) if r["event_id"] else "the booking"
-                many = r.get("also")
-                with ui.decision_row(line, f"yc-{aid}"):
-                    ui.action_button("undo", "Undo", f"yc-undo-{aid}", f"Undo: {r.get('summary') or title}",
-                                     on_click=_undo_change if many else ui._undo_plan,
-                                     args=(ctx, [r["undo"], *many] if many else r["undo"], title, f"yc-{aid}"))
-            show_done(f"yc-{aid}")  # what its Undo did, under it
-    if len(rows) > shown:
-        st.button(f"Show {min(CHANGES_SHOWN, len(rows) - shown)} more", key="yc_more", type="tertiary",
-                  icon=":material/expand_more:", on_click=_more_changes, args=(shown + CHANGES_SHOWN,))
-    st.caption(CHANGES_NOTE)
-
-
-# ---------------------------------------------------------------------------
-# The page
-# ---------------------------------------------------------------------------
-def render(ctx: ui.Context) -> None:
-    from_address()  # before the tabs: Needs someone names the booking behind the pop-up
-    show_done()
-    day = ui.current_day(ctx)
-    page_help.title(PAGE, "Assignments")
-    can_any = any(ctx.can(r) for r in ("assignments", "duties", "availability", "horses"))
-    if can_any:
-        st.caption("Plan who and what goes where. New plans start as drafts that only planners see; publish them "
-                   "when they're right. " + mode_note(ctx))
-    else:
-        st.markdown(f"<div class='rb-attn rb-attn-check'>You're viewing as <strong>{html.escape(ctx.view.role)}"
-                    "</strong>: you can see published plans here but not change them. Program managers and "
-                    "Leadership plan here; "
-                    "staff send their own availability on <em>My availability</em>.</div>", unsafe_allow_html=True)
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="asg_toolbar"):
-        st.button("Today", key="asg_today", on_click=ui.set_day, args=(ui.today(ctx),))
-        st.button("", key="asg_prev", on_click=ui.shift_day, args=(-7,), icon=":material/chevron_left:")
-        st.button("", key="asg_next", on_click=ui.shift_day, args=(7,), icon=":material/chevron_right:")
-        st.markdown(f"**From {day:%A, %B} {day.day}**")
-    items = draft_items(ctx) if ctx.can("publish") else []
-    # The same counts as Home's To do, Team availability and the page menu (My programs; drafts from today on).
-    found = avail.waiting_for(ctx, todo.now_for(ctx.snap.mode, ui.today(ctx)))
-    counted = {(t, int(r["id"])) for t, r in found["drafts"]}
-    n_drafts = len(counted) if ctx.can("publish") else 0
-    if n_drafts:
-        where = f" in {ui.programs_phrase(ctx.view.programs)}" if ctx.view.programs else ""
-        st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{ui.plural(n_drafts, 'draft')}</strong>"
-                    f" to publish{html.escape(where)}: see <em>Drafts</em>.</span></div>", unsafe_allow_html=True)
-    if avail.to_approve(found) and ctx.can("approve") and ui.PAGES.get("team") is not None:
-        st.page_link(ui.PAGES["team"], label=avail.label(found, "waiting for approval"),
-                     icon=":material/hourglass_top:", query_params={"tab": "approve"})
-    stale_moves_box(ctx)
-    # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab. Horses only
-    # for Equestrian in My programs (or every program, none picked). Your changes first for a role that plans: what
-    # it just did, where to see it, and Undo.
-    tabs = ["Needs someone", "Duties"]
-    if not ctx.view.programs or C.PROGRAM_DEPARTMENTS["EAL"] in ctx.view.programs:
-        tabs.append("Horses")
-    if ctx.can("publish"):
-        tabs.append("Drafts")
-    tabs = [CHANGES, *tabs] if ui.role_plans(ctx.view.role) else [*tabs, CHANGES]
-    # Home's To do ("Publish 2 drafts") opens on Drafts (?tab=drafts), its rail's "Your changes today" on Your changes,
-    # and "Find an instructor for N lessons" (?ids=, from_todo) on Needs someone, on those N.
-    asked = {"drafts": "Drafts", "changes": CHANGES, "needs": "Needs someone"}.get(str(st.query_params.get("tab") or ""))
-    if asked is None and from_todo():
-        asked = "Needs someone"
-    first = asked if asked in tabs else None
-    shown = dict(zip(tabs, st.tabs(tabs, key="asg_tabs", default=first)))
-    with shown[CHANGES]:
-        _changes_tab(ctx)
-    with shown["Needs someone"]:
-        _needs_tab(ctx, day)
-    with shown["Duties"]:
-        _duties_tab(ctx, day)
-    if "Horses" in shown:
-        with shown["Horses"]:
-            _horses_tab(ctx, day)
-    if "Drafts" in shown:
-        with shown["Drafts"]:
-            _drafts_tab(ctx, items, counted)
-    ui.board_clicks(PAGE)  # once: a line of Your changes opens its booking in Details through it
-    ui.show_details(ctx, PAGE)  # the one pop-up: Details or Assign (views/fill.py)

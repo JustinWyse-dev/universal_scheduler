@@ -8,6 +8,7 @@ empty folder and Utah's clock pinned to 7 AM on Wednesday, December 16, 2026. Bo
 never by their invented names or by counts of the whole sample."""
 from __future__ import annotations
 
+import dataclasses
 import html
 import re
 from datetime import date, datetime
@@ -290,8 +291,13 @@ def test_history_names_the_booking_in_words_not_its_code(ctx):
     assert "CY - " not in said and said.endswith(ui.title_words(e, ctx))
 
 
-def test_without_the_changes_module_details_has_no_history_part(ctx, monkeypatch):
-    monkeypatch.setattr(details, "changes_mod", None)
+def test_with_no_store_or_a_log_it_cant_read_details_has_no_history_part(ctx, monkeypatch):
+    # Never a broken pop-up: no store (nothing to read), or a store too old or too new for the read.
+    assert details.history_items(dataclasses.replace(ctx, store=None), declined_lesson(ctx)) is None
+
+    def unreadable(*a, **k):
+        raise ValueError("an invented store this read doesn't know")
+    monkeypatch.setattr(details.changes_view, "read_log", unreadable)
     assert details.history_items(ctx, declined_lesson(ctx)) is None
 
 

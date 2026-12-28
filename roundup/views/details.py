@@ -13,8 +13,8 @@ draw(ctx, ev, key=, page=) is the body of the Details pop-up for one booking, in
 3. The facts, each a row with a pencil for a role that may change it (views/edit.detail_rows): When, Where,
    Teaching, Volunteering ("●●○ 2 of 3", counted; named only where ctx.volunteer_names_ok), Signed up, Program,
    Vehicles and Equipment by name; Notes only with the lines not already shown.
-4. History in Roundup: Roundup's own changes to it, newest first, with Undo where it still works
-   (roundup/changes.py, built beside this; without it, the Planned in Roundup list as before).
+4. History in Roundup: Roundup's own changes to it, newest first, one line per click, with Undo where it still
+   works (roundup/changes.py, views/changes_view.py).
 5. One row of buttons (ui._booking_actions: Find an instructor, Change this booking, Offer this shift, Mark … out),
    then, for a planner, "Where this comes from" folded.
 
@@ -32,13 +32,9 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
+from .. import changes as changes_mod
 from .. import fixes, people, planning, readiness, rules, ui, words
-
-try:  # Wave 17's changes-undo package, built at the same time: without it, no History in Roundup part
-    from .. import changes as changes_mod
-    from . import changes_view
-except ImportError:  # pragma: no cover - the base before changes-undo lands
-    changes_mod = changes_view = None
+from . import changes_view
 
 DIALOG = "_rb_dialog"      # the Details pop-up's ask (as ui opens it): {"ids", "page", "heading"} (+ "back" here)
 PICKED = "_rb_dt_picked"   # a row or Back was just clicked inside the pop-up: the next run draws the new one
@@ -593,9 +589,9 @@ def line_words(ctx: ui.Context, h: dict, ev=None) -> str:
 def history_items(ctx: ui.Context, ev) -> list[dict] | None:
     """Roundup's own changes to this booking (and the hidden Salesforce twins it shows), newest first, one line per
     click (changes.history), each {"id", "words", "may_undo", "line"}: may_undo is the store's own test for this role
-    and person now (changes.may_undo), so Undo is drawn only where it works. None when there is no store or no
-    roundup/changes.py to read them with (the base before Wave 17's changes-undo lands)."""
-    if changes_mod is None or changes_view is None or ctx.store is None or not hasattr(changes_mod, "history"):
+    and person now (changes.may_undo), so Undo is drawn only where it works. None when there is no store to read
+    them from, or its log can't be read."""
+    if ctx.store is None:
         return None
     from .. import data
     try:
@@ -654,8 +650,7 @@ def _assignment_ids(line: dict) -> set[int]:
 def _undo(ctx: ui.Context, line: dict, where: str) -> None:
     """Undo beside a History line (a callback): the store takes back what that one click did (Store.undo_batch or
     Store.undo, through views/changes_view.do_undo, which says what it did here or why it can't)."""
-    if changes_view is not None:
-        changes_view.do_undo(ctx, line, where)
+    changes_view.do_undo(ctx, line, where)
 
 
 def _show_all(eid: str) -> None:
@@ -666,7 +661,7 @@ def history(ctx: ui.Context, ev, key: str) -> None:
     """History in Roundup: what Roundup itself changed on this booking, newest first ("Wed 8:14 AM · Program
     manager · moved from 10:30 AM"), at most HISTORY_SHOWN then "Show all", Undo beside a line only where it
     still works (changes.may_undo, the store's own tests). A volunteer's change reads "A volunteer"; never a note or
-    a reason. Without roundup/changes.py: the Planned in Roundup list, with its Undo (ui.plan_block)."""
+    a reason. With no store to read: the Planned in Roundup list, with its Undo (ui.plan_block)."""
     from . import assign
     items = history_items(ctx, ev)
     eid = str(ev["event_id"])

@@ -574,10 +574,11 @@ def _fix_it(event_id: str, kind: str, replaces: str, why: str = "", hit: str = "
     assign._open_assign(event_id, kind, replaces, why, page=page, hit=hit)
 
 
-def _move_it(event_id: str, page: str = PAGE) -> None:
-    """Move it (a callback): Change this booking, on When (views/edit.py)."""
+def _move_it(event_id: str, page: str = PAGE, why: str = "", rule: str = "") -> None:
+    """Move it (a callback): Change this booking, on When (views/edit.py), its top line saying what it was opened to
+    fix (`why`, the conflict's headline; edit.top_line marks it Conflict or Check by `rule`'s hit on the booking)."""
     from . import edit
-    edit.open_edit(event_id, field="when", page=page)
+    edit.open_edit(event_id, field="when", page=page, why=why, rule=rule)
 
 
 def _cached(ctx: ui.Context, ident: tuple, work):
@@ -804,6 +805,7 @@ def _other_ways(v: dict, ctx: ui.Context, h: str, page: str) -> None:
     kind = _fix_kind(v["rule_id"])
     evs = [e for e in _events_of(v, ctx) if e.get("event_type") not in ("time off", rules.CLOSURE)]
     several = len(evs) > 1
+    why = clash.headline(v, ctx.by_id)  # Change this booking's top line: what Move it was opened to fix
     with st.container(horizontal=True, gap="small", key=f"ccother-{h}"):
         for ev in evs:
             eid, short = ev["event_id"], rules._short_title(ev)
@@ -821,7 +823,7 @@ def _other_ways(v: dict, ctx: ui.Context, h: str, page: str) -> None:
             if edit.can_change(ctx, ev) and edit.fields_for(ev).get("when") == edit.EDITS:
                 k = ui.wkey("moveit", h, eid)
                 st.button(_label("Move it" + tail), key=k, icon=":material/schedule:", on_click=_move_it,
-                          args=(eid, page), help="Opens Change this booking on its time: see what a new time fixes "
+                          args=(eid, page, why, str(v["rule_id"])), help="Opens Change this booking on its time: see what a new time fixes "
                                                  "and breaks before you save it.")
                 ui.name_button(k, f"Move it: {ev['title']}")
 
@@ -1140,7 +1142,8 @@ def hit_pane(ctx: ui.Context, hit, *, page: str, key: str, phone: bool = False) 
     clash_view.draw(c, phone=phone)
     words = r.get("to_you") or r["message"]
     if words:
-        st.markdown(f"<p class='rb-cp-why'>{_t(words)}</p>", unsafe_allow_html=True)
+        from . import details  # the rule's words name its bookings as Details does ("Van 12 · School field trip")
+        st.markdown(f"<p class='rb-cp-why'>{_t(details.named_words(ctx, words, r))}</p>", unsafe_allow_html=True)
     if r["severity"] in ("conflict", "check") and not r.get("waiting"):
         _ways_to_fix(r, ctx, base, pos, page)
     _actions(r, ctx, h, pos, base)

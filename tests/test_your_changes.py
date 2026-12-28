@@ -310,11 +310,14 @@ def _upcoming() -> dict:
     return act.sort_values(["start", "event_id"]).iloc[0].to_dict()
 
 
-def test_your_changes_is_a_planners_first_tab_and_undo_takes_a_change_back(monkeypatch):
+def test_your_changes_opens_from_its_address_and_undo_takes_a_change_back(monkeypatch):
+    """Assignments > Your changes (views/changes_view.py, key "asg"): Home's rail link (?tab=changes) opens it; each
+    line opens its booking; Undo takes the change back (Store.undo, in the audit log) and says so under it."""
     at = open_as(monkeypatch, "assign", PM, {"tab": "changes"})
     assert errors(at) == []
-    assert [t.label for t in at.tabs][0] == assign.CHANGES
-    assert "Change log" not in [t.label for t in at.tabs]
+    labels = [t.label for t in at.tabs]
+    assert assign.CHANGES in labels and at.session_state["asg_tabs"] == assign.CHANGES
+    assert "Change log" not in labels
     db = _page_store(at)
     target = _upcoming()
     a = db.add("assignments", PM, f"Put Board Room on {target['title']}", event_id=target["event_id"], kind="room",
@@ -322,15 +325,14 @@ def test_your_changes_is_a_planners_first_tab_and_undo_takes_a_change_back(monke
     line = int(db.rows("audit_log")["id"].max())
     at.run()
     assert errors(at) == []
-    assert any("Changes made as <strong>Program manager</strong>" in m.value for m in at.markdown)
     [row] = [m.value for m in at.markdown if f"Put Board Room on {target['title']}" in words(m.value)
              and "rb-yc" in m.value]
     assert "data-rb-open" in row
-    at.button(key=f"yc-undo-{line}").click().run()
+    at.button(key=f"asg-chv-undo-{line}").click().run()
     assert errors(at) == []
     assert db.get("assignments", a) is None
     last = db.rows("audit_log").iloc[-1]
-    assert last["action"] == "removed" and last["role"] == PM
+    assert last["action"] == store.UNDONE and last["role"] == PM
     assert any("Undone: Board Room is off" in words(m.value) for m in at.markdown)
     # A staff member never opens Assignments (it is closed to them), so has no Your changes either.
     at = open_as(monkeypatch, "assign", STAFF)

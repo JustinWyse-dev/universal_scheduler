@@ -26,12 +26,7 @@ from .. import help as page_help
 from .. import store as rstore
 from ..people import short_name, teach_word
 from ..store import DRAFT, DUTY_KINDS, PUBLISHED, NotAllowed
-from . import assign
-
-try:  # Your changes with Undo on every line (Wave 17's changes-undo); today's list until it lands
-    from . import changes_view
-except ImportError:  # pragma: no cover - the fallback is the list Assignments has had
-    changes_view = None
+from . import assign, changes_view
 
 PAGE = assign.PAGE  # "assign": the page's address, Help and pop-ups stay the same
 TABS = "asg_tabs"
@@ -205,15 +200,19 @@ def change_words(ctx: ui.Context, it: dict) -> str:
     return said + (f", in place of {ctx.resource_name(old)}" if old else "")
 
 
-def breaks_html(it: dict) -> str:
+def breaks_html(it: dict, ctx: ui.Context | None = None) -> str:
     """What a draft breaks, in words: "⚠︎ Breaks: …" for a conflict (the first one's words, then "and N more"),
-    "ⓘ Check: …" for a check only; '' when it breaks nothing."""
+    "ⓘ Check: …" for a check only; '' when it breaks nothing. With `ctx`, each booking it names is named in words
+    (details.named_words: "Snowshoeing · Sample Transition Program", never "SS - Sample Transition Program")."""
     found = it.get("problems")
     if found is None or found.empty:
         return ""
     conflicts = found[found["severity"] == "conflict"]
     shown = conflicts if not conflicts.empty else found
     first = str(shown.iloc[0]["message"])
+    if ctx is not None:
+        from . import details
+        first = details.named_words(ctx, first, shown.iloc[0].to_dict())
     more = f" (and {ui.plural(len(shown) - 1, 'more')})" if len(shown) > 1 else ""
     if conflicts.empty:
         return (f"<span class='rb-asg-break rb-attn rb-attn-check'>ⓘ Check: "
@@ -375,7 +374,7 @@ def _draft_row(ctx: ui.Context, it: dict, spot: str, can_publish: bool, note: st
     assign.show_done(spot, ctx)
     text = change_words(ctx, it)
     body = (f"<span class='rb-asg-what'>{ui.status_badge('draft')}{html.escape(ui.keep_together(text))}</span>"
-            f"{breaks_html(it)}")
+            f"{breaks_html(it, ctx)}")
     with st.container(border=True, key=f"asgd-{it['table']}-{it['id']}"):
         acts = ui.decision_row(body, f"asgd-{it['table']}-{it['id']}")
         with acts:
@@ -682,10 +681,7 @@ def render(ctx: ui.Context) -> None:
                 drafts_tab(ctx, mine, others, past)
     with shown[CHANGES]:
         if shown[CHANGES].open:
-            if changes_view is not None:
-                changes_view.render(ctx, key="asg")
-            else:
-                assign._changes_tab(ctx)
+            changes_view.render(ctx, key="asg")
     with shown[DUTIES]:
         if shown[DUTIES].open:
             duties_tab(ctx)

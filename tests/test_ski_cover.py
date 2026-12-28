@@ -555,7 +555,7 @@ def test_details_assign_beside_a_name_opens_the_pop_up_on_them_and_publishing_sa
     person = asked["pick"]
     assert asked["event_id"] == ev["event_id"] and person and person not in _not_checked_off(w, ev)
     [box] = at.get("dialog")  # in Details' place: one pop-up at a time
-    assert box.proto.dialog.title == "Assign"
+    assert box.proto.dialog.title == "Fill this booking"
     key = fill.form_key(ev["event_id"])
     [publish] = [b for b in box.button if b.key == f"{key}-publish"]
     publish.click().run()
@@ -625,8 +625,8 @@ def test_details_says_conflict_in_the_status_of_a_ready_lesson_a_must_rule_holds
     assert errors(at) == []
     raw = _texts(at)
     head = re.search(r"<div class='rb-fixbox-head'>(.*?)</div>", raw)
-    assert head and "rb-st-ready" in head.group(1) and "rb-st-conflict" in head.group(1)
-    assert "An instructor is on it." in head.group(1) and "nothing is missing" not in raw
+    assert head and "rb-st-conflict" in head.group(1) and "rb-st-ready" not in head.group(1)  # never Ready beside it
+    assert "nothing is missing" not in raw
     assert all(ski_cover._line(p) in raw for p in ski_cover.problems(w.ctx, ev))
 
 

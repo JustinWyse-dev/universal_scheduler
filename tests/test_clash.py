@@ -120,3 +120,17 @@ def test_the_strip_draws_clashing_bars_dashed_and_each_opens_details():
     assert "--st-conflict-border" in css and "dashed" in css and "C75B12" not in css.upper()
     phone = clash_view.strip(c, phone=True)
     assert phone.startswith('<ul class="rb-cl-list"') and "Bus 05:" in phone and "rb-dp-grid" not in phone
+
+
+def test_a_vans_trip_is_named_in_words_on_the_strip():
+    """Wave 17: a van's own trip ("V12- School field trip", event_type vehicle) reads as Home and Details name it,
+    "Van 12 · School field trip", on its bar and in the short list, beside the program it clashes with."""
+    df = events(ev("V12- Sample field trip", start="2026-12-09 08:00", end="2026-12-09 15:00", event_id="trip",
+                   event_type="vehicle", code="", vehicles=["V12"]),
+                ev("SS - Sample Snowshoe Group", start="2026-12-09 09:00", end="2026-12-09 10:15", event_id="ss",
+                   code="SS", vehicles=["V12"]))
+    hit = _hit("vehicle_double_booked", ["trip", "ss"], "Van 12")
+    c = clash.clash_of(hit, _by_id(df), NAMES)
+    said = " ".join(clash.short_list(c)) + clash_view.strip(c)
+    assert "Van 12 · Sample field trip" in said and "Snowshoeing · Sample Snowshoe Group" in said
+    assert "V12-" not in said and "SS - " not in said

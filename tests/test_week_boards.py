@@ -188,6 +188,32 @@ def test_each_choice_says_the_programs_worst_count():
     assert programs._program_choice("rec", {}) == C.CALENDARS["rec"]["label"]
 
 
+def test_with_larger_text_each_choice_is_a_name_short_enough_to_show_whole(monkeypatch):
+    """A picked choice is drawn in a one-line box that can't wrap: with larger text (or on a phone) each choice is
+    the program's name alone, without its words in brackets (layout_check found "Group estimates (not booked)" cut
+    off at 375 and 768 px with extra-large text)."""
+    from streamlit.testing.v1 import AppTest
+
+    from roundup import access
+
+    from .test_pages import RUNNER
+    assert programs.picker_name("estimates") == "Group estimates"
+    assert programs.picker_name("ski") == C.CALENDARS["ski"]["label"]
+    assert max(len(programs.picker_name(k)) for k in C.CALENDARS) <= 20
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "programs")
+    at = AppTest.from_file(RUNNER, default_timeout=120)
+    at.session_state["view_role"] = "Program manager"
+    at.session_state[ui.ACCESS_KEY] = access.Settings(text="xlarge")
+    at.query_params["cal"] = "estimates"
+    at.query_params["day"] = TUE
+    at.session_state[ui.RUNS_KEY] = 1
+    at.run()
+    assert errors(at) == []
+    picker = at.selectbox(key="prog_pick")
+    assert picker.value == "estimates" and "Group estimates" in picker.options
+    assert not [o for o in picker.options if "(" in o or " · " in o]
+
+
 # ---------------------------------------------------------------------------
 # e. The caption and the tailoring note are gone: the chips are the key
 # ---------------------------------------------------------------------------

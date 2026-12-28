@@ -67,3 +67,13 @@ def test_a_class_sold_with_nobody_planned_says_so_with_its_sign_ups():
                          offering("Pickleball - Winter Session 1", at=(f"{WED} 10:30", f"{WED} 11:45"), code="PB",
                                   booked=3, event_id="lonely")))
     assert "not on the Adventure Schedule" in found["lonely"].needs and found["lonely"].small == "3 of 8 signed up"
+
+
+def test_a_school_district_row_names_its_program_in_words():
+    """Home's pictures name programs, not codes: the school district's "TB - ..." reads "Teambuilding · ...", and a
+    sheet or Salesforce title that already says what it is stays as it is."""
+    school = ev("TB - Invented Middle (sample)", source="school", calendar="SLC School District")
+    sold = offering()
+    said = {i: it.text for i, it in items(events(school, sold)).items()}
+    assert said[school["event_id"]] == "Teambuilding \u00b7 Invented Middle (sample)"
+    assert said[sold["event_id"]] == "Indoor Climbing - Winter Session 1"

@@ -203,7 +203,7 @@ def test_left_out_rows_carry_a_short_state():
     # The long why stays as it was; time off is only "On time off", never a reason.
     why = {p["staff_id"]: w for p, w in rest}
     assert why["dee"] == fixes.SAID_NO and why["eli"] == fixes.ON_TIME_OFF
-    assert why["bus"].startswith("already on AR - Busy Group then")
+    assert why["bus"].startswith("already on Archery \u00b7 Busy Group then")  # the program in words, never its code
     allowed = {fixes.SAID_NO_STATE, fixes.TIME_OFF_STATE, fixes.BUSY_STATE, fixes.NOT_CHECKED_STATE,
                fixes.DAY_OFF_STATE, fixes.NOT_ON_TEAM}
     assert all(s in allowed or s.startswith("Would go over ") for s in state.values())

@@ -208,6 +208,21 @@ def test_booking_opens_on_find_a_time_and_names_the_closed_days(monkeypatch, tmp
                                    "Salesforce spots left", "Why"]
 
 
+def test_the_support_level_pickers_show_the_level_whole_and_say_what_it_means(monkeypatch, tmp_path):
+    """A picked choice is drawn in a one-line box that can't wrap: "Level III · one-to-one support" was cut off in a
+    narrow column (layout_check, 375 and 768 px). Each picker shows the level alone, and its help says what each
+    level means, in Booking's own words (words.support)."""
+    from roundup import words
+    at = _page(monkeypatch, tmp_path)
+    assert errors(at) == []
+    for key in ("avail_support", "gb_support"):  # both forms are always drawn
+        box = at.selectbox(key=key)
+        assert box.options == ["Level I", "Level II", "Level III"] and box.help == availability.SUPPORT_TIP
+    for level in C.SUPPORT_LEVELS:
+        name, means = words.support(level).split(" · ")
+        assert f"{name}: {means}." in availability.SUPPORT_TIP
+
+
 def test_find_a_time_starts_on_my_programs(monkeypatch, tmp_path):
     at = _page(monkeypatch, tmp_path, view_depts=["Adventure"])
     assert errors(at) == []

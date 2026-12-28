@@ -4,7 +4,7 @@ first, and their day before you commit.
 Every door to fill a booking opens it: Details' buttons, worded by what the booking needs ("Find an instructor",
 "Find someone to take Wren G.'s place", "Find another room", "Find a horse", "Assign someone or something" when
 nothing is missing: ui._booking_actions), an Assign beside a name in Details' Free then table, Conflicts' Fix it,
-Home's To do and Fix first "Find someone" for one booking, Assignments' Needs someone and its ?event= address. They
+Home's To do and Fix first "Find someone" for one booking, Open needs' Assign and Assignments' ?event= address. They
 open it through assign._open_assign, or open_fill, which also says where it came from (`back`: "todo" when To do
 opened it, the only time the done line offers "Back to To do"); ui.show_details is the one router, so Details and
 this pop-up never open on the same run (Streamlit refuses two at once).
@@ -164,8 +164,11 @@ def _when_short(ev) -> str:
 
 def need_label(ctx: ui.Context, need: dict) -> tuple[str, str]:
     """(mark, words) for the need on the top line, as the booking's status says it: ("✕", "No instructor"),
-    ("!", "Needs 2 more staff"), ("⚠︎", "Needs another room") for a room, vehicle or horse a conflict takes out."""
+    ("!", "Needs 2 more staff"), ("⚠︎", "Needs another room") for a room, vehicle or horse a conflict takes out, and
+    ("ⓘ", "Check") when only a check asks for a pick (fixes.need_of's "check"): nothing is missing then."""
     kind, repl, n = need["kind"], need.get("replaces") or "", int(need.get("count") or 1)
+    if need.get("check"):
+        return "ⓘ", "Check"
     if kind == "instructor":
         return readiness.ICONS[readiness.NO_INSTRUCTOR], ("No instructor" if n == 1 else f"Needs {n} instructors")
     if kind == "staff":
@@ -776,9 +779,10 @@ CSS = """
 .rb-fill-done { margin: 0; }
 .rb-fill-more { line-height: 1.35; padding: .1rem 0; }
 [data-testid="stDialog"] div:has(.st-key-rb_fill_footer) { overflow: visible !important; }
+[data-testid="stDialog"] div:has(> [role="dialog"]):has(.st-key-rb_fill_footer) { overflow: clip !important; }
 [data-testid="stDialog"] section[role="dialog"]:has(.st-key-rb_fill_footer):focus { outline: none; }
 [data-testid="stDialog"] [data-testid="stLayoutWrapper"]:has(> .st-key-rb_fill_footer) { position: sticky;
-  bottom: -2rem; z-index: 3; }
+  bottom: -2rem; z-index: 10; }
 [data-testid="stDialog"] .st-key-rb_fill_footer { background: var(--rb-card, #fff);
   border-top: 1px solid var(--rb-border); padding: .45rem 0 2.3rem 0; margin: .3rem 0 -2rem 0; }
 """
@@ -1071,7 +1075,10 @@ def _nobody_words(kind: str) -> str:
     return f"No other {kind} is free then. “Someone or something else” lists the rest."
 
 
-@st.dialog("Assign", width="large", on_dismiss=assign._close_assign)
+TITLE = "Fill this booking"  # the pop-up's title: a person, a room, a vehicle or a horse, whichever it needs
+
+
+@st.dialog(TITLE, width="large", on_dismiss=assign._close_assign)
 def dialog(ctx: ui.Context, asked: dict) -> None:
     ctx = ui.fresh(ctx)  # after a save here, the pop-up shows the schedule with it in
     if not st.session_state.get(assign.ASSIGN):
@@ -1138,7 +1145,7 @@ def confirm_under(ctx: ui.Context, ev, staff_id: str, list_key: str, replaces: s
             ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, assignment=asg))
         name = _name(ctx, "staff", staff_id, short=False)
         st.markdown(assign.problems_html(found, f"Putting {people.short_name(name)} on it breaks no rule Roundup "
-                                                "checks."), unsafe_allow_html=True)
+                                                "checks.", ctx), unsafe_allow_html=True)
         conflicts = int((found["severity"] == "conflict").sum()) if not found.empty else 0
         what = name + (f" instead of {_name(ctx, 'staff', replaces, short=False)}" if replaces else "")
         summary = f"{what} on {evd['title']} ({assign.when(evd)})"

@@ -6,8 +6,9 @@ This module works that out from Roundup's own merged schedule (`ctx.snap.events`
 calendars) and its plans; views/day_panel.py draws it, one person (`person_panel`) or everyone on staff working
 that day (`team_panel`).
 
-- `day_rows` gives one Row per staff member: each booking that day as a Block (title, start, end, its calendar's
-  key from config.CALENDARS, its event id), their usual hours (planning.hours_on, read past a day or part of one
+- `day_rows` gives one Row per staff member: each booking that day as a Block (title, its codes said in words as
+  words.title says them, "Archery · Morning Group"; start, end, its calendar's key from config.CALENDARS, its event
+  id), their usual hours (planning.hours_on, read past a day or part of one
   they took off: usual_plans), their time off (Outlook's and
   Roundup's, "Time off", never a reason or the entry's own title), what they said they can't make, and, given a
   `proposed` time, whether it clashes. A clash follows the double-booking rule (rules.check_staff_double_booking):
@@ -32,7 +33,7 @@ from datetime import date, time, timedelta
 import pandas as pd
 
 from . import config as C
-from . import planning, rules
+from . import planning, rules, words
 
 WORK_HOURS = (8, 17)  # always shown, on the Calendar's time grid too (views/calendar_view.WORK_HOURS)
 NOT_BOOKINGS = ("time off", "banner", "closure")  # never a block of someone's time
@@ -69,7 +70,8 @@ def proposal(value) -> Proposed | None:
         start, end, *rest = value
         return Proposed(pd.Timestamp(start), pd.Timestamp(end), str(rest[0]) if rest and rest[0] else THIS)
     get = value.get if hasattr(value, "get") else (lambda k, d=None: getattr(value, k, d))
-    return Proposed(pd.Timestamp(get("start")), pd.Timestamp(get("end")), str(get("title") or THIS),
+    named = words.title(value) if hasattr(value, "get") else str(get("title") or "")
+    return Proposed(pd.Timestamp(get("start")), pd.Timestamp(get("end")), named or THIS,
                     str(get("event_id") or ""), str(get("event_type") or ""))
 
 
@@ -193,7 +195,9 @@ def _cal(ev) -> str:
 
 
 def _block(ev) -> Block:
-    return Block(str(ev["event_id"]), str(ev.get("title") or ""), pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"]),
+    """A booking as a Block, its title in words (words.title: "AR - Morning Group" reads "Archery · Morning Group",
+    a van's trip "Van 12 · School field trip"), as every grid and line that names it says it."""
+    return Block(str(ev["event_id"]), words.title(ev), pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"]),
                  _cal(ev), str(ev.get("event_type") or ""), draft=planning.is_draft(ev),
                  optional=rules.is_gathering(ev))
 

@@ -779,7 +779,7 @@ def test_find_someone_on_home_starts_from_what_is_open_now(monkeypatch):
             break
     asked = at.session_state["_rb_assign"]
     assert (asked["event_id"], asked["page"]) == (eid, "home")
-    assert [str(d.proto.dialog.title) for d in at.get("dialog")] == ["Assign"]
+    assert [str(d.proto.dialog.title) for d in at.get("dialog")] == ["Fill this booking"]
     needs_page = run_page(monkeypatch, "needs", PM, {"offer": eid})
     assert errors(needs_page) == []
     need = needs_page.session_state["needs_cover"]

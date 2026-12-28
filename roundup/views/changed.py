@@ -1,10 +1,12 @@
 """Changed since you looked: a rail part for Home listing Roundup's own changes to a Home's bookings since this
 browser last opened Home (roundup/seen.py keeps that time, only a minute, in the browser's rb_seen cookie).
 
-The changes are the audit log's lines about bookings (assign.your_changes with everyone=True: every role's, not
-only this one's), newest first, each in the log's own words (a volunteer is "A volunteer", never named, and no
-reason is ever kept) and each opening its booking in Details. When Roundup read the schedules again after then, one
-line says so. Nothing here writes to Roundup's store: seen.mark saves the time in the browser, last.
+The changes are the audit log's lines about bookings, every role's (roundup/changes.py: everyone, then lines, one
+line per click), newest first, each in the log's own words (a volunteer is "A volunteer", never named, and no reason
+is ever kept) and each opening its booking in Details, whose History in Roundup lists them too. Never an Undo here:
+that is Your changes' (views/changes_view.py). Check-ins at the front desk are no change (store.QUIET_TABLES). When
+Roundup read the schedules again after then, one line says so. Nothing here writes to Roundup's store: seen.mark
+saves the time in the browser, last.
 
 It imports nothing from home.py, which calls it: the volunteer team's Home (home._changed) and the rail of a program
 manager's and Leadership's Home (manager_home._changed).
@@ -18,10 +20,11 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
+from .. import changes as log_lines
 from .. import config as C
 from .. import data, icons, people, rules, seen
 from .. import ui
-from . import assign
+from . import assign, changes_view
 
 LIMIT = 5  # the newest changes listed; the rest are "and N more" (styles: ui.py, ".rb-chg")
 
@@ -73,17 +76,20 @@ def _volunteer_free(text: str, ctx: ui.Context) -> str:
 
 
 def changes(ctx: ui.Context, since, *, scope_ids=None, now=None) -> list[dict]:
-    """The audit log's lines about bookings at or after `since`, every role's, newest first: each with "at",
-    "summary" and "event_id" (a booking Roundup still has). `scope_ids`: only those bookings (None: every one)."""
-    lines = assign.your_changes(ctx, now=now, since=since, everyone=True)
+    """Roundup's changes to bookings at or after `since` (and not after `now`), every role's, newest first, one line
+    per click (changes.everyone, changes.lines): each with "at", "summary" (the log's own words) and "event_id", the
+    first booking Roundup still has that it is about. `scope_ids`: only those bookings (None: every one)."""
+    if ctx.store is None:
+        return []
+    now = now if now is not None else data.mountain_now()
     keep = None if scope_ids is None else {str(i) for i in scope_ids}
     out = []
-    for line in lines:
-        eid = str(line.get("event_id") or "")
-        if not eid or (keep is not None and eid not in keep):
+    for line in log_lines.lines(log_lines.everyone(changes_view.read_log(ctx, since), since=since, now=now)):
+        ids = [i for i in (line.get("event_ids") or []) if i in ctx.by_id and (keep is None or i in keep)]
+        if not ids:
             continue
         out.append({"at": pd.Timestamp(line["at"]), "summary": _volunteer_free(line.get("summary"), ctx),
-                    "event_id": eid})
+                    "event_id": ids[0]})
     return out
 
 

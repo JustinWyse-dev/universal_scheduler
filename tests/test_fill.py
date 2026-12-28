@@ -122,7 +122,7 @@ def test_details_offer_a_button_per_need_worded_by_it_that_opens_the_pop_up_on_i
         ev["event_id"], "staff", need["replaces"], "calendar")
     assert "_rb_dialog" not in at.session_state
     [box] = _dialogs(at)  # one pop-up: Assign in Details' place
-    assert _title(box) == "Assign"
+    assert _title(box) == fill.TITLE
     said = _said(box)
     assert f"✕ No instructor: {away} is on time off then." in said
     assert "Settles:" in said and "Breaks:" in said and "Best fit" in said and fill.PICKED in said
@@ -288,7 +288,7 @@ def test_one_pop_up_at_a_time_and_assign_comes_first(monkeypatch, page):
     at = open_as(monkeypatch, page, PM, {"day": TODAY.isoformat()}, **state)
     assert errors(at) == []
     [box] = _dialogs(at)
-    assert _title(box) == "Assign"
+    assert _title(box) == fill.TITLE
     assert "_rb_dialog" not in at.session_state
 
 
@@ -321,7 +321,7 @@ def test_to_do_find_someone_opens_the_pop_up_over_home_without_who_cant_make_it(
     asked = at.session_state["_rb_assign"]
     assert (asked["event_id"], asked["page"], asked["kind"]) == (eid, "home", "staff")
     [box] = _dialogs(at)
-    assert _title(box) == "Assign"
+    assert _title(box) == fill.TITLE
     said = _said(box)
     assert f"{_short(ctx, sid)} can't make it." in said
     rows = [_text(m.value) for m in box.markdown if "rb-fill-row" in m.value]
@@ -393,7 +393,7 @@ def test_details_free_then_rows_each_assign_into_the_pop_up_on_that_person(monke
     assert (asked["event_id"], asked["pick"], asked["replaces"], asked["page"]) == (
         ev["event_id"], sid, need["replaces"], "home")
     [box] = _dialogs(at)
-    assert _title(box) == "Assign"
+    assert _title(box) == fill.TITLE
     [picked] = [m.value for m in box.markdown if "rb-fill-picked" in m.value]
     assert _text(picked).startswith(ctx.staff_name(sid))
     assert reruns["rerun"] <= 1  # Details' own run asks for the page once: one pop-up at a time
@@ -491,3 +491,27 @@ def test_volunteers_are_counted_and_offered_never_picked(monkeypatch):
     n = fill.volunteers_needed(ev)
     assert f"{n} volunteer spot{'s' if n != 1 else ''} open." in said
     assert not [b for b in box.button if b.label == "Pick"]  # nobody picked for a volunteer spot
+
+
+def test_a_need_only_a_check_asks_for_reads_as_a_check_never_no_instructor():
+    """A pick that only breaks a check (outside someone's usual hours, say) leaves nothing missing: fixes.need_of marks
+    that need "check", and Fill's top line says "ⓘ Check: …", never "✕ No instructor" (seen after Assign and publish on
+    a busy ski day)."""
+    ev = {"title": "AR - Morning Group", "program_code": "AR", "start": pd.Timestamp("2026-12-17 09:00"),
+          "end": pd.Timestamp("2026-12-17 10:00"), "all_day": False, "event_id": "x"}
+    check = {"kind": "instructor", "count": 1, "replaces": "ash-ridge", "why": "Ash R. isn't working then.",
+             "settles": ["outside_availability|x"], "check": True}
+    assert fill.need_label(None, check) == ("ⓘ", "Check")
+    assert fill.top_words(None, ev, check)[-1] == "ⓘ Check: Ash R. isn't working then."
+    missing = {**check, "replaces": "", "check": False}
+    assert fill.need_label(None, missing)[1] == "No instructor"
+    # need_of says which: a hit that is only a check is a check.
+    hits = [{"key": "outside_availability|x", "rule_id": "outside_availability", "severity": "check",
+             "event_ids": ["x"], "subject": "Ash Ridge"}]
+    from .conftest import ev as booking
+    from .conftest import person, staff_df
+    staff = staff_df(person("ash-ridge", name="Ash Ridge"))
+    row = booking("AR - Morning Group", start="2026-12-17 09:00", end="2026-12-17 10:00", staff=["ash-ridge"],
+                  event_id="x")
+    found = [n for n in fixes.need_of(row, hits, staff=staff) if n["settles"] == ["outside_availability|x"]]
+    assert found and all(n["check"] for n in found)

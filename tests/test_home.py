@@ -15,7 +15,7 @@ from datetime import date, timedelta
 import pandas as pd
 import pytest
 
-from roundup import avail, data, needs, planning, rules, store, todo, ui
+from roundup import avail, data, needs, planning, rules, store, todo, ui, words
 from roundup import config as C
 from roundup.store import Store
 from roundup.views import home
@@ -351,6 +351,12 @@ def _opens_its_conflicts(at, button, n: int, program: str) -> None:
     assert not any(k in shown for k in opened["keys"])
     # A pane per conflict, each tagged with its hit's one-way key (ui.wkey), never the rule key itself.
     assert set(re.findall(r"data-hit='([0-9a-f]{12})'", shown)) == {ui.wkey(k) for k in opened["keys"]}
+    # Its rule's words name the bookings as Details does: never a title Roundup says in words ("SS - ...", "V12- ...").
+    whys = " ".join(html.unescape(w).replace(ui.NBSP, " ")
+                    for w in re.findall(r"<p class='rb-cp-why'>(.*?)</p>", shown, flags=re.S))
+    snap = data.load_snapshot("sample")
+    raw = {str(e["title"]) for e in snap.events.to_dict("records") if words.title(e) != str(e["title"])}
+    assert whys and not [t for t in raw if f"“{t}”" in whys]
     at.session_state["_rb_dialog"] = {"ids": [], "page": home.PAGE, "heading": ""}  # Details takes the pop-up's place
     at.run()
     assert errors(at) == [] and home.CONFLICTS not in at.session_state

@@ -283,6 +283,10 @@ def _picker_words(ctx: ui.Context, monday: date, keys: list[str]) -> dict[str, s
     return {k: "out of season" if w == "nothing this week" and _out_of_season(k, days) else w for k, w in out.items()}
 
 
+# Text sizes past this one (access settings' scale) show the Program picker's choices as names only: "Ski & Snowboard
+# · ✕ 12 need an instructor" would be cut in its one-line box (sample-labels, at 375 px with extra-large text), and
+# a name's words in brackets go too (picker_name).
+SHORT_PICKER = 1.0
 # The program picked, with its count, wraps between words inside the box instead of being cut short.
 PICKER_CSS = """<style>
 .st-key-prog_pick [data-baseweb="select"] > div > div:first-child,
@@ -292,16 +296,32 @@ PICKER_CSS = """<style>
 </style>"""
 
 
+def picker_name(key: str) -> str:
+    """A program's name for the one-line Program picker on a phone or with larger text: the words before a bracket,
+    so "Group estimates (not booked)" reads "Group estimates" and the box never cuts it off."""
+    name = calendars.label(key)
+    return name.split(" (")[0].strip() or name
+
+
 def _program_picker(ctx: ui.Context, cal: str, monday: date | None = None) -> None:
     """The Program picker: one drop-down of the programs this role may open (_programs_for), each with its worst
     count for the week shown. In the toolbar on a computer, in place of the side list (so seven days fit across
-    beside the menu at 1366 px); above the page on a phone."""
+    beside the menu at 1366 px); above the page on a phone, the whole width. The picked one shows in a one-line box
+    that can't wrap, so on a phone or with larger text each choice is the program's name only (SHORT_PICKER,
+    picker_name): the week's chips under it still count what this program needs."""
     if st.session_state.get("prog_pick") != cal:
         st.session_state["prog_pick"] = cal
     keys = _programs_for(ctx)
-    words = _picker_words(ctx, monday or _week(ctx), keys)
+    phone = ui.is_phone()
+    if phone or ui.text_scale() > SHORT_PICKER:
+        choice = picker_name
+    else:
+        words = _picker_words(ctx, monday or _week(ctx), keys)
+
+        def choice(k: str) -> str:
+            return _program_choice(k, words)
     st.selectbox("Program", keys, key="prog_pick", on_change=_picked_cal, label_visibility="collapsed",
-                 format_func=lambda k: _program_choice(k, words), width=340)
+                 format_func=choice, width="stretch" if phone else 340)
     st.html(PICKER_CSS)
 
 

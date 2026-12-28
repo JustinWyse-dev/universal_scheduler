@@ -21,12 +21,12 @@ Sunday, and **next week** is the one after. Go to the day with the arrows beside
 Home, or pick it from the calendar that opens under the date box beside them (a date typed into the box takes
 effect once you click away from it), with the week strip under one program's day on Home, or with the row of
 days on a program's page. The sample runs from last week to three weeks after this one, and the line under the
-header says where a sheet stops first ("the ski sheet ends Sun Jan 17"). The days and numbers below hold in the
-week of Mon Dec 21, 2026 and every other week
-after it (Jan 4, Jan 18, …); in the weeks between, the two weeks swap, so the scenes' days and numbers differ.
-On that line, Leadership, a staff member and a volunteer see "the session sheet ends Sat Jan 16", and a
-Recreation program manager sees no sheet named. **To do** counts from today, not from the day on screen: its
-numbers below are Wednesday Dec 23's (step 5's are Tuesday Dec 22's). A link without `as=` opens as this browser
+header says where a sheet stops first. The days and numbers below hold in the week of Mon Dec 21, 2026 and every
+other week after it (Jan 4, Jan 18, …); in the weeks between, the two weeks swap, so the scenes' days and numbers
+differ. That week, Leadership, a staff member, a volunteer and the volunteer team see "the ski sheet ends Sun Jan
+17" on that line, an Equestrian program manager "the session sheet ends Sun Jan 17", and a Recreation program
+manager sees no sheet named. **To do** counts from today, not from the day on screen: its numbers below are
+Wednesday Dec 23's. A link without `as=` opens as this browser
 last left **View as** and My programs. Every page opens on today: a link or an earlier visit that had another day
 open says so under the title ("You had Wed Dec 30 open.", with a button to go back to it).
 
@@ -74,14 +74,14 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
   on the Day sheet; a staff member opens on their own day.
 - The line under the header says **Data as of** (how fresh the picture is: the sample is as of 12:00 AM
   today, as a copy refreshed overnight would be) and **Viewing as Program manager · Recreation**.
-- One line of chips answers the question at a glance: **Recreation: 8 lessons**, then **✕ 1 needs an
-  instructor**, **⚠︎ 5 with a conflict** (bookings, not rules broken), **? 1 staffing unknown** and **✓ 6
+- One line of chips answers the question at a glance: **Recreation: 9 lessons**, then **✕ 1 needs an
+  instructor**, **⚠︎ 5 with a conflict** (bookings, not rules broken), **? 1 staffing unknown** and **✓ 7
   ready**, with "1 instructor on time off" under them; a count of 0 stays quiet. Each booking counts once: a session
   and its Salesforce offering are one booking. Pick a chip to see only those bookings (on the Team day the rest go
   pale). Click **Only problems** to pick every problem at once, and **Show all** to bring the rest back.
 - **Team day** shows Recreation's staff as rows across the day under an **Open** row, **✕ 1 needs an
   instructor**: the 2:15 PM pickleball lesson, **✕ Pickleball · Q.G.** Each person's row starts with their role,
-  level and hours as a small bar ("8.8 of 41 h in the week of Mon Dec 28": the week of the day shown), and past ten
+  level and hours as a small bar ("12.2 of 41 h in the week of Mon Dec 28": the week of the day shown), and past ten
   people the rest fold under one **Show** line. Every bar opens its **Details**, a name opens that person's
   schedule, and the line under the grid says what each look means (dotted: draft, grey: time off). Under the day,
   the week strip gives each day its marks in words (**Mon 28 · ⚠︎ 2 with a conflict**, **Tue 29 · ✓ All ready**,
@@ -110,14 +110,14 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
   and Roundup never says why. Its **Details** offers the same best fit, who takes the away instructor's place
   ("Indy takes Wren G.'s place"), with **Assign and publish**; the lesson is then ✓ Ready, and the time-off
   conflict settles with it. **Find someone to take Wren G.'s place** in the same **Details** opens that choice as
-  a pop-up: what the booking needs on one line, then the best three as cards (role, level, hours this week, what
+  a pop-up, **Fill this booking**: what the booking needs on one line, then the best three as cards (role, level, hours this week, what
   each settles and breaks), the one picked's day under them, and the buttons along the bottom.
-- Click **Open Thursday** under Fix first (or **Thu 31** in the week strip): **Recreation: 5 lessons**, ✕ 1 needs
-  an instructor and ✓ 4 ready. The Team day's **Open** row holds the 2:15 PM cycling club, **✕ Cycling · Sample
+- Click **Open Thursday** under Fix first (or **Thu 31** in the week strip): **Recreation: 7 lessons**, ✕ 1 needs
+  an instructor and ✓ 6 ready. The Team day's **Open** row holds the 2:15 PM cycling club, **✕ Cycling · Sample
   Community Club**, whose instructor said they can't make it; Fix first lists it with the same words ("Hollis G.
   can't make it.") and its best fit.
-- Click the cycling club's bar. **Details** opens on **How to fix**: the best fit, why, and that adding them
-  breaks no rule. Click **Assign and publish**: they're on the lesson at once and it says ✓ Ready, with
+- Click the cycling club's bar. Under its status line, **Details** opens on **What to do**, starting with **How to
+  fix**: the best fit, why, and that adding them breaks no rule. Click **Assign and publish**: they're on the lesson at once and it says ✓ Ready, with
   **Undo** beside what it did and links to where it shows: **See it on the Calendar (Thu Dec 31)**, where the
   lesson's card now says **✎ Changed in Roundup** (a chip above the calendar counts them), and the instructor's
   week. Click **Undo** to leave the lesson as it was, and close the pop-up. Fix first's own **Assign and publish**
@@ -174,23 +174,24 @@ once, or on approved time off. It changes nothing in Outlook or Salesforce.
 
 https://nac-roundup-demo.streamlit.app/programs?as=manager&programs=ski
 
-- **Programs** opens on **Ski & Snowboard**, on its **Audit** tab: whether Salesforce and the ski sheet
-  agree, lesson by lesson, over the next 14 days. A line says how many lessons match, then each kind of issue
-  has a count, and each issue says what to fix and where ("To fix: …"); a lesson with no instructor has
-  **Who could cover** beside it. Point it out and move on.
-- Open the **Day** tab and pick Friday in the row of days. The two lines at the top answer "what's short":
-  **Short** for Friday and **Short the day after** for Saturday. Saturday has ✕ 2 lessons with no
-  instructor, ! 2 afternoon bookings in Salesforce that aren't on the sheet, and ! 3 volunteer spots short.
-  Each count opens its list: the volunteer one names the spots (the check-in desk and equipment fitting,
-  both in the afternoon).
-- Pick Saturday in the row of days (the **Tomorrow** button under it goes to the day after today). The
-  **Flex and offsite** line says 2 flex instructors, both on call (free to cover), and 1 offsite lesson at
-  Canyons; each opens its list. The numbers above the board sum the day up: 13 lessons, 2 team and training
-  blocks, 7 instructors on shift, 2 flex, 2 on call, 4 volunteers, 2 off, 2 that need an instructor and 2
-  booked in Salesforce but not on the sheet. The two lessons with no instructor have a row of their own,
-  ✕ No instructor, just under what's booked in Salesforce, each with **Who could cover** under it: click one
-  for who could take it, the same resort first, then a resort change and the call list.
-- Lessons show the participant's initials only. If there's time, **Open the TV board** (above the board)
+- **Programs** opens on **Ski & Snowboard**, on its **Day** tab, on today. Pick Friday in the row of days. The
+  lines at the top answer "what's short": **Short · Fri Dec 25** and **Short the day after · Sat Dec 26**. Friday
+  has **✕ 2 lessons need an instructor** and its volunteer spots short by name (equipment fitting in the morning,
+  the lift assist in the afternoon). Saturday has ✕ 2 lessons too, **ⓘ PM: 2 booked in Salesforce, not on the
+  sheet**, and the check-in desk (1 short) and equipment fitting (2 short), both in the afternoon. Each count opens
+  its bookings.
+- Under them, **Need an instructor · Fri Dec 25** lists Friday's two lessons (9:30 AM Ski lesson · B.H. and 1:00 PM
+  Ski lesson · B.G.), each with **Find someone**: it opens **Fill this booking** on that lesson, with only the
+  people checked off for it, the same resort first, then a resort change and the call list.
+- Pick Saturday in the row of days (the **Tomorrow** button beside it goes to the day after today). The **Flex
+  and offsite** line says **2 flex instructors, 2 on call** (on call: free to cover) and **1 offsite lesson at
+  Canyons**; each opens its list. The numbers above the board sum the day up: 13 lessons, 2 team and training
+  blocks, 7 instructors on shift, 2 flex, 2 on call, 8 volunteers, 2 off, ✕ 2 need an instructor and 2 booked in
+  Salesforce but not on the sheet.
+- The **Audit** tab, first in the row (program managers and Leadership have it), says whether Salesforce and the
+  ski sheet agree, lesson by lesson, over the next 14 days: how many lessons match, a count for each kind of
+  issue, and what to fix and where ("To fix: …"). Point it out and move on.
+- Lessons show the participant's initials only. If there's time, **Open the TV board** (beside the row of days)
   shows the ski team's TV: today's lessons and, in red, the days ahead that still need an instructor.
 
 Say: The ski sheet stays the team's own. Roundup reads it, checks it against Salesforce lesson by lesson,
@@ -204,18 +205,18 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
 
 - Home opens on **Whole center**, on today (the **Program** switcher lists the week's programs, busiest first, each
   with its worst count, then Whole center), showing only what has a problem: Leadership's chips start with every
-  problem picked, and **Show all** is one click. The line under the header says "the session sheet ends Sat Jan 16
+  problem picked, and **Show all** is one click. The line under the header says "the ski sheet ends Sun Jan 17
   · Viewing as Leadership". Go to next Wednesday (the arrow beside **Today**, or the date box's calendar).
-- The chips sum up the center: **Center: 27 lessons**, ✕ 2 need an instructor, ! 3 need people, ⚠︎ 8 with a
-  conflict, ? 3 staffing unknown and ✓ 19 ready, with "1 instructor on time off" under them. The two with no
+- The chips sum up the center: **Center: 29 lessons**, ✕ 2 need an instructor, ! 2 need people, ⚠︎ 8 with a
+  conflict, ? 4 staffing unknown and ✓ 21 ready, with "1 instructor on time off" under them. The two with no
   instructor are the pickleball lesson whose instructor is away and a snowboard lesson whose instructor can't make
   it.
 - **Programs on Wed Dec 30, worst first** (on today, **Programs today, worst first**): a row per program with
-  lessons that day, each count a button that opens what it counts. Recreation (8 lessons · ✕ 1 · ⚠︎ 8 · ? 1 ·
-  ✓ 6), Ski & Snowboard (9 · ✕ 1 · ✓ 8), Equestrian (6 · ! 3 · ✓ 3) and Camps/Community/Education (4 · ⚠︎ 6 · ? 2 ·
-  ✓ 2), then Adventure and Equipment, with no lessons that day but a conflict each, and the **Whole center** row
-  (27 · ✕ 2 · ! 3 · ⚠︎ 9 · ? 3 · ✓ 19). A conflict between two programs' bookings counts in both their rows and once
-  in the Whole center row. Click Recreation's **⚠︎ 8**: its eight conflicts open in Home's Conflicts pop-up, each
+  lessons that day, each count a button that opens what it counts. Recreation (9 lessons · ✕ 1 · ⚠︎ 8 · ? 1 ·
+  ✓ 7), Ski & Snowboard (9 · ✕ 1 · ✓ 8), Equestrian (6 · ! 2 · ✓ 4) and Camps/Community/Education (4 · ⚠︎ 6 · ? 2 ·
+  ✓ 2), then Adventure and Equipment, with no lessons that day but a conflict each, then Competition (1 · ? 1), and
+  the **Whole center** row (29 · ✕ 2 · ! 2 · ⚠︎ 9 · ? 4 · ✓ 21). A conflict between two programs' bookings counts in
+  both their rows and once in the Whole center row. Click Recreation's **⚠︎ 8**: its eight conflicts open in Home's Conflicts pop-up, each
   as the Conflicts page shows it: what to do, by when and who decides, the clash drawn, **Ways to fix it**, **I'm
   on it** and **Fine as booked**. One of them is van V12, from a program manager's draft: Leadership sees drafts,
   because it can publish them. A program's name opens that program's own day, as the switcher does.
@@ -223,12 +224,12 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
   opening its bookings. Beside it, the rail: **Only Leadership decides (3)** (exceptions only Leadership can
   approve, such as fewer than 2 days off, each with **Decide**), **To approve (3)** ("Also waiting: 4 drafts to
   publish · 2 shifts someone can't make", with **Review**), what changed in Roundup today, and **On duty**.
-- Switch **Show the day as** to **Time blocks**: a row per calendar (Recreation, Ski & Snowboard, Equestrian,
-  Camps, SLC School District) and a column per time block. Each cell names its program in words and says what's
+- Switch **Show the day as** to **Time blocks**: a row per calendar (Recreation, Ski & Snowboard, Competition,
+  Equestrian, Camps, SLC School District) and a column per time block. Each cell names its program in words and says what's
   wrong, with its mark: "⚠︎ Conflict" and a dashed outline on Recreation's snowshoeing and pickleball bookings and
   on the Camps Winter Club; the 2:15 PM pickleball lesson is filled red, "✕ Pickleball · Q.G.", and says "needs an
-  instructor", as does the 9:00 AM snowboard lesson, "✕ Snowboard lesson · A.R."; three Equestrian lessons have
-  "!" and an orange fill and say "needs 1 volunteer" or "needs 2 volunteers". Beside the rail not every block
+  instructor", as does the 9:00 AM snowboard lesson, "✕ Snowboard lesson · A.R."; two Equestrian lessons have "!"
+  and an orange fill and say "needs 1 volunteer" or "needs 2 volunteers". Beside the rail not every block
   fits: the later blocks are one click away with **Later →**.
 - Click **Show all** and switch **Show the day as** to **By program** again: every program across the day on one
   screen, the ready bookings too.
@@ -238,7 +239,7 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
   back in the table.
 - **To do** is one click away under it: **All of To do (7)** opens with "You have 7 things to do. First: decide 16
   conflicts this week, first one today." and five rows: **Decide 16 conflicts this week** (today to Sunday:
-  Recreation 7 · Adventure 3 · Ski & Snowboard 3 · Groups & Military 2 · 1 more program), **Decide on 3 exceptions
+  Recreation 6 · Adventure 4 · Ski & Snowboard 3 · Groups & Military 2 · 1 more program), **Decide on 3 exceptions
   only Leadership can approve**, two bookings whose instructor can't make it (next Wednesday's 9:00 AM Snowboard
   lesson · A.R. and next Thursday's Cycling · Sample Community Club), each with **Find someone**, and **Find an
   instructor for 3 lessons**. **Show all 7** opens the rest.
@@ -260,64 +261,68 @@ manager would: what Leadership assigns or approves takes effect at once, with no
 
 ## 5. Live on the TV boards (3 minutes)
 
-"Someone offers a shift, a volunteer picks it up, and the board in the lobby says so." Run it on a Tuesday
-(the shift is this Wednesday's, so it is "Tomorrow" on the board) and keep two tabs or windows side by side:
+"Someone offers a shift, a volunteer picks it up, and the board in the lobby says so." Run it on a Wednesday
+(the shift is this Thursday's, so it is "Tomorrow" on the board) and keep two tabs or windows side by side:
 the TV board and the person using Roundup.
 
 **The lobby board.** Open https://nac-roundup-demo.streamlit.app/?board=tv and leave it open: it refreshes
 itself every 15 seconds and compares each refresh with the last, as a TV on the wall does. Today it shows
-every program's lessons (26, on 5 pages that turn by themselves), each program, resort and title in words, a red
-band "✕ 3 lessons have no instructor" naming them, and **Shifts to pick up**: "33 shifts in the next 7 days · 4
-soonest shown", "Can you help? Ask the volunteer team." The band leaves out what today's lessons already show: a
-booking on today's board that someone fills says "↻ Just updated" on its own row instead.
+every program's lessons (30 lessons and 1 training, on 5 pages that turn by themselves), each program, resort and
+title in words, and **Shifts to pick up**: "28 shifts in the next 7 days · 4 soonest shown", "Can you help? Ask the
+volunteer team or a program manager." A lesson today with no instructor would get a red band above the lessons;
+this Wednesday every lesson has one. The band leaves out what today's lessons already show: a booking on today's
+board that someone fills says "↻ Just updated" on its own row instead.
 
 1. **Ask, then approve.** As an Equestrian program manager, ask the volunteer team to offer a spot; then as the
    volunteer team, approve it on Home. A program manager's (or Leadership's) offer of volunteer spots always
    waits for the volunteer team, who decide what goes out to volunteers.
    - https://nac-roundup-demo.streamlit.app/needs?as=manager&programs=equestrian. Open the **Volunteers** tab
-     (39 spots to fill, 28 bookings need volunteers, 21 spots within 3 days). Under the table, in **Ask the
-     volunteer team to offer a spot**, pick "Private lesson · J.J. · Wed Dec 23, 3:00 PM–3:50 PM" and click **Ask
-     the volunteer team**. In the pop-up, click **Ask the volunteer team to offer it**: "Asked the volunteer team
-     to offer it. It's on their Home now; they decide whether it goes out." Close it. Nothing reaches volunteers
-     yet, and the program manager's Home lists it under **Shifts you offered**, under To do: "Asked · waiting for
-     the volunteer team".
+     (18 spots to fill, 11 bookings need volunteers, 10 spots within 3 days). Under the table, in **Ask the
+     volunteer team to offer a spot**, pick the day, **Thu Dec 24**, then "4:00 PM–4:50 PM · Private lesson · L.N.",
+     and click **Ask the volunteer team**. In the pop-up, click **Ask the volunteer team to offer it**: "Asked the
+     volunteer team to offer it. It's on their Home now; they decide whether it goes out." Close it. Nothing
+     reaches volunteers yet, and the program manager's Home lists it under **Shifts you offered**, under To do:
+     "Asked · waiting for the volunteer team".
    - As the volunteer team: https://nac-roundup-demo.streamlit.app/?as=volunteers. Home opens on **Urgent spots
-     to offer (14)**, "21 spots on 14 bookings", by day: the lesson, under **Tomorrow**, says "Asked by a program
-     manager" (the soonest five are on Home; the rest under **9 more on Open needs**). Under it, **Volunteer
-     coverage** counts every spot still short in the next 14 days ("68 spots on 28 bookings and 28 ski shifts") and
-     opens on **Today** and **Tomorrow**: a row per booking or ski shift with its seats and the next step (**Offer
-     it**; "Asked: see Urgent spots to offer" on this one, whose **Approve** is up there; "Change it on the ski
-     sheet" for a ski shift). Click **Approve**: "Offered to 6 volunteers: Private lesson · J.J., …. It's at the top
-     of their Home now; the first to confirm gets it.", and its row on the board says "Offered". The same yes is
-     **Offer it to 6 volunteers** in the spot's pop-up on Open needs.
+     to offer (5)**, "10 spots on 5 bookings", by day: the lesson, under **Tomorrow**, says "Asked by a program
+     manager" (the soonest five are on Home, the rest on Open needs). Under it, **Volunteer coverage** counts every
+     spot still short in the next 14 days ("47 spots on 11 bookings and 28 ski shifts") and opens on **Today** and
+     **Tomorrow**: a row per booking or ski shift with its seats and the next step (**Offer it**; "Asked: see Urgent
+     spots to offer" on this one, whose **Approve** is up there; "Change it on the ski sheet" for a ski shift).
+     Click **Approve**: "Offered to 14 volunteers: Private lesson · L.N., …. It's at the top of their Home now; the
+     first to confirm gets it.", and its row on the board says "Offered". The same yes is **Offer it to 14
+     volunteers** in the spot's pop-up on Open needs.
 2. **The board.** Within 15 seconds the lesson in **Shifts to pick up** carries "! Needs 1 volunteer", "Offered
-   on Home" and "↻ Just updated", then "Tomorrow 3:00 PM Private lesson", on three lines, whole. It never says to
+   on Home" and "↻ Just updated", then "Tomorrow 4:00 PM Private lesson", on three lines, whole. It never says to
    whom.
 3. **Pick it up.** As the volunteer Lark S.: https://nac-roundup-demo.streamlit.app/?as=volunteer (it opens on
    Lark S.; otherwise pick Lark S. under **View as**). Home opens on **Your next shift**, a card with who leads it,
    whether it's confirmed, **Confirm**, **Add to my calendar** and **Details**; right under it, **Spots that need
    you**: the lesson, "! Urgent · The volunteer team asks for help with this one.", with **Pick it up** and **No
    thanks**; then **Your shifts**, the next two weeks. Click **Pick it up**, then **Confirm** in **Take this
-   shift?**: "It's yours: Private lesson · J.J., Wed Dec 23, 3:00 PM–3:50 PM. It's on your schedule, confirmed."
-   The list stays where you clicked. **Your next shift** is now that lesson, ✓ Confirmed, and Lark's six other
-   shifts wait under **Your shifts**, with **Confirm all 6 shifts**. On the day of a shift, its card comes first.
-4. **The board again.** Within 15 seconds: "✓ Just filled: Private lesson, Tomorrow 3:00 PM", never by whom,
-   and the band counts one fewer (32 shifts).
+   shift?**: "It's yours: Private lesson · L.N. It's on your schedule, confirmed." The list stays where you
+   clicked. **Your next shift** is now that lesson, tomorrow at 4:00 PM, ✓ Confirmed, and Lark's six other shifts
+   wait under **Your shifts**, with **Confirm all 6 shifts**. On the day of a shift, its card comes first.
+4. **The board again.** Within 15 seconds: "✓ Just filled: Private lesson, Tomorrow 4:00 PM", never by whom,
+   and the band counts one fewer (27 shifts).
 5. **The ski board.** Open https://nac-roundup-demo.streamlit.app/?board=ski-tv in a second TV tab: Ski &
-   Snowboard's lessons today on 3 pages, under a red band of the days that need an instructor, each resort by name
-   (**Tue Dec 22 · 3 lessons need an instructor · AM 2, PM 1 · Deer Valley 1**, then **Fri Dec 25 · 2 lessons need
-   an instructor · AM 1, PM 1**). As Leadership, open **Assignments**
-   (https://nac-roundup-demo.streamlit.app/assign?as=leadership): it opens on **Your changes**, so click **Needs
-   someone** ("28 bookings still need someone"). Under **Friday, December 25**, click **Assign** beside
-   "Ski lesson · B.H.": the pop-up says what it needs on one line ("✕ No instructor: No instructor on the ski
-   sheet."), then who could take it as cards, each with its list (Same resort), role, level, hours this week and
-   what it settles and breaks. The first, Alpine Powder, is marked "Best fit" and "✓ Picked", with their day under
-   the cards. Click **Pick** on Isle Sitzmark's card (already at work), then **Assign and publish** at the bottom:
-   "✓ Done: Isle S. teaches B.H.'s lesson, Fri Dec 25, 9:00 AM. Write it on the ski sheet too.", with **See it on
-   the Calendar (Fri Dec 25)**, **Isle S.'s week** and **Undo**. Leadership's yes is final: nothing waits for
-   approval. Within 15 seconds the ski board's Fri Dec 25 line says 1 lesson (PM 1) and "Last change in Roundup",
-   and the lobby board says "✓ Just filled: Ski lesson, Fri Dec 25 9:00 AM". Close the pop-up: **Your changes**
-   lists it, "Published: Isle Sitzmark on Ski lesson · B.H.", with **Undo**.
+   Snowboard's lessons today on 2 pages, under a red band of the days that need an instructor, each resort by name
+   (**Thu Dec 24 · 3 lessons need an instructor · AM 1, PM 2 · Canyons 1**, then **Fri Dec 25 · 2 lessons need an
+   instructor · AM 1, PM 1**), and a quieter line of the days with lessons requested. As Leadership, open **Open
+   needs** (https://nac-roundup-demo.streamlit.app/needs?as=leadership): **What needs people** groups the needs
+   by program, and a program with many folds to one line, "Ski & Snowboard · 24 need an instructor · Show". Click
+   **Show**, then **Assign** on the card "Ski lesson · B.H., Fri Dec 25, 9:00 AM–11:30 AM": the pop-up, **Fill this
+   booking**, says what it needs on one line ("✕ No instructor: No instructor on the ski sheet."), then who could
+   take it as cards, each with its list (Same resort), role, level, hours this week and what it settles and
+   breaks. The first, Alpine Powder, is marked "Best fit" and "✓ Picked", with their day under the cards. Click
+   **Pick** on Isle Sitzmark's card (already at work), then **Assign and publish** at the bottom: "✓ Done: Isle S.
+   teaches B.H.'s lesson, Fri Dec 25, 9:00 AM. Write it on the ski sheet too.", with **See it on the Calendar (Fri
+   Dec 25)**, **Isle S.'s week** and **Undo**. Leadership's yes is final: nothing waits for approval. Within 15
+   seconds the ski board's Fri Dec 25 line says 1 lesson (PM 1) and "Last change in Roundup", and the lobby board
+   says "✓ Just filled: Ski lesson, Fri Dec 25 9:00 AM". Close the pop-up and open **Assignments**
+   (https://nac-roundup-demo.streamlit.app/assign?as=leadership; it opens on **Drafts (4)**, what waits to be
+   published): its **Your changes** tab lists it, "Published: Isle Sitzmark on Ski lesson · B.H. (Fri Dec 25,
+   9:00 AM–11:30 AM)", with **See it** and **Undo**.
 6. If there's time, a staff member's Home: https://nac-roundup-demo.streamlit.app/?as=staff opens on Alpine
    Powder's working day (as a Ski & Snowboard staff member, with **My day | Front desk** under the title). **Today**:
    their shift, each booking with **Can't make it** on the booking itself and one **Confirm the day** for all of

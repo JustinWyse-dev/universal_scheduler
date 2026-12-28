@@ -16,8 +16,9 @@ from roundup import auth, avail, barncat  # noqa: E402
 from roundup import config as C  # noqa: E402
 from roundup import help as page_help  # noqa: E402  (the alias keeps Python's own help() in reach)
 from roundup import ui  # noqa: E402
-from roundup.views import (assign, availability, calendar_view, callout, conflicts, health, home, my_availability,
-                          my_schedule, needs, prepare, programs, resources, sales, staff, team_availability, tv)
+from roundup.views import (assignments, availability, calendar_view, callout, conflicts, health, home,
+                          my_availability, my_schedule, needs, prepare, programs, resources, sales, staff,
+                          team_availability, tv)
 from roundup.views import search as find  # noqa: E402
 from roundup.views import ski_instructor  # noqa: E402
 
@@ -68,7 +69,7 @@ def page_team():
 
 
 def page_assign():
-    assign.render(ctx)
+    assignments.render(ctx)
 
 
 def page_prepare():

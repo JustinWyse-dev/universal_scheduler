@@ -4,9 +4,8 @@ when it has drafts, a check line that counts the clear drafts and the ones that 
 manager and publishable for Leadership, Needs someone's old addresses sent on to Open needs, and Duties as rows with
 Change, Remove (asked once) and Details, no tick boxes.
 
-The pages run in sample mode with data/raw/ pointed at an empty folder and Utah's clock pinned. Until the lead points
-app.py's Assignments at views/assignments.py (L1), each page test puts assignments.render in assign.render's place.
-Bookings are found by what they are (department, time, source), never by counts of the whole sample; the drafts each
+The pages run in sample mode with data/raw/ pointed at an empty folder and Utah's clock pinned; app.py's Assignments
+is views/assignments.py. Bookings are found by what they are (department, time, source), never by counts of the whole sample; the drafts each
 test needs are added by the test, after the seed's own drafts are cleared away."""
 from __future__ import annotations
 
@@ -39,7 +38,6 @@ def sample_only(monkeypatch, tmp_path):
     monkeypatch.setattr(C, "DATA_MODE", "sample")
     monkeypatch.setattr(C, "SF_MODE", "")
     monkeypatch.setattr(data, "mountain_now", lambda: NOW)
-    monkeypatch.setattr(assign, "render", assignments.render)  # L1: app.page_assign renders this page
 
 
 def run(monkeypatch, role: str, programs: list[str] | None = None, query: dict | None = None) -> AppTest:
@@ -159,6 +157,19 @@ def _context(db: Store, programs: list[str]) -> ui.Context:
                            "severity": "conflict", "message": "Sky L. would be on two lessons"}])
     return ui.Context(snap=snap, violations=clash, attention=pd.DataFrame(),
                       view=ui.View(role=PM, departments=programs), default_day=NOW.date(), store=db, plans=plans)
+
+
+def test_what_a_draft_breaks_names_its_bookings_in_words():
+    # The rule's message keeps the booking's own title (rules.py: the digest and review fingerprints read it); the
+    # line on screen names it as Details does, never "PB - ...".
+    ctx = _context(Store.open("sample", seed=C.ROOT / "does-not-exist.json"), [REC])
+    found = pd.DataFrame([{**{c: "" for c in rules.VIOLATION_COLUMNS}, "event_ids": ["pb"], "severity": "conflict",
+                           "rule": "Invented rule", "message": "Sky L. is on \u201cPB - Sample Pickleball\u201d twice",
+                           "recommendation": "Move \u201cPB - Sample Pickleball\u201d."}])
+    said = html.unescape(assignments.breaks_html({"problems": found}, ctx)).replace(ui.NBSP, " ")
+    assert "Pickleball \u00b7 Sample Pickleball" in said and "PB - " not in said
+    lines = html.unescape(assign.problems_html(found, "", ctx)).replace(ui.NBSP, " ")
+    assert lines.count("Pickleball \u00b7 Sample Pickleball") == 2 and "PB - " not in lines
 
 
 def test_the_check_line_counts_the_clear_drafts_and_the_ones_that_break_a_rule_and_names_whom_they_touch():

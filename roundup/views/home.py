@@ -168,7 +168,7 @@ def can_offer_now(ctx: ui.Context, event_id: str) -> bool:
     """Whether Open needs could open this shift's Who could cover (?offer=): it's published and still needs an
     instructor or someone on it, and this role may offer that. Volunteer spots don't count: they'd open the
     volunteer pop-up, with nobody to assign. To do's "Find someone" no longer asks it: for one booking it opens
-    the Assign pop-up over Home (views/fill.py), for several Assignments' Needs someone."""
+    the Assign pop-up over Home (views/fill.py), for several Open needs on those bookings (?ids=)."""
     ev = ctx.by_id.get(event_id)
     return ev is not None and any(k in STAFFING and rstore.can_offer(ctx.view.role, k)
                                   for k, _ in offers.offerable(ev))
@@ -216,7 +216,7 @@ def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str, spot: tuple) -> None:
     if t.action == "assign" and len(t.event_ids) == 1 and ctx.can("assignments") and t.event_ids[0] in ctx.by_id:
         # One booking: the Assign pop-up over Home (views/fill.py), on what it needs now, worked out afresh, the
         # best people first (never someone who said they can't make it); one who said they can take it picked.
-        # Several bookings keep their link to Assignments' Needs someone (?ids=).
+        # Several bookings link to Open needs on those very bookings (?ids=, todo._no_instructor).
         from . import assign
         label = t.label or "Find someone"
         st.button(label, key=f"{k}-find", icon=_PAGE_ICONS["needs"], on_click=open_fill,
@@ -590,9 +590,14 @@ CONFLICTS = "_rb_home_conflicts"
 
 def _open_conflicts(day_iso: str, keys: list[str], program: str = "", title: str = "") -> None:
     """A conflicts count's click: its conflicts in a pop-up (one pop-up at a time). `title`: the pop-up's own words
-    over the list, for hits on several days (Lodge's This week); else "N conflicts on <day>"."""
+    over the list, for hits on several days (Lodge's This week); else "N conflicts on <day>". What a click did to
+    these hits before (conflicts.JUST) is forgotten, so the pop-up opens on them as they are."""
+    from . import conflicts as conflicts_view
     ui._close_details()
     _close_more()
+    just = st.session_state.get(conflicts_view.JUST) or {}
+    for k in keys:
+        just.pop(k, None)
     st.session_state[CONFLICTS] = {"day": day_iso, "keys": list(keys), "program": program, "title": title}
 
 
@@ -620,24 +625,61 @@ def conflicts_heading(n: int, day: date, program: str = "") -> str:
     return f"{counts.conflict_words(n, program)} on {day:%a %b} {day.day}"
 
 
+def nothing_left_heading(day: date, title: str = "") -> str:
+    """The pop-up's heading once every conflict in it is answered: 'Nothing left to decide on Thu Dec 24' (a list over
+    several days, Lodge's This week: 'Nothing left to decide in this list')."""
+    return "Nothing left to decide in this list" if title else f"Nothing left to decide on {day:%a %b} {day.day}"
+
+
+def answered_here(ctx: ui.Context, key: str) -> tuple[dict, dict | None] | None:
+    """What a click in the pop-up just did to a hit that has left the list since (decided, fine as booked, or settled
+    by a fix), with the hit as it is now (None once a fix settled it): its line is drawn in the hit's place, with Undo,
+    Reopen or Withdraw (conflicts._stand_in), so the pop-up never closes under a click. None while the hit is still
+    open (its pane says what the click did) or when nothing was clicked."""
+    from . import conflicts as conflicts_view
+    j = (st.session_state.get(conflicts_view.JUST) or {}).get(key)
+    if j is None or j.get("view") != st.session_state.get(conflicts_view.VIEW):
+        return None
+    v = ctx.violations
+    rows = v[v["key"] == key].to_dict("records") if not v.empty else []
+    r = conflicts_view._as_item(rows[0], ctx) if rows else None
+    if r is not None and r["severity"] not in rules.QUIET and key not in ui.dismissed():
+        return None
+    return (j, r) if conflicts_view._holds(j, r) else None
+
+
 @st.dialog("Conflicts", width="large", on_dismiss=_close_conflicts)
 def _conflicts_dialog(found: list[dict], day: date, program: str, title: str = "", ctx: ui.Context | None = None
                       ) -> None:
     """Each conflict the count opened, drawn as the Conflicts page draws it (conflicts.hit_pane: what to do, by when
     and who decides, the clash on its strip, the best fix first, then I'm on it and Fine as booked for the roles that
-    may give them). An answered one leaves the list on the next run; the last one closes the pop-up. Without a
-    Context (an old caller), each is a line with Details."""
-    ui.subsection(title or conflicts_heading(len(found), day, program))
+    may give them). One a click took out of the list (answered, or settled by a fix) leaves its line in its place,
+    with Undo, Reopen or Withdraw (answered_here); once none is left the heading says so and Close ends it. The
+    pop-up is a fragment, so `found` is the last full run's: what each hit is now comes from the fresh Context.
+    Without a Context (an old caller), each is a line with Details."""
     if ctx is not None:
         from . import conflicts as conflicts_view
         ctx = ui.fresh(ctx)
         phone = ui.is_phone()
-        for n, it in enumerate(found):
+        st.html(conflicts_view.PAGE_CSS)  # the pane's own looks: its by-when, who-decides and rule line spaced apart
+        by_key = {it["key"]: it for it in found}
+        order = list((st.session_state.get(CONFLICTS) or {}).get("order") or by_key)
+        left = {k: a for k in order if (a := answered_here(ctx, k)) is not None}
+        shown = [k for k in order if k in left or k in by_key] + [k for k in by_key if k not in order]
+        still = sum(1 for k in shown if k not in left)
+        ui.subsection(title or conflicts_heading(still, day, program) if still else nothing_left_heading(day, title))
+        for n, k in enumerate(shown):
             if n:
                 st.divider()
-            conflicts_view.hit_pane(ctx, it.get("hit") or it, page=PAGE, key=ui.wkey("home-conf", it["key"]),
-                                    phone=phone)
+            if k in left:
+                conflicts_view._stand_in(*left[k], ctx)
+            else:
+                it = by_key[k]
+                conflicts_view.hit_pane(ctx, it.get("hit") or it, page=PAGE, key=ui.wkey("home-conf", k), phone=phone)
+        if not still:
+            st.button("Close", key="home-conf-close", on_click=_close_conflicts)
         return
+    ui.subsection(title or conflicts_heading(len(found), day, program))
     for it in found:
         if _item(it, day):
             _close_conflicts()  # one pop-up at a time: Details takes its place
@@ -665,7 +707,8 @@ def _show_conflicts(ctx: ui.Context, open_conf: pd.DataFrame) -> None:
         _close_conflicts()
         return
     found = conflicts_opened(ctx, open_conf, want.get("keys") or [])
-    if not found:  # settled since: nothing to show
+    order = want.setdefault("order", [it["key"] for it in found])  # the pop-up's own order, kept as hits are answered
+    if not found and not any(answered_here(ctx, k) for k in order):  # settled since: nothing to show
         _close_conflicts()
         return
     _conflicts_dialog(found, day, str(want.get("program") or ""), str(want.get("title") or ""), ctx=ctx)
@@ -843,7 +886,6 @@ def _time_or_days(ev: dict, day: date) -> str:
     return rules.fmt_range(ev["start"], ev["end"])
 
 
-WORKING_HINT = "Click a person to open everything they're on that day."
 WORKING_HINT_PLANNER = "Click a name to open that person's schedule for the day."
 
 
@@ -1356,11 +1398,13 @@ def _rail_availability(ctx: ui.Context) -> None:
 
 
 def changes_today(ctx: ui.Context) -> int:
-    """How many changes were made in Roundup as this role today (Assignments' Your changes, assign.your_changes): 0
-    for a role that doesn't plan, with no store, or when the Assignments page isn't there."""
+    """How many changes you made in Roundup today, one per click: the lines Assignments' Your changes lists under
+    Today (views/changes_view.lines_for on changes.mine: the signed-in person's, or with sign-in off this role's in
+    My programs). 0 for a role that doesn't plan, with no store, or when the Assignments page isn't there."""
     if not ui.role_plans(ctx.view.role) or ctx.store is None or ui.PAGES.get("assign") is None:
         return 0
-    return len(assign.your_changes(ctx, assign.CHANGE_SPANS[0]))
+    from . import changes_view
+    return len(changes_view.lines_for(ctx, changes_view.SPANS[0]))
 
 
 def _rail_changes(ctx: ui.Context) -> None:

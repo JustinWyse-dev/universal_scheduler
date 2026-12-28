@@ -264,7 +264,8 @@ def test_a_day_or_a_week_keeps_one_calendar_per_view(monkeypatch, computer):
     for view in ("Day", "Work week", "Week", "Agenda"):
         assert key(view, tue) == key(view, next_tue) == key(view, next_tue, content="b")
     assert key("Day", tue) != key("Week", tue) != key("Month", tue)
-    assert key("Month", tue) == key("Month", date(2026, 12, 31)) != key("Month", date(2027, 1, 4))
+    # Month: one calendar from this Monday on (five weeks), so the days after it stay on the same one (Wave 17).
+    assert key("Month", tue) == key("Month", date(2026, 12, 31)) == key("Month", date(2027, 1, 4))
     # A phone's list is as tall as it needs, and a frame takes its height only when it is drawn: new each time.
     assert key("Agenda", tue, phone=True) != key("Agenda", next_tue, phone=True)
     assert key("Agenda", tue, phone=True, content="a") != key("Agenda", tue, phone=True, content="b")
@@ -284,7 +285,7 @@ def test_the_calendar_moves_to_the_days_on_screen_through_its_options(computer):
                                "Week": ("2026-12-14", "2026-12-21"), "Agenda": ("2026-12-15", "2026-12-22")}.items():
         assert cv._options(FakeCtx(), view, tue)["validRange"] == {"start": start, "end": end}, view
     month = cv._options(FakeCtx(), "Month", tue)
-    assert "validRange" not in month  # Month: one calendar per month, so the days around it aren't greyed out
+    assert month["validRange"] == {"start": "2026-12-14", "end": "2027-01-18"}  # five weeks from this Monday
     assert month["views"]["workWeek"]["duration"] == {"weeks": 1}
     agenda = cv._options(FakeCtx(), "Agenda", tue + timedelta(days=3))["views"]["agenda"]
     assert agenda["visibleRange"] == {"start": "2026-12-18", "end": "2026-12-25"} and "duration" not in agenda

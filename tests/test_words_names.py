@@ -66,6 +66,12 @@ def test_a_title_says_its_program_vehicle_and_kind_in_words_and_never_touches_in
     assert words.title({"title": "PB - Q.M.", "program_code": "PB"}) == "Pickleball · Q.M."
     assert words.title({"title": "B05- Sample School pickup", "event_type": "vehicle"}) == (
         "Bus 05 · Sample School pickup")
+    # A trip whose words lead with the program it carries says that program too (the Calendar's cards, Wave 17).
+    assert words.title({"title": "B05- SH Winter Session 1 transport", "event_type": "vehicle"}) == (
+        "Bus 05 · Sled Hockey · Winter Session 1 transport")
+    assert words.title({"title": "V12- PB Q.M. ride", "event_type": "vehicle"}) == "Van 12 · Pickleball · Q.M. ride"
+    assert words.title({"title": "B05- AR", "event_type": "vehicle"}) == "Bus 05 · Archery"
+    assert words.title({"title": "B05- SOAR J.S. pickup", "event_type": "vehicle"}) == "Bus 05 · SOAR J.S. pickup"
     assert words.title({"title": "GF - Sample Retreat", "event_type": "GF shift"}) == (
         "Group facilitator shift · Sample Retreat")
     assert words.title({"title": "MOD: Dakota", "event_type": "MOD"}) == "Manager on duty · Dakota"

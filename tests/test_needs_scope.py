@@ -93,7 +93,7 @@ def test_a_recreation_managers_volunteers_tab_shows_recreation_and_offers_nothin
     assert at.selectbox(key="needs_vol_dept").value == REC
     assert _spot_table(at).empty
     assert html.escape("No volunteer spots to fill in Recreation then.") in _text(tab)
-    assert not [s for s in at.selectbox if s.key == "needs_vol_pick"]  # nothing of anyone else's to offer
+    assert not [s for s in at.selectbox if s.key == "needs_vol_day"]  # nothing of anyone else's to offer
     assert "HandsOn Connect file for the Equestrian session sheet" not in " ".join(
         str(p.proto.label) for p in at.get("page_link"))
     # Every program: the other programs' spots are listed, still never offered from here.
@@ -101,7 +101,7 @@ def test_a_recreation_managers_volunteers_tab_shows_recreation_and_offers_nothin
     assert errors(at) == []
     table = _spot_table(at)
     assert set(table["Program"]) == {EQU, SKI}
-    assert not [s for s in at.selectbox if s.key == "needs_vol_pick"]
+    assert not [s for s in at.selectbox if s.key == "needs_vol_day"]
     assert "Spots in My programs (Recreation) can be asked for here; the volunteer team decides on the rest." in _text(
         _tab(at, "Volunteers"))
 
@@ -110,19 +110,70 @@ def test_an_equestrian_manager_offers_only_equestrian_spots_and_the_volunteer_te
     at = run(PM, state={ui.MY_PROGRAMS_KEY: [EQU]})
     table = _spot_table(at)
     assert not table.empty and set(table["Program"]) == {EQU}  # no ski front- or back-of-house shift
-    pick = at.selectbox(key="needs_vol_pick")  # its options as shown: "<booking> · <day>, <time>"
-    assert pick.options and len(pick.options) == len(table)  # each booking listed, once
-    assert all(any(o.startswith(f"{w} · ") for w in table["What"]) for o in pick.options)
-    assert {_department(sample_snapshot, e) for e in [pick.value]} == {EQU}  # the value is the booking's id
+    # The day, then that day's bookings: each booking listed once, on its day ("Wed Dec 16 · 2 bookings").
+    assert _spots_offered(at) == len(table)
+    assert {o.split(" · ")[0] for o in at.selectbox(key="needs_vol_day").options} == set(table["Day"])
+    radio = _booking_pick(at)
+    first = at.selectbox(key="needs_vol_day").value
+    assert len(radio.options) == int((table["Day"] == f"{first:%a %b} {first.day}").sum())
+    assert all(any(o.endswith(f" · {w}") for w in table["What"]) for o in radio.options)  # "<time> · <booking>"
+    assert {_department(sample_snapshot, e) for e in [radio.value]} == {EQU}  # the value is the booking's id
     assert "Ski shifts come from" not in _text(_tab(at, "Volunteers"))  # no ski shift is listed
     # The volunteer team (no programs of its own) sees and offers every program's spots.
     at = run(VT)
     assert at.selectbox(key="needs_vol_dept").value == "All programs"
     table = _spot_table(at)
     assert set(table["Program"]) == {EQU, SKI}
-    options = at.selectbox(key="needs_vol_pick").options
-    assert len(options) == int((table["Program"] == EQU).sum())  # every booking's spots (a ski shift isn't one)
+    assert _spots_offered(at) == int((table["Program"] == EQU).sum())  # every booking's spots (a ski shift isn't one)
     assert "Ski shifts come from" in _text(_tab(at, "Volunteers"))
+
+
+def test_a_spot_on_the_session_sheet_is_named_in_words(sample_snapshot):
+    """The session sheet's "EAL · Sample Elementary School" reads "Equine Assisted Learning · Sample Elementary
+    School" on Open needs' Volunteers tab, its picker and the offer it makes (needs.volunteer_spots names each
+    title)."""
+    d = date(2026, 12, 8)
+    spots = needs.volunteer_spots(sample_snapshot.events, None, d, d)
+    assert "Equine Assisted Learning · Sample Elementary School" in set(spots["what"])
+    assert not spots["what"].str.startswith("EAL").any()
+
+
+def _booking_pick(at):
+    return next(r for r in at.radio if r.key.startswith("needs_vol_one_"))
+
+
+def _spots_offered(at) -> int:
+    """The bookings the day picker counts ("Wed Dec 16 · 2 bookings"), every day together."""
+    return sum(int(re.search(r"· (\d+) bookings?$", o).group(1)) for o in at.selectbox(key="needs_vol_day").options)
+
+
+@pytest.mark.parametrize("layout", ["auto", "phone"])
+def test_the_day_comes_first_then_its_bookings_whose_words_wrap(run, layout):
+    """A select box shows its pick in a box that never wraps, too narrow on a phone, with larger text or in a narrow
+    window for "Equine Assisted Learning · Sample Elementary School · Tue Dec 8, 1:15 PM–2:15 PM" (layout_check
+    found "Private lesson · D.W. · Wed Dec 30, 3:00 PM–3:50 PM" cut off at 375 px): Leadership picks the day, then
+    one of that day's bookings, whose words wrap, and asks the volunteer team for it. Titles are in words, never a
+    code."""
+    from roundup import access
+    at = run(LEAD, state={ui.ACCESS_KEY: access.Settings(layout=layout)})
+    day = at.selectbox(key="needs_vol_day")
+    assert day.label == "Ask the volunteer team to offer a spot"
+    assert all(re.fullmatch(r"\w{3} \w{3} \d{1,2} · \d+ bookings?", o) for o in day.options)
+    assert max(len(o) for o in day.options) <= 24  # short enough for the box at extra-large text
+    radio = _booking_pick(at)
+    assert radio.label == f"Which booking on {day.value:%a %b} {day.value.day}"
+    assert radio.options and all(re.match(r"\d{1,2}:\d{2} [AP]M–\d{1,2}:\d{2} [AP]M · ", o) for o in radio.options)
+    table = _spot_table(at)
+    assert not table["What"].str.match(r"^[A-Z]{2,4}(/[A-Z]{2,4})* [·-] ").any(), list(table["What"])
+    # Another day: its own bookings, the first picked.
+    if len(day.options) > 1:
+        other = at.selectbox(key="needs_vol_day").select_index(1).run()
+        assert errors(other) == []
+        second = _booking_pick(other)
+        assert second.label == f"Which booking on {day.options[1].split(' · ')[0]}" and second.index == 0
+    assert at.button(key="needs_vol_go").disabled is False
+    at.button(key="needs_vol_go").click().run()
+    assert errors(at) == []
 
 
 # ---------------------------------------------------------------------------
@@ -176,32 +227,44 @@ def test_a_person_row_for_a_role_that_doesnt_plan_says_nothing_but_the_name():
 # ---------------------------------------------------------------------------
 # Assignments for one program
 # ---------------------------------------------------------------------------
-def _duties_in_range(at) -> pd.DataFrame:
+def _duties_this_week(at) -> pd.DataFrame:
+    """The store's duties from today to Sunday: Assignments > Duties' This week (counts.this_week)."""
+    from roundup import counts
     d = _store(at).rows("duties")
     day = d["day"].astype(str).str[:10]
-    return d[(day >= TODAY.isoformat()) & (day <= (TODAY + timedelta(days=13)).isoformat())]
+    first, last = counts.this_week(TODAY)
+    return d[(day >= first.isoformat()) & (day <= last.isoformat())]
+
+
+def _duty_rows(tab) -> set[int]:
+    """The duties a Duties tab lists: each row has its own Details button (asgdu-open-<id>)."""
+    return {int(b.key.removeprefix("asgdu-open-")) for b in tab.button if (b.key or "").startswith("asgdu-open-")}
 
 
 def test_assignments_follows_my_programs_duties_kind_and_horses(run):
-    at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: [REC]})
-    assert [t.label for t in at.tabs][:4] == ["Your changes", "Needs someone", "Duties", "Drafts"]  # no Horses
-    duties = _tab(at, "Duties")
-    [table] = [d.value for d in duties.dataframe]
-    assert not table.empty and set(table["Program"]) == {REC}
-    other = int((_duties_in_range(at)["department"] != REC).sum())
-    assert other, "the sample plans Equestrian duties in these two weeks"
-    assert f"{ui.plural(other, 'duty', 'duties')} in other programs aren't shown" in _text(duties)
+    at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: [REC]}, query={"tab": "duties"})
+    labels = [t.label for t in at.tabs]
+    assert "Horses" not in labels and "Needs someone" not in labels  # Needs someone is Open needs' now
+    assert {"Your changes", "Duties"} <= set(labels) and any(x.startswith("Drafts") for x in labels)
+    duties, week = _tab(at, "Duties"), _duties_this_week(at)
+    ours = set(week.loc[week["department"] == REC, "id"].astype(int))
+    assert ours and _duty_rows(duties) == ours
+    other = int((week["department"] != REC).sum())
+    assert other, "the sample plans Equestrian duties this week"
+    verb = "isn't" if other == 1 else "aren't"
+    assert f"{ui.plural(other, 'duty', 'duties')} in other programs {verb} shown" in _text(duties)
     assert at.selectbox(key="duty_kind").value == "opening"  # Recreation opens the building
     # Equestrian in My programs: the Horses tab, and barn chores first.
-    at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: [EQU]})
+    at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: [EQU]}, query={"tab": "duties"})
     assert "Horses" in [t.label for t in at.tabs]
     assert at.selectbox(key="duty_kind").value == "barn"
-    assert set([d.value for d in _tab(at, "Duties").dataframe][0]["Program"]) == {EQU}
+    week = _duties_this_week(at)
+    assert _duty_rows(_tab(at, "Duties")) == set(week.loc[week["department"] == EQU, "id"].astype(int))
     # Every program (none picked, or Leadership): every duty, and the Horses tab.
-    at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: []})
+    at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: []}, query={"tab": "duties"})
     assert "Horses" in [t.label for t in at.tabs]
     assert "in other programs" not in _text(_tab(at, "Duties"))
-    assert len([d.value for d in _tab(at, "Duties").dataframe][0]) == len(_duties_in_range(at))
+    assert _duty_rows(_tab(at, "Duties")) == set(_duties_this_week(at)["id"].astype(int))
     at = run(LEAD, "assign")
     assert "Horses" in [t.label for t in at.tabs]
 

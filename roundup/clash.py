@@ -3,8 +3,8 @@
 Conflicts lists each hit under one kind (KINDS, kind_of: the first seven by the rule, KIND_OF; a check, a hit
 settled as fine and a hit another team decides each under its own) and draws the open one as a clash: one lane
 per person, place, program, horse or day, each booking a bar, the bookings that clash marked (views/clash_view.py
-draws it). Bookings are named as Home names them (readiness.named_title: "Archery · Sample Therapy Group"), people
-by first name and initial; a volunteer is never named ("Someone"), time off is only "Time off". rules.py doesn't
+draws it). Bookings are named as Home names them (words.title: "Archery · Sample Therapy Group", "Van 12 · School
+field trip"), people by first name and initial; a volunteer is never named ("Someone"), time off is only "Time off". rules.py doesn't
 change: its messages are in the rule digest and in review fingerprints, so the one headline said differently here
 (block_capacity's) is worked out here.
 """
@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 
 from . import config as C
-from . import people, readiness, rules
+from . import people, readiness, rules, words
 
 # The kinds Conflicts' row of choices offers, in this order: (key, words).
 KINDS = (("people", "People on two bookings"), ("block", "Too many in one time block"),
@@ -105,14 +105,14 @@ def _events(hit, events_by_id: dict) -> list[dict]:
 
 
 def bar_words(ev) -> str:
-    """A booking's name on a bar: Home's ("Archery · Sample Therapy Group"); time off only "Time off" (never its
-    words), a closure "Closed"."""
+    """A booking's name on a bar: Home's ("Archery · Sample Therapy Group", a van's trip "Van 12 · School field
+    trip"; words.title); time off only "Time off" (never its words), a closure "Closed"."""
     kind = str(ev.get("event_type") or "")
     if kind == "time off":
         return "Time off"
     if kind == rules.CLOSURE:
         return "Closed"
-    return readiness.named_title(ev) or "Booking"
+    return words.title(ev) or "Booking"
 
 
 def person_label(name: str, names: dict) -> str:
@@ -313,7 +313,7 @@ def headline(hit, events=None) -> str:
     by_id = events if isinstance(events, dict) else (
         {e["event_id"]: e for e in events.to_dict("records")} if events is not None and not events.empty else {})
     last = next((by_id[i] for i in reversed(ids) if i in by_id), None)
-    title = readiness.named_title(last) if last is not None else "the last booking"
+    title = words.title(last) if last is not None else "the last booking"
     return f"Move “{title}” to another time: it comes last in booking order."
 
 
@@ -344,7 +344,7 @@ def what_words(hit, events_by_id: dict, names: dict) -> str:
     who = person_label(subject, names) or "Someone"
     if rid in _PEOPLE:
         return f"{who} on two {'lessons' if _lessons(evs) else 'bookings'}"
-    words = {
+    said = {
         "on_time_off": f"{who} on time off", "outside_availability": f"{who} outside their hours",
         "weekly_hours": f"{who} over weekly hours", "days_off": f"{who} short of days off",
         "specialist_hours": f"{who}'s hours this week", "two_departments": f"{who} in two departments",
@@ -356,6 +356,6 @@ def what_words(hit, events_by_id: dict, names: dict) -> str:
         "equipment_pool": f"Not enough {subject.lower()}" if subject else "Not enough equipment",
         "volunteer_unfilled": "Volunteers still needed",
     }
-    if rid in words and (subject or rid in ("block_capacity", "volunteer_unfilled", "equipment_pool")):
-        return words[rid]
+    if rid in said and (subject or rid in ("block_capacity", "volunteer_unfilled", "equipment_pool")):
+        return said[rid]
     return rules.rule_name(rid) if rid else str(hit.get("rule") or "")

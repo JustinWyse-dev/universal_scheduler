@@ -906,11 +906,14 @@ def _opens_on(at) -> list[str]:
 
 
 def test_to_do_links_open_the_right_tab(monkeypatch):
-    # ... and Home's On duty link to Who's free (home.duty_links, ?tab=free).
+    # ... and Home's On duty link to Who's free (home.duty_links, ?tab=free). Wave 17: Assignments' drafts tab carries
+    # its count ("Drafts (1)") and comes first while there are drafts to publish, and its old Needs someone address
+    # opens Open needs (tests/test_assignments_page.py).
     for page, tab, word in (("team", "To approve", "approve"), ("assign", "Drafts", "drafts"),
-                            ("assign", "Needs someone", "needs"),
+                            ("assign", "Your changes", "changes"),
                             ("needs", "Volunteers", "volunteers"), ("needs", "Who's free", "free")):
         at = run_page(monkeypatch, page, PM, {"tab": word})
         assert errors(at) == []
-        assert tab in _opens_on(at)
-        assert tab not in _opens_on(run_page(monkeypatch, page, PM))
+        assert [t for t in _opens_on(at) if t == tab or t.startswith(f"{tab} (")], (tab, _opens_on(at))
+        if page != "assign":  # Assignments opens on its drafts when it has some, else on Your changes
+            assert tab not in _opens_on(run_page(monkeypatch, page, PM))

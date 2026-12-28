@@ -243,7 +243,7 @@ def test_who_could_cover_leaves_out_the_person_and_says_why_for_everyone_else():
                    "fern-oak": "on time off",
                    "moss-reed": "would go over 10 hours this week",
                    "pat-ember": "said they can't make it",
-                   "rowan-ash": "already on AR - Sky Group then (9:00 AM–11:00 AM)"}
+                   "rowan-ash": "already on Archery \u00b7 Sky Group then (9:00 AM–11:00 AM)"}
     assert [p["name"] for p, _ in left] == sorted(p["name"] for p, _ in left)  # by name
     # Everyone in the program's pool is either free or has a reason; nobody is both, and Ivy (Equestrian) and Wren
     # (a volunteer) are neither.
@@ -673,3 +673,12 @@ def test_a_volunteer_says_i_can_help_in_details_and_a_planner_never_sees_it(monk
     assert errors(at) == []
     [box] = at.get("dialog")
     assert not [b for b in box.button if b.label == "I can help"]
+
+
+def test_what_a_mark_out_saves_names_each_booking_in_words():
+    """The words saved with each "can't make it" (answer.words: Your changes and History in Roundup read them) name
+    the booking's program in words, never its code."""
+    from roundup.views import answer
+    lesson = {"title": "AR - Morning Group", "program_code": "AR", "start": pd.Timestamp("2026-12-17 09:00"),
+              "all_day": False, "event_type": "group lesson"}
+    assert answer.words(lesson) == "Archery · Morning Group, Thu Dec 17 at 9:00 AM"

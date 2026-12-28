@@ -294,14 +294,14 @@ def test_the_volunteers_tab_says_ask_the_volunteer_team_to_a_program_manager(mon
         pytest.skip("No sample booking short of volunteers with a volunteer free then")
     at = run_page(monkeypatch, "needs", PM, {"programs": C.DEPARTMENT_CALENDARS[ev["department"]]})
     assert errors(at) == []
-    picker = [s for s in at.selectbox if s.key == "needs_vol_pick"]
+    picker = [s for s in at.selectbox if s.key == "needs_vol_day"]
     assert picker, "the program's volunteer spots can be asked for"
     assert picker[0].label == "Ask the volunteer team to offer a spot"
     assert _button(at, "needs_vol_go").label == "Ask the volunteer team"
     assert at.session_state["_rb_btn_names"]["needs_vol_go"] == "Ask the volunteer team to offer the spot picked"
     team = run_page(monkeypatch, "needs", VT)
     assert errors(team) == []
-    assert [s.label for s in team.selectbox if s.key == "needs_vol_pick"] == ["Offer a spot to volunteers"]
+    assert [s.label for s in team.selectbox if s.key == "needs_vol_day"] == ["Offer a spot to volunteers"]
     assert _button(team, "needs_vol_go").label == "Offer this shift"
 
 

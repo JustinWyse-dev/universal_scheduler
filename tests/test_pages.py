@@ -105,7 +105,8 @@ def test_a_toolbar_title_keeps_what_belongs_together_on_one_line(monkeypatch):
     import html
     at = run_page(monkeypatch, "needs", "Program manager", {"day": "2026-12-15"})
     assert errors(at) == []
-    assert "Open needs\u00a0· Tuesday, December 15" in html.unescape(h1s(at)[0])
+    # Open needs opens on its Next 14 days (needs.RANGES): the range's two days, each kept whole.
+    assert "Open needs\u00a0· Tue\u00a0Dec\u00a015 to Mon\u00a0Dec\u00a028" in html.unescape(h1s(at)[0])
     at = run_page(monkeypatch, "programs", "Leadership", {"cal": "lodge", "day": "2026-12-15"})
     assert errors(at) == []
     assert "Week of December 14\u2060–\u206020,\u00a02026" in html.unescape(h1s(at)[0])
@@ -236,12 +237,12 @@ def _texts(at: AppTest) -> str:
 def test_assignments_lets_a_program_manager_plan_and_others_only_look(monkeypatch):
     # Program managers plan here, and Leadership as they do, in every program (the owner, Dec 21, 2026).
     for role in ("Program manager", "Leadership"):
-        at = run_page(monkeypatch, "assign", role)
+        at = run_page(monkeypatch, "assign", role, {"tab": "drafts"})  # Home's "N drafts to publish" link
         assert errors(at) == []
         labels = [b.label for b in at.button]
-        # Each of the seed's drafts can be published (publishing all at once is for My programs only, from today
-        # on: tests/test_approvals_count.py).
-        assert "Publish" in labels, role
+        # Each of the seed's drafts can be published ("Publish", or "Publish anyway" on one that breaks a rule;
+        # "Publish the N that are clear" is for My programs only, from today on: tests/test_approvals_count.py).
+        assert any(x.startswith("Publish") for x in labels), role
         assert "draft" in _texts(at) and "can see published plans here but not change them" not in _texts(at), role
         # Availability waiting for approval is on Team availability, linked from here.
         assert any("waiting for approval" in str(pl.proto) for pl in at.get("page_link")), role
@@ -264,10 +265,10 @@ def test_my_schedule_shows_a_staff_member_their_own_and_asks_no_reason(monkeypat
 
 
 def test_the_address_can_pick_the_view_as_role(monkeypatch):
-    at = run_page(monkeypatch, "assign", query={"as": "manager"})
+    at = run_page(monkeypatch, "assign", query={"as": "manager", "tab": "drafts"})
     assert errors(at) == []
     assert at.session_state["view_role"] == "Program manager"
-    assert "Publish" in [b.label for b in at.button]  # only a role that publishes sees drafts
+    assert any(b.label.startswith("Publish") for b in at.button)  # only a role that publishes sees drafts
     at = run_page(monkeypatch, "home", query={"as": "not-a-role"})
     assert errors(at) == [] and at.session_state["view_role"] == "Leadership"
 

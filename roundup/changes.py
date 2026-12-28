@@ -44,6 +44,9 @@ TABLE_WORDS = {"assignments": ("assignment", "assignments"), "confirmations": ("
                "privacy_settings": ("privacy setting", "privacy settings")}
 # What a log line's own words start with when they only say which step it was: shown without it.
 STEP_WORDS = ("Draft: ", "Published: ")
+# Tables whose lines each say whose answer it is and for which booking ("Harper C. can't make it: Indoor Climbing ·
+# O.Y."): one click's several read by the first and how many more, never "Added 2 shift answers".
+SAID_EACH = ("confirmations",)
 
 
 def _blank(value) -> bool:
@@ -224,8 +227,9 @@ def _same_start(a: str, b: str) -> bool:
 
 
 def _summary(rows: list[dict]) -> str:
-    """One click's words: its one line's, or "Published 2 assignments" for several of one kind, else the first line
-    written and how many more ("Ash R. can't make it: AR - Morning Group (and 2 more)")."""
+    """One click's words: its one line's, or "Published 2 assignments" for several of one kind (never for answers,
+    SAID_EACH), else the first line written and how many more ("Ash R. can't make it: Archery · Morning Group (and 2
+    more)")."""
     heads = [r for r in rows if not (str(r.get("table_name")) == "assignments" and r.get("action") == "added"
                                      and any(x.get("action") == "published" and x.get("record_id") == r.get("record_id")
                                              for x in rows))]
@@ -241,7 +245,8 @@ def _summary(rows: list[dict]) -> str:
         action = next(iter(actions))
         if action == rstore.UNDONE:
             return f"Undone: {len(records)} changes"
-        return f"{action.capitalize()} {plural(len(records), next(iter(tables)))}"
+        if next(iter(tables)) not in SAID_EACH:
+            return f"{action.capitalize()} {plural(len(records), next(iter(tables)))}"
     more = len(said) - 1
     return f"{said[0]} (and {more} more)"
 

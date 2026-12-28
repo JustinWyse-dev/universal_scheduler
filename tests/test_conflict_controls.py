@@ -326,6 +326,11 @@ def test_a_double_booked_vehicle_gets_moved_to_a_free_one():
     labels = [f.label for f in found]
     assert labels and labels[0].startswith("Move to Van 3")  # a van first; Van 2 is out on another trip
     assert not any("Van 2" in x for x in labels)
+    # Each label names the trip alone ("Move to Van 3 · Sample pickup"): its van is what the fix changes, and the
+    # line under it says which ("“Van 1 · Sample pickup” ... uses Van 3 instead of Van 1").
+    assert all(" · Van " not in x and "V1" not in x for x in labels), labels
+    assert any(x.endswith(" · Sample pickup") for x in labels) and "“Van 1 · Sample pickup”" in found[0].changes + \
+        "".join(f.changes for f in found)
     row = found[0].rows[0]
     assert row == {"event_id": row["event_id"], "kind": "vehicle", "value": "V3", "replaces": "V1"}
     assert found[0].solves and found[0].breaks == ()
