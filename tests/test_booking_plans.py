@@ -245,12 +245,12 @@ def test_find_a_time_shows_the_schedule_with_roundups_published_plans(monkeypatc
     assert got and all(w.strip() for w in got.values())  # a word in every cell
 
     def open_words(found: pd.DataFrame) -> dict:
-        return {(r["date"], r["block"]): f"✓ Open · {int(r['staff_free'])} staff free"
+        return {(r["date"], r["block"]): f"{availability.mark_md(availability.OPEN_MARK)}Open · {int(r['staff_free'])} staff free"
                 for r in found.to_dict("records") if r["status"] == "Open" and r["staff_free"] >= r["staff_needed"]}
 
     want_open, raw_open = open_words(want), open_words(raw)
     assert want_open and all(got[k].startswith(w) for k, w in want_open.items())
-    assert {k for k, w in got.items() if w.startswith("✓ Open")} == set(want_open)
+    assert {k for k, w in got.items() if w.startswith(availability.mark_md(availability.OPEN_MARK) + "Open")} == set(want_open)
     assert want_open != raw_open  # the sample's plans change some blocks, so this says something
 
 

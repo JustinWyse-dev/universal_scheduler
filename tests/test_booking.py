@@ -221,10 +221,12 @@ def test_the_support_level_pickers_show_the_level_whole_and_say_what_it_means(mo
     assert errors(at) == []
     for key in ("avail_support", "gb_support"):  # both forms are always drawn
         box = at.selectbox(key=key)
-        assert box.options == ["Level I", "Level II", "Level III"] and box.help == availability.SUPPORT_TIP
+        # Wave 22: the level and a few words, no longer than "III · one-to-one", so Find a time is one row at 1366.
+        assert box.options == ["I · independent", "II · some support", "III · one-to-one"]
+        assert box.help == availability.SUPPORT_TIP
     for level in C.SUPPORT_LEVELS:
         name, means = words.support(level).split(" · ")
-        assert f"{name}: {means}." in availability.SUPPORT_TIP
+        assert f"{level}, {means}" in availability.SUPPORT_TIP
 
 
 def test_find_a_time_starts_on_my_programs(monkeypatch, tmp_path):
@@ -248,7 +250,7 @@ def test_find_a_time_searches_any_program(monkeypatch, tmp_path):
     assert "Closed: Fri Dec 25 (Christmas Day)." in said
     # Each cell counts the programs open in it; a click lists each program with its staff free.
     assert _cell(at, XMAS, "morning") == "Closed: Christmas Day"
-    key, word = next((k, w) for k, w in _cells(at).items() if re.fullmatch(r"✓ \d+ programs open", w))
+    key, word = next((k, w) for k, w in _cells(at).items() if re.fullmatch(r":material/event_available: \d+ programs open", w))
     assert int(word.split()[1]) > 3
     at.button(key=key).click().run()
     assert errors(at) == []

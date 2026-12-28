@@ -1149,7 +1149,7 @@ def check_volunteer_unfilled(events: pd.DataFrame, today: date | None) -> list[V
                 "volunteer_unfilled", RULE_NAMES["volunteer_unfilled"], ev["start"].date(), (ev["event_id"],),
                 ev["title"], f"{describe(ev)} still needs {n} volunteer{'s' if n != 1 else ''}, "
                              f"{_days_away(ev['start'].date(), today)}.",
-                "Ask the volunteer team to post it, or make the HandsOn Connect file on Prepare files.",
+                "Ask the volunteer team to offer it.",
                 severity="check"))
     return out
 

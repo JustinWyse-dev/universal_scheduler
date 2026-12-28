@@ -7,7 +7,8 @@ start:
 1. a shift someone can't make that still needs cover (avail.waiting_for's "cover");
 2. a lesson with no instructor (an open "instructor" need, needs.open_needs);
 3. a conflict that is this role's to decide (rulesettings.yours, as Conflicts' Fix first counts them; for Lodge &
-   operations only the lodge rules' hits, ui.LODGE_RULES);
+   operations only the lodge rules' hits, ui.LODGE_RULES), then Lodge & operations' checks (more lodge rooms turning
+   over than housekeeping can turn, two holds on one room or vehicle: CHECK_RULES, marked ⓘ);
 4. staff still short;
 5. a horse;
 6. volunteers still short.
@@ -29,15 +30,21 @@ from . import needs as needs_mod
 PROGRAM, LODGE = "program", "lodge"  # whose problems: a program's (or the role's own), or Lodge & operations'
 COVER, INSTRUCTOR, CONFLICT, STAFF, HORSE, VOLUNTEERS = "cover", "instructor", "conflict", "staff", "horse", "volunteers"
 ORDER = (COVER, INSTRUCTOR, CONFLICT, STAFF, HORSE, VOLUNTEERS)
+# Lodge & operations' checks (scope LODGE only): more lodge rooms turning over than housekeeping can turn, and two
+# holds or requests on one room or vehicle (rules._two_holds). Listed after the conflicts and numbered with them,
+# each with the check's own mark, ⓘ, never ⚠︎ (a check is not a conflict).
+CHECK = "check"
+CHECK_RULES = ("lodge_turnover", "room_double_booked", "vehicle_double_booked")
+CHECK_MARK = "\u24d8"
 # Each kind's mark, as every card says it (roundup/readiness.py): red "✕" for nobody to teach it, orange "!" for
 # people still short, the conflict's own "⚠︎".
 CONFLICT_MARK = "\u26a0\ufe0e"
 MARKS = {COVER: readiness.ICONS[readiness.NO_INSTRUCTOR], INSTRUCTOR: readiness.ICONS[readiness.NO_INSTRUCTOR],
          CONFLICT: CONFLICT_MARK, STAFF: readiness.ICONS[readiness.NEEDS], HORSE: readiness.ICONS[readiness.NEEDS],
-         VOLUNTEERS: readiness.ICONS[readiness.NEEDS]}
+         VOLUNTEERS: readiness.ICONS[readiness.NEEDS], CHECK: CHECK_MARK}
 # The look each mark is drawn in (ui.py's .rb-st-<look>).
 LOOKS = {COVER: "no_instructor", INSTRUCTOR: "no_instructor", CONFLICT: "conflict", STAFF: "needs", HORSE: "needs",
-         VOLUNTEERS: "needs"}
+         VOLUNTEERS: "needs", CHECK: "check"}
 
 
 @dataclass
@@ -114,6 +121,55 @@ def need_words(kind: str, n: int) -> str:
     return f"Needs {n} volunteer{'' if n == 1 else 's'}."
 
 
+def _check_in_at(day: date) -> pd.Timestamp:
+    """The day's lodge check-in (rules.turnover_limit: "4:00 PM"), by which every room out that day is turned."""
+    words_ = rules.turnover_limit()[2]
+    try:
+        return pd.Timestamp(f"{day.isoformat()} {words_}")
+    except (TypeError, ValueError):
+        return pd.Timestamp(day) + pd.Timedelta(hours=16)
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def turnover_rooms(h: dict, by_id: dict) -> int:
+    """How many lodge rooms a turnover check turns (the stays' rooms, a stay with none listed one room, as the rule
+    counts them); the number in its message when its stays aren't at hand."""
+    rooms: set[str] = set()
+    for i in h.get("event_ids") or ():
+        ev = by_id.get(str(i))
+        if ev is None:
+            continue
+        listed = ev.get("rooms")
+        listed = list(listed) if isinstance(listed, (list, tuple)) and len(listed) else [ev.get("title") or i]
+        rooms |= {str(r) for r in listed}
+    if rooms:
+        return len(rooms)
+    import re
+    said = re.search(r"\b(\d+) lodge rooms?\b", str(h.get("message") or ""))
+    return int(said.group(1)) if said else 0
+
+
+def check_words(h: dict, by_id: dict) -> tuple[str, str]:
+    """(head, what) for one of Lodge & operations' checks, never a code: a turnover ('27 rooms turn over before 4:00
+    PM check-in', '2 more than housekeeping can turn in 6 hours.'), two holds on one place ('Two holds on Board Room,
+    Sat Dec 19', what to do about them)."""
+    if h.get("rule_id") == "lodge_turnover":
+        n = turnover_rooms(h, by_id)
+        cap, hours, check_in = rules.turnover_limit()
+        verb = "turns" if n == 1 else "turn"
+        head = f"{_plural(n, 'room')} {verb} over before {check_in} check-in"
+        extra = n - cap
+        what = (f"{extra} more than housekeeping can turn in {_plural(hours, 'hour')}." if extra > 0 else
+                f"Housekeeping can turn {cap} in {_plural(hours, 'hour')}.")
+        return head, what
+    message = str(h.get("message") or "")
+    head = message.split(":", 1)[0].strip() or str(h.get("rule") or "")
+    return head, _stop(str(h.get("recommendation") or "Decide which to keep."))
+
+
 def _day_of(x) -> date | None:
     if x is None or (isinstance(x, float) and pd.isna(x)):
         return None
@@ -134,13 +190,17 @@ def _live(ev: dict | None, day: date, now) -> bool:
     return now is None or end > pd.Timestamp(now)
 
 
-def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: date, now=None) -> list[Item]:
+def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: date, now=None,
+          checks: list[dict] | None = None) -> list[Item]:
     """The day's things to fix, numbered from 1 (pure).
 
     - cover: shifts someone can't make, each {"event_id", "staff_id", "who"} ("Pat E.", "Someone"; never a reason).
     - needs: open needs (needs.open_needs rows as dicts: event_id, kind, count).
     - hits: this role's conflicts (violation rows as dicts: key, rule_id, event_ids, date, ...).
     - events: event_id -> the booking (dict), or a frame of them.
+    - checks: Lodge & operations' checks (CHECK_RULES hits with severity "check"): right after the conflicts,
+      numbered with them, each with its own ⓘ. A turnover holds until that day's check-in; two holds while a booking
+      in them hasn't ended.
     Only the day shown and nothing that has ended (`now`); each booking once, under its first kind; kinds in ORDER,
     then by start."""
     by_id = events if isinstance(events, dict) else (
@@ -175,6 +235,25 @@ def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: d
         found.append((ORDER.index(CONFLICT), pd.Timestamp(live[0]["start"]),
                       Item(0, CONFLICT, ids, head_words(live[0]), _stop(headline(h, by_id)), MARKS[CONFLICT],
                            hit=dict(h), start=pd.Timestamp(live[0]["start"]))))
+    for h in checks or ():
+        if _day_of(h.get("date")) != day or h.get("rule_id") not in CHECK_RULES:
+            continue
+        evs = sorted((by_id[str(i)] for i in (h.get("event_ids") or ()) if str(i) in by_id),
+                     key=lambda e: pd.Timestamp(e["start"]))
+        if h.get("rule_id") == "lodge_turnover":
+            at = _check_in_at(day)
+            if now is not None and pd.Timestamp(now) >= at:
+                continue  # every room is turned by check-in, or it's too late to change
+        else:
+            evs = [e for e in evs if _live(e, day, now)]
+            if not evs:
+                continue
+            at = pd.Timestamp(evs[0]["start"])
+        ids = tuple(dict.fromkeys(str(e["event_id"]) for e in evs)) or tuple(str(i) for i in h.get("event_ids") or ())
+        head, what = check_words(h, by_id)
+        # Sorted after every conflict and before staff still short (the conflicts' rank and a half).
+        found.append((ORDER.index(CONFLICT) + 0.5, at,
+                      Item(0, CHECK, ids, head, what, MARKS[CHECK], hit=dict(h), start=at)))
     found.sort(key=lambda x: (x[0], x[1], x[2].head))
     out: list[Item] = []
     seen: set[str] = set()
@@ -189,6 +268,8 @@ def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: d
             if ev is not None:
                 item.head, item.start = head_words(ev), pd.Timestamp(ev["start"])
             seen.add(fresh_ids[0])
+        elif item.kind == CHECK:
+            pass  # about a day's rooms (or two holds on one place): listed whatever else names its bookings
         else:
             if item.event_id in seen:
                 continue
@@ -243,6 +324,26 @@ def _hits(ctx, day: date, scope: str, program: str | None) -> list[dict]:
     return v.to_dict("records") if not v.empty else []
 
 
+def lodge_checks(ctx, day: date, *, yours: bool = True) -> list[dict]:
+    """Lodge & operations' open checks dated `day` (CHECK_RULES with severity "check": a turnover over the limit,
+    two holds on one room or vehicle), none dismissed, in hand or waiting, as todo._open_conflicts leaves conflicts;
+    only this role's to deal with (todo._yours) unless `yours` is False."""
+    from . import ui
+    from .fixes import WAITING
+    v = ctx.violations
+    if v is None or v.empty or "severity" not in v.columns:
+        return []
+    state = v["review_state"].fillna("") if "review_state" in v.columns else pd.Series("", index=v.index)
+    v = v[(v["severity"] == "check") & v["rule_id"].isin(CHECK_RULES) & ~state.isin(["in_hand", WAITING])
+          & ~v["key"].isin(set(ui.dismissed()))]
+    if v.empty:
+        return []
+    v = v[v["date"].apply(_day_of) == day]
+    if yours and not v.empty:
+        v = todo._yours(ctx, v)
+    return v.to_dict("records") if not v.empty else []
+
+
 def items(ctx, day: date, *, scope: str = PROGRAM, program: str | None = None, now=None,
           events: pd.DataFrame | None = None) -> list[Item]:
     """The day's Fix first for this role: one program's (`program`), the role's own, or Lodge & operations'
@@ -261,7 +362,12 @@ def items(ctx, day: date, *, scope: str = PROGRAM, program: str | None = None, n
                 by_id[i] = ctx.by_id[i]
         h["event_ids"] = tuple(ctx.kept_ids(h.get("event_ids") or ()))
     if scope == LODGE:
-        return order([], [], hits, by_id, day, now)
+        checks = lodge_checks(ctx, day)
+        for h in checks:
+            for i in h.get("event_ids") or ():
+                if i not in by_id and i in ctx.by_id:
+                    by_id[i] = ctx.by_id[i]
+        return order([], [], hits, by_id, day, now, checks=checks)
     found = needs_mod.open_needs(day_live, day, day, needs_for=ctx.needs_of) if not day_live.empty else pd.DataFrame()
     needs = found.to_dict("records") if not found.empty else []
     cover = []
