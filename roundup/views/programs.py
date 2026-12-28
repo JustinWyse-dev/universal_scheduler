@@ -8,9 +8,11 @@ Every calendar in config.CALENDARS names a "view". Tailored views:
               counted), CE trainings, the team's Outlook calendar (once it is connected) and the managers' Lesson
               coverage. Everyone opens on Day, the volunteer team on Volunteer shifts. Links to the TV board
               (?board=ski-tv), never on a phone.
-  equestrian  the session sheet: each day as the sheet lays it out (with GoMeddo's readiness), the week,
-              horses x days, volunteer spots, the sheet's groups against the NAC Equestrian Outlook
-              calendar, and the sheet's lessons against GoMeddo
+  equestrian  the session sheet, in five tabs: Day sheet (each day as the sheet lays it out, with GoMeddo's
+              readiness, volunteer seats and what's still to fill), Week, Horses (views/horses_view.py: each horse's
+              week, its state, marking it out; then horses x days), Volunteer spots and Does it match? (the sheet
+              against the NAC Equestrian Outlook calendar and GoMeddo, views/match_view.py)
+  rec, adventure  the week, and for the roles that plan Does it match? (Salesforce against the Adventure Schedule)
   school      the school district term: visits, the monthly rotation, room notes
   groups      the week, and the Big Picture plan against what's reserved (by group and by night)
   lodge       lodge rooms x nights, turnovers (the next 14 days, and the week against housekeeping), and the
@@ -18,8 +20,8 @@ Every calendar in config.CALENDARS names a "view". Tailored views:
   interns     interns x days (shifts and duties, hours against each intern's limit), and the week
   vehicles    vehicles x days
   volunteers  bookings with volunteers x days, in counts (a week's board names nobody)
-A staff member or volunteer opens on their own program and doesn't get the planners' tabs (the ski Calendar,
-Equestrian's Sheet and Outlook and Sheet and GoMeddo); only a program manager or Leadership gets the ski Audit and
+A staff member or volunteer opens on their own program and doesn't get the planners' tabs (the ski Calendar, Does it
+match?); only a program manager or Leadership gets the ski Audit and
 Lesson coverage. "week" (below) puts 7, 4, 2 or 1 days to a row by the room it has (WEEK_CSS), so a phone or larger
 text gets fewer days to a row.
 Everything else uses "week": seven day columns of colored cards, one per
@@ -71,15 +73,19 @@ def _step(n: int) -> None:
 
 def _picked_cal() -> None:
     st.session_state["prog_cal"] = st.session_state.get("prog_pick") or st.session_state.get("prog_cal", "ski")
+    st.session_state.pop(UNKNOWN_KEY, None)
 
 
 # Roles whose work is one program open on it.
 _ROLE_CALENDARS = {"Lodge & operations": "lodge", "Group reservations": "groups"}
 # Roles that look at their own schedule. Every other role plans or oversees, and gets the planners' tabs.
 PERSONAL = ("Staff member", "Volunteer")
-# Tabs only planning roles get: how the Equestrian sheet lines up with Outlook and GoMeddo, and the ski team's Outlook
-# calendar.
-_PLANNER_TABS = ("Calendar", "Sheet and Outlook", "Sheet and GoMeddo")
+# Tabs only planning roles get: Does it match? (Equestrian's sheet against Outlook and GoMeddo, Recreation's and
+# Adventure's Salesforce against the Adventure Schedule; views/match_view.py) and the ski team's Outlook calendar.
+MATCH_TAB = "Does it match?"
+_PLANNER_TABS = ("Calendar", MATCH_TAB)
+# The week boards that get a Does it match? tab: the programs Salesforce sells and the Adventure Schedule staffs.
+MATCH_CALS = ("rec", "adventure")
 # The roles that run programs (an admin viewing as one too), and the tabs only they get: the ski Audit (does
 # Salesforce agree with the ski sheet?) and the lesson coverage requests.
 MANAGERS = ("Program manager", "Leadership")
@@ -176,9 +182,19 @@ def _current_cal(ctx: ui.Context) -> str:
     asked = st.query_params.get("cal")
     if asked in C.CALENDARS and asked != st.session_state.get("_prog_qp") and _may_open(ctx, asked):
         st.session_state["prog_cal"] = asked
+    if asked and asked != st.session_state.get("_prog_qp"):  # a new address: one naming no program says so
+        if asked in C.CALENDARS:  # one closed to this role opens their own program without a word (_may_open)
+            st.session_state.pop(UNKNOWN_KEY, None)
+        else:
+            st.session_state[UNKNOWN_KEY] = (str(asked), "")
     cal = st.session_state.setdefault("prog_cal", mine or "ski")
     if not _may_open(ctx, cal):  # left open by a role that plans, or named in the address: their own program
         cal = st.session_state["prog_cal"] = _role_cal(ctx) or "ski"
+    unknown = st.session_state.get(UNKNOWN_KEY)
+    if unknown and not unknown[1]:  # said over the program it opened, while that program is on screen
+        st.session_state[UNKNOWN_KEY] = (unknown[0], cal)
+    elif unknown and unknown[1] != cal:
+        st.session_state.pop(UNKNOWN_KEY, None)
     # The address always names the program on screen, so a link to a program (from Home or Details),
     # Back, refresh and a shared link all open the program they say.
     st.session_state["_prog_qp"] = cal
@@ -189,6 +205,55 @@ def _current_cal(ctx: ui.Context) -> str:
 
 def _go_cal(key: str) -> None:
     st.session_state["prog_cal"] = key
+    st.session_state.pop(UNKNOWN_KEY, None)
+
+
+UNKNOWN_KEY = "_prog_unknown_cal"  # a ?cal= naming no program this viewer may open, said until another is picked
+
+
+def close_cal(raw: str, keys: list[str]) -> str:
+    """The program a mistyped or shortened ?cal= most likely meant ('eq' or 'equestrain' -> 'equestrian'), among
+    `keys`: one whose key or name starts with it, else the closest by key or name (difflib); '' when none is close."""
+    import difflib
+    raw = str(raw or "").strip().lower()
+    if not raw:
+        return ""
+    words: dict[str, str] = {}
+    for k in keys:
+        words.setdefault(k.lower(), k)
+        words.setdefault(calendars.label(k).lower(), k)
+    if len(raw) >= 2:
+        starts = [k for w, k in words.items() if w.startswith(raw)]
+        if len(set(starts)) == 1:
+            return starts[0]
+    found = difflib.get_close_matches(raw, list(words), n=1, cutoff=0.6)
+    return words[found[0]] if found else ""
+
+
+# "Did you mean Equestrian?" reads as a link (it opens that program), on the line's own baseline.
+UNKNOWN_CSS = """<style>
+.st-key-prog_cal_unknown { align-items:baseline !important; }
+.st-key-prog_cal_near button { min-height:0; padding:0 .1rem; line-height:1.6; }
+.st-key-prog_cal_unknown p { line-height:1.6; }
+.st-key-prog_cal_near button p { color:var(--rb-link); text-decoration:underline; text-underline-offset:2px; }
+</style>"""
+
+
+def _unknown_cal(ctx: ui.Context, cal: str) -> None:
+    """One line above the board when the address named no program this viewer may open, in Home's words ('No program
+    called "eq": showing Recreation.'), then 'Did you mean Equestrian?' (a button that opens it) when one is close."""
+    raw, shown = st.session_state.get(UNKNOWN_KEY) or ("", "")
+    if not raw or shown != cal:
+        return
+    from .manager_home import unknown_words  # Home says it the same way (manager_home imports this module)
+    near = close_cal(raw, _programs_for(ctx))
+    st.html(UNKNOWN_CSS)
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="prog_cal_unknown"):
+        st.markdown(f"<p class='rb-muted' style='margin:0'>{html.escape(unknown_words(raw, calendars.label(cal)))}</p>",
+                    unsafe_allow_html=True, width="content")
+        if near and near != cal:
+            st.button(f"Did you mean {calendars.label(near)}?", key="prog_cal_near", type="tertiary",
+                      on_click=_go_cal, args=(near,))
 
 
 def _out_of_season(key: str, days) -> bool:
@@ -522,7 +587,9 @@ def _tab_slug(label: str) -> str:
 # of house are one Volunteer shifts tab now (view_ski opens it on that sheet), and its Salesforce match is in the
 # Audit's Half-day totals (a role without the Audit gets its first tab).
 _OLD_TABS = {"week-at-a-glance": "week", "front-of-house": "volunteer-shifts", "back-of-house": "volunteer-shifts",
-             "salesforce-match": "audit"}
+             "salesforce-match": "audit",
+             # Equestrian's two comparisons are one Does it match? tab now (views/match_view.py).
+             "sheet-and-outlook": "does-it-match", "sheet-and-gomeddo": "does-it-match"}
 _OLD_SKI_AREAS = {"front-of-house": "front of house", "back-of-house": "back of house"}
 
 
@@ -1892,9 +1959,9 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
 # Equestrian: the session sheet
 # ---------------------------------------------------------------------------
 _EQ_KINDS = {"private": "Private", "group lesson": "Group lesson", "group": "Group", "eal": "EAL"}
-_EQ_STATUS = {"times differ": "⚠︎ Times differ", "only in Outlook": "⚠︎ Only in Outlook",
-              "only on the sheet": "ⓘ Only on the sheet", "same": "✔︎ Same"}
-# The same comparison on the Week's cards: a check (ⓘ), never a conflict's ⚠︎.
+NO_RIDER = "ⓘ No rider yet"  # a check, never a conflict's ⚠︎
+EQ_TABS = ("Day sheet", "Week", "Horses", "Volunteer spots", MATCH_TAB)
+# The sheet against Outlook on the Week's cards: a check (ⓘ), never a conflict's ⚠︎ (Does it match? lists them all).
 _EQ_CHECKS = {"times differ": "ⓘ Times differ", "only in Outlook": "ⓘ Only in Outlook"}
 _ROLE_SHORT = {"Leader": "Leaders", "Sidewalker": "Sidewalkers", "Spotter": "Spotters",
                "Leader shadow": "Shadows", "Sidewalker shadow": "Shadows", "EAL assist": "EAL assists"}
@@ -1967,6 +2034,33 @@ def _eq_filled(ev, sheet_filled: int, spots: int) -> int:
     return min(spots, max(0, sheet_filled + len(planning.volunteers_added(ev)) - declined))
 
 
+# Volunteer seats as the volunteer team's board draws them (team_home.seats_html: a square a seat, navy once filled,
+# then "2 of 3"): its own rules, so the Day sheet (which Home draws too) and Volunteer spots show them anywhere.
+SEATS_CSS = """<style>
+.rb-seats-row { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:0; }
+.rb-seats { display:inline-flex; flex-wrap:wrap; gap:3px; max-width:9rem; }
+.rb-seat { display:inline-block; width:.8rem; height:.8rem; box-sizing:border-box; border-radius:2px;
+  border:2px solid var(--st-needs-border); background:transparent; }
+.rb-seat.rb-seat-on { background:var(--rb-heading); border-color:var(--rb-heading); }
+.rb-seats-n { white-space:nowrap; color:var(--rb-ink); }
+.rb-seats-roles { display:block; color:var(--rb-muted); font-size:.85rem; line-height:1.4; margin-bottom:.4rem; }
+</style>"""
+
+
+def seats_html(have: int, need: int) -> str:
+    """'■■□ 2 of 3 volunteers' ('1 of 1 volunteer') as squares and words (team_home.seats_html, the one seats look),
+    counted, never named; read out as '2 of 3 volunteer spots filled'."""
+    from .team_home import seats_html as drawn
+    word = "volunteer" if need == 1 else "volunteers"
+    return drawn(have, need).replace("</span></div>", f" {word}</span></div>", 1)
+
+
+def seats_cell(have: int, need: int, roles: str = "") -> str:
+    """A lesson's volunteer seats, with its roles under them ('Leader, 2 Sidewalkers')."""
+    return seats_html(have, need) + (f"<span class='rb-seats-roles'>{html.escape(ui.keep_counts(roles))}</span>"
+                                     if roles else "")
+
+
 def _eq_day(ctx: ui.Context, day: date) -> None:
     """One day the way the sheet lays it out: time, lesson (type and rider or group), instructor, horses,
     volunteers. A board like the program's others, so its words wrap in their cells and nothing is cut off or left
@@ -1995,27 +2089,29 @@ def _eq_day(ctx: ui.Context, day: date) -> None:
         filled = _eq_filled(ev, int(float(r["volunteers_filled"] or 0)), len(roles)) if r is not None and roles else 0
         notes = ["Outlook: " + n.split(": ", 1)[1] for n in str(ev["notes"]).split(" | ") if n.startswith("Outlook has: ")]
         if equestrian.NO_RIDER_NOTE in str(ev["notes"]):
-            notes.insert(0, "⚠︎ No rider yet")
+            notes.insert(0, NO_RIDER)
         # Type and rider together, first, so a phone's card leads with them; the lesson's notes under them (a
         # column of its own, mostly dashes, took the room the others need).
         cells = [_cell(ui.keep_together(f"{_eq_kind(ev)} · {_eq_who(ev['title'])}"), "equestrian",
                        small=ui.keep_together(" · ".join(notes)), ids=[ev["event_id"]], ctx=ctx),
                  words(", ".join(people.short_name(ctx.staff_name(s)) for s in ev["staff"])),
                  words(", ".join(ev["equipment"])),
-                 words(f"{filled} of {len(roles)} filled · {equestrian.role_summary(roles)}" if roles else "")]
+                 seats_cell(filled, len(roles), equestrian.role_summary(roles)) if roles else words("")]
         if ready:
             cells.append(words(eqsync.readiness_label(ready.get(ev["event_id"], "")) or "Not in GoMeddo"))
         # A time may wrap after its dash, never inside "10:50 AM" (the board's .rb-daysheet rule).
         board.append((ui.keep_together(rules.fmt_range(ev["start"], ev["end"])), cells))
+    st.html(SEATS_CSS)
     _board("Time", ["Lesson", "Instructor", "Horses", "Volunteers", *(["GoMeddo"] if ready else [])], board,
            name=f"Day sheet, {day:%A, %B} {day.day}", cls="rb-daysheet")
     st.caption("Click a lesson to open it. Riders show as initials; volunteers are counted, never named."
                + (" GoMeddo: how ready GoMeddo says the lesson is"
-                  + (" (see Sheet and GoMeddo)." if _plans(ctx) else ".") if ready else ""))
+                  + (" (see Does it match?)." if _plans(ctx) else ".") if ready else ""))
 
 
 def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
-    """Horses x days: which lessons each horse is in."""
+    """Horses x days: which lessons each horse is in (under each horse's state and week, views/horses_view.py)."""
+    from .horses_view import reason_words
     evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
     evs = evs[(evs["source"] == equestrian.SOURCE) & (evs["equipment"].apply(len) > 0)]
     herd = sorted(set(ctx.snap.resources.loc[ctx.snap.resources["resource_type"] == "horse", "name"])
@@ -2033,22 +2129,20 @@ def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
             total += len(hits)
             out = planning.horse_out(ctx.plans, horse, d)
             # A day the horse is out: said in words, and each lesson it's still booked for is marked.
-            cell = f'<span class="rb-cell rb-off">Out · {html.escape(out.lower())}</span>' if out else ""
+            cell = f'<span class="rb-cell rb-off">Out · {html.escape(reason_words(out).lower())}</span>' if out else ""
             cell += "".join(_cell(("⚠︎ " if out else "") + rules.fmt_time(e["start"]), "equestrian",
                                   cls="rb-unstaffed" if out else "",
                                   small=f"{_eq_kind(e)} · {_eq_who(e['title'])}" + (" · needs another horse" if out else ""),
                                   ids=[e["event_id"]], ctx=ctx) for e in hits)
             cells.append(cell)
         rows.append((horse, [*cells, f"<strong>{total}</strong>"]))
+    ui.subsection("Lessons by day")
     board_fold(days, today, "horses",
                lambda: _board("Horse", [_day_head(d, today) for d in days], rows, totals="Week", cls="rb-fold"))
     st.caption("One row per horse on the session sheet; click a lesson to open it. \"Out\" is a day the horse "
-               "rests, sees the vet or farrier, or is retired (Assignments → Horses); ⚠︎ marks a lesson it is "
-               "still booked for. A horse in two lessons at once shows on Conflicts. The daily and weekly lesson "
-               "limits are checked there too.")
-
-
-EQ_DAY_PX = 125  # "Lessons that still need volunteers": the Day column, at the default text size
+               "rests, sees the farrier or the vet, is out of work or retired (marked out above); ⚠︎ marks a lesson "
+               "it is still booked for, a conflict. A horse in two lessons at once shows on Conflicts. The daily and "
+               "weekly lesson limits are checked there too.")
 
 
 def _eq_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -2102,69 +2196,218 @@ def _eq_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
     if need.empty:
         st.caption(f"No lesson still to come in {week} needs volunteers.")
         return
-    table, ids = [], []
+    items = []
     for r in need.to_dict("records"):
         day = r["day"]
         start, end = pd.Timestamp(f"{day} {r['start']}"), pd.Timestamp(f"{day} {r['end']}")
-        when = ""
         flags = []
+        vol_time = ""
         if r["volunteer_start"] and r["volunteer_end"]:
             vs, ve = pd.Timestamp(f"{day} {r['volunteer_start']}"), pd.Timestamp(f"{day} {r['volunteer_end']}")
-            when = rules.fmt_range(vs, ve)
+            vol_time = f"Volunteers {rules.fmt_range(vs, ve)}"
             if vs > start or ve < end:
                 flags.append("volunteer time doesn't cover the lesson")
         else:
             flags.append("no volunteer time on the sheet")
         if r["kind"] in ("private", "group lesson") and r["riders"] in ("0", ""):
             flags.append("no rider yet")
-        table.append({"Day": _day_head(day, today), "Lesson": f"{rules.fmt_time(start)} {r['title']}",
-                      "Volunteer time": when or "—", "Open": f"{r['n'] - r['filled']} of {r['n']}",
-                      "Roles": equestrian.role_summary(_roles(r["volunteer_roles"])),
-                      "Check": "⚠︎ " + "; ".join(flags) if flags else ""})
-        ids.append(r["event_id"])
-    ui.event_table(pd.DataFrame(table), ids, "eq-need", PAGE, width="stretch",
-                   hint="Tick a row to open the lesson. Counts come from the sheet's Volunteers assigned column, "
-                        "plus spots picked up in Roundup; names are never read.",
-                   # Room for "Sat 12/19 · today" whole: today's lessons come first, and at 80 px read "Sat 12/19 · t".
-                   column_config={"Day": st.column_config.TextColumn(width=_px(EQ_DAY_PX)),
-                                  "Lesson": st.column_config.TextColumn(width=_px(210)),
-                                  "Volunteer time": st.column_config.TextColumn(width=_px(150)),
-                                  "Open": st.column_config.TextColumn(width=_px(60)),
-                                  "Roles": st.column_config.TextColumn(width=_px(230)),
-                                  "Check": st.column_config.TextColumn(width=_px(230))})
+        items.append({"event_id": r["event_id"], "when": f"{_day_head(day, today)}, {rules.fmt_time(start)}",
+                      "what": r["title"], "have": int(r["filled"]), "need": int(r["n"]),
+                      "roles": equestrian.role_summary(_roles(r["volunteer_roles"])), "detail": vol_time,
+                      "checks": flags, "kinds": ["volunteers"]})
+    _eq_need_rows(ctx, items, "eq_need")
+    st.caption("Counts come from the sheet's Volunteers assigned column, plus spots picked up in Roundup; names are "
+               "never read. Click a lesson to open it.")
 
 
-def _eq_outlook(ctx: ui.Context) -> None:
-    """The sheet's groups against the NAC Equestrian Outlook calendar, for the whole sheet."""
-    sync = ctx.snap.eq_sync
-    lessons = ctx.snap.eq_rows[ctx.snap.eq_rows["kind"] != "mod"] if not ctx.snap.eq_rows.empty else ctx.snap.eq_rows
-    sheet_days = sorted(set(pd.to_datetime(lessons["date"]).dt.date)) if not lessons.empty else []
-    last = pd.Timestamp(ctx.snap.window[1]).date() if ctx.snap.window[1] else None
-    if sheet_days and last and sheet_days[-1] > last:
-        n = sum(1 for d in sheet_days if d > last)
-        end = sheet_days[-1] + timedelta(days=2)
-        st.info(f"Outlook was read up to {last:%a %b} {last.day}, so {n} of the sheet's {len(sheet_days)} days "
-                f"{'hasn' if n == 1 else 'haven'}'t been compared yet. Run /refresh-data with an end date of "
-                f"{end:%b} {end.day} to compare them.")
-    if sync.empty:
-        st.caption("Nothing to compare on the days both cover.")
+# ---------------------------------------------------------------------------
+# What a lesson still needs, with the way to fill it in place (the Day sheet and Volunteer spots)
+# ---------------------------------------------------------------------------
+EQ_FILL_WORDS = {"instructor": "Find an instructor", "staff": "Find an instructor", "horse": "Find a horse"}
+EQ_ASK = "Ask the volunteer team"  # a program manager's or Leadership's volunteer spot (store.needs_sign_off)
+EQ_OFFER = "Offer it"  # the volunteer team's own (team_home.OFFER_IT)
+EQ_OFFER_KEY = "_rb_eq_offer"  # the lesson whose volunteer pop-up is open (plain values)
+EQ_NEED_CSS = """<style>
+[class*="st-key-rb_eqneed_"] { border-bottom:1px solid var(--rb-border); padding:.15rem 0; }
+/* Streamlit pulls a markdown block up by a paragraph's margin (-1rem): these paragraphs have none, so the words
+   stay inside their row, never on its rule. */
+[class*="st-key-rb_eqneed_"] [data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] { margin-bottom:0; }
+p.rb-eqneed-when { margin:0 0 .3rem 0; font-weight:700; color:var(--rb-ink); }
+p.rb-eqneed-sub { margin:0 0 .3rem 0; color:var(--rb-muted); line-height:1.45; }
+p.rb-eqneed-state { margin:0 0 .3rem 0; color:var(--rb-ink); }
+[class*="st-key-eq_see_"] button { padding-left:0 !important; padding-right:0 !important; min-height:0;
+  justify-content:flex-start; }
+[class*="st-key-eq_see_"] button p { color:var(--rb-link); text-align:left; text-decoration:underline;
+  text-underline-offset:.15em; }
+@media (max-width: 640px) {
+  [class*="st-key-rb_eqneed_"] { border:1px solid var(--rb-border); border-radius:8px; padding:.4rem .7rem;
+    margin-bottom:.5rem; }
+}
+</style>"""
+
+
+def _vol_state(ctx: ui.Context, event_id: str) -> str:
+    """Where this lesson's volunteer spots stand in Roundup: 'Offered to volunteers' (an offer still open), 'Asked the
+    volunteer team' (an ask waiting for their yes), or '' (nobody asked yet)."""
+    from .. import offers, signoffs
+    for b in offers.batches(ctx.plans):
+        # Only an offer someone may still take: one partly taken with nobody left to ask ("part") is over
+        if b["event_id"] == str(event_id) and b["kind"] == "volunteers" and b["state"] == "open":
+            return "Offered to volunteers"
+    asks = signoffs.rows(ctx.plans)
+    if not asks.empty:
+        mine = asks[(asks["event_id"].astype(str) == str(event_id)) & (asks["kind"] == signoffs.KIND)
+                    & asks["state"].isin(signoffs.OPEN)]
+        if not mine.empty and any(signoffs.asker(r) for r in mine.to_dict("records")):
+            return "Asked the volunteer team"
+    return ""
+
+
+def _open_eq_offer(need: dict) -> None:
+    """Ask the volunteer team or Offer it: the volunteer pop-up for this lesson (one pop-up at a time)."""
+    ui._close_details()
+    st.session_state[EQ_OFFER_KEY] = dict(need)
+
+
+def _close_eq_offer() -> None:
+    st.session_state.pop(EQ_OFFER_KEY, None)
+
+
+@st.dialog("Ask the volunteer team", width="large", on_dismiss=_close_eq_offer)
+def _eq_ask_dialog(ctx: ui.Context, need: dict) -> None:
+    from . import needs as needs_view
+    needs_view._volunteer_body(ctx, need)  # it starts with ctx = ui.fresh(ctx); offer.offer_form asks the team
+
+
+@st.dialog("Offer to volunteers", width="large", on_dismiss=_close_eq_offer)
+def _eq_offer_dialog(ctx: ui.Context, need: dict) -> None:
+    from . import needs as needs_view
+    needs_view._volunteer_body(ctx, need)
+
+
+def eq_offer_pop_up(ctx: ui.Context) -> None:
+    """The volunteer pop-up a lesson's Ask the volunteer team or Offer it opened, while no other pop-up is open."""
+    from .. import store as rstore
+    need = st.session_state.get(EQ_OFFER_KEY)
+    if not need:
         return
-    counts = sync["status"].value_counts().to_dict()
-    st.markdown("<div class='rb-stats'>" + _pill(counts.get("times differ", 0), "with different times", check=True)
-                + _pill(counts.get("only in Outlook", 0), "only in Outlook", check=True)
-                + _pill(counts.get("only on the sheet", 0), "groups only on the sheet")
-                + _pill(counts.get("same", 0), "the same") + "</div>", unsafe_allow_html=True)
-    table = pd.DataFrame({
-        "Date": [f"{d:%a %b} {d.day}" for d in sync["date"]],
-        "Status": sync["status"].map(_EQ_STATUS),
-        "On the sheet": [f"{rules.fmt_range(s, e)} {_eq_who(t)}" if t else "—"
-                         for s, e, t in zip(sync["sheet_start"], sync["sheet_end"], sync["sheet_title"])],
-        "In Outlook": [f"{rules.fmt_range(s, e)} {t}" if t else "—"
-                       for s, e, t in zip(sync["outlook_start"], sync["outlook_end"], sync["outlook_title"])]})
-    ids = [s or o for s, o in zip(sync["sheet_event_id"], sync["outlook_event_id"])]
-    ui.event_table(table, ids, "eq-sync", PAGE, width="stretch",
-                   hint="Tick a row to open it. A group on both shows once on the calendars, at the sheet's time, "
-                        "with Outlook's time in its notes. Meetings, barn chores and closures aren't compared.")
+    if ui.pop_up_open():
+        _close_eq_offer()
+        return
+    (_eq_ask_dialog if rstore.needs_sign_off(ctx.view.role, "volunteers") else _eq_offer_dialog)(ctx, need)
+
+
+def _eq_steps(ctx: ui.Context, item: dict, key: str) -> None:
+    """The ways to fill what the lesson still needs, in place: Find an instructor and Find a horse open Fill this
+    booking (a role that assigns); a volunteer spot short gets Ask the volunteer team (a program manager or
+    Leadership) or Offer it (the volunteer team), or says where it stands."""
+    from .. import store as rstore
+    from . import fill
+    ev = ctx.by_id.get(item["event_id"])
+    shown = False
+    for kind in item["kinds"]:
+        if kind in EQ_FILL_WORDS and ev is not None and fill.fillable(ctx, ev):
+            k = f"{key}_find_{kind}_{ui.wkey(item['event_id'])}"
+            st.button(EQ_FILL_WORDS[kind], key=k, type="secondary",
+                      icon=":material/pets:" if kind == "horse" else ":material/person_search:",
+                      on_click=fill.open_fill, args=(item["event_id"], "horse" if kind == "horse" else "staff"),
+                      kwargs={"page": PAGE, "replaces": item.get("replaces", "") if kind == "horse" else ""})
+            ui.name_button(k, f"{EQ_FILL_WORDS[kind]}: {item['what']}, {item['when']}")
+            shown = True
+        elif kind == "volunteers" and ev is not None and ctx.store is not None \
+                and rstore.can_offer(ctx.view.role, "volunteers"):
+            state = _vol_state(ctx, item["event_id"])
+            verb = EQ_ASK if rstore.needs_sign_off(ctx.view.role, "volunteers") else EQ_OFFER
+            if state:
+                st.markdown(f"<p class='rb-eqneed-state'>{html.escape(state)}</p>", unsafe_allow_html=True)
+            start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+            need = {"event_id": str(ev["event_id"]), "kind": "volunteers", "title": str(ev["title"]),
+                    "start": start.isoformat(), "end": end.isoformat(),
+                    "count": max(1, int(item["need"]) - int(item["have"]))}
+            k = f"{key}_vol_{ui.wkey(item['event_id'])}"
+            st.button("See where it stands" if state else verb, key=k, type="tertiary" if state else "secondary",
+                      icon=":material/campaign:", on_click=_open_eq_offer, args=(need,))
+            ui.name_button(k, f"{'See where it stands' if state else verb}: {item['what']}, {item['when']}")
+            shown = True
+    if not shown:
+        st.markdown("<p class='rb-eqneed-sub'>Open</p>", unsafe_allow_html=True)
+
+
+def _eq_need_rows(ctx: ui.Context, items: list[dict], key: str) -> None:
+    """One row per lesson still to fill: when, the lesson (it opens Details) with its checks ("ⓘ no rider yet"),
+    its volunteer seats ("2 of 3 volunteers", counted, never named) and the way to fill it (_eq_steps). On a phone
+    each is a card."""
+    st.html(SEATS_CSS)
+    st.html(EQ_NEED_CSS)
+    phone = ui.is_phone()
+    for i, it in enumerate(items):
+        with st.container(key=f"rb_eqneed_{key}_{i}"):
+            cols = [st.container()] * 4 if phone else st.columns([1.3, 2.6, 1.7, 1.8], vertical_alignment="center",
+                                                                  gap="small")
+            cols[0].markdown(f"<p class='rb-eqneed-when'>{html.escape(ui.keep_together(it['when']))}</p>",
+                             unsafe_allow_html=True)
+            with cols[1]:
+                k = f"eq_see_{key}_{ui.wkey(it['event_id'], i)}"
+                st.button(ui._md(ui.keep_together(it["what"])), key=k, type="tertiary", on_click=ui.open_details,
+                          args=([it["event_id"]], PAGE, it["what"]))
+                ui.name_button(k, f"Details: {it['what']}, {it['when']}")
+                sub = [*([it["detail"]] if it.get("detail") else []),
+                       *([f"ⓘ {'; '.join(it['checks'])}"] if it.get("checks") else [])]
+                if sub:
+                    st.markdown("<p class='rb-eqneed-sub'>" + " · ".join(html.escape(ui.keep_together(s)) for s in sub)
+                                + "</p>", unsafe_allow_html=True)
+            if it.get("need"):
+                cols[2].markdown(seats_cell(it["have"], it["need"], it.get("roles", "")), unsafe_allow_html=True)
+            else:
+                cols[2].markdown("<p class='rb-eqneed-sub'>No volunteer spots</p>", unsafe_allow_html=True)
+            with cols[3]:
+                _eq_steps(ctx, it, key)
+
+
+def _eq_day_to_fill(ctx: ui.Context, day: date, today: date) -> None:
+    """Under the Day sheet, for a role that assigns or offers: the day's lessons still to come that need an instructor,
+    a horse or volunteers, each with its way to fill it in place (_eq_need_rows). Nothing when nothing does."""
+    from .. import needs as needs_mod
+    from .. import store as rstore
+    from ..todo import now_for
+    assigns = ctx.store is not None and ctx.can("assignments")
+    offers = ctx.store is not None and rstore.can_offer(ctx.view.role, "volunteers")
+    if not (assigns or offers) or day < today:
+        return
+    now = pd.Timestamp(now_for(ctx.snap.mode, today))
+    evs = ui.on_day(ctx.snap.events[ctx.snap.events["source"] == equestrian.SOURCE], day)
+    evs = rules.active(evs[evs["event_type"] != "MOD"]) if not evs.empty else evs
+    rows = _eq_rows(ctx, day, day).set_index("event_id") if not evs.empty else None
+    items = []
+    for ev in evs.sort_values("start").to_dict("records") if not evs.empty else []:
+        if pd.Timestamp(ev["end"]) <= now:
+            continue
+        kinds = [k for k, _, _ in needs_mod.needs_of(ev) if k in ("instructor", "staff", "horse", "volunteers")]
+        # A horse booked on a day it is out (views/horses_view.py) needs another in its place
+        out = next(((h, planning.horse_out(ctx.plans, h, day)) for h in ev.get("equipment") or []
+                    if planning.horse_out(ctx.plans, h, day)), None)
+        if out:
+            kinds.append("horse")
+        kinds = [k for k in dict.fromkeys(kinds) if (k == "volunteers" and offers) or (k != "volunteers" and assigns)]
+        if not kinds:
+            continue
+        r = rows.loc[ev["event_id"]] if rows is not None and ev["event_id"] in rows.index else None
+        roles = _roles(r["volunteer_roles"]) if r is not None else []
+        have = _eq_filled(ev, int(float(r["volunteers_filled"] or 0)), len(roles)) if r is not None and roles else 0
+        checks = ["no rider yet"] if equestrian.NO_RIDER_NOTE in str(ev["notes"]) else []
+        detail = ""
+        if out:  # a conflict (rule horse_unavailable), said as one, never as a check
+            from .horses_view import reason_words
+            detail = f"⚠︎ Conflict: {out[0]} is out ({reason_words(out[1]).lower()})"
+        items.append({"event_id": ev["event_id"], "replaces": out[0] if out else "",
+                      "when": rules.fmt_range(ev["start"], ev["end"]),
+                      "what": f"{_eq_kind(ev)} · {_eq_who(ev['title'])}".strip(" ·"), "have": have,
+                      "need": len(roles), "roles": equestrian.role_summary(roles) if roles else "", "detail": detail,
+                      "checks": checks, "kinds": kinds})
+    if not items:
+        return
+    ui.subsection(f"Still to fill, {day:%a %b} {day.day}")
+    _eq_need_rows(ctx, items, "eq_day")
 
 
 def _eq_gomeddo(ctx: ui.Context) -> pd.DataFrame:
@@ -2177,58 +2420,6 @@ def _eq_gomeddo(ctx: ui.Context) -> pd.DataFrame:
     if lessons.empty:
         return pd.DataFrame(columns=eqsync.GOMEDDO_COLUMNS)
     return eqsync.compare_gomeddo(ctx.snap.eq_rows, lessons)
-
-
-_GM_STATUS = {"times differ": "⚠︎ Times differ", "only in GoMeddo": "ⓘ Only in GoMeddo",
-              "only on the sheet": "⚠︎ Only on the sheet", "same": "✔︎ Same"}
-
-
-def _readiness_key() -> None:
-    """GoMeddo's colors, in words: each status has its own icon, so color is never the only signal."""
-    items = "".join(f"<li><span aria-hidden='true'>{icon}</span> <strong>{html.escape(name)}</strong> "
-                    f"<span class='rb-muted'>(GoMeddo shows it {color})</span>: {html.escape(meaning)}</li>"
-                    for name, (icon, color, meaning) in eqsync.READINESS.items())
-    with st.expander("What GoMeddo's readiness means", icon=":material/help:"):
-        st.markdown(f"<ul class='rb-key'>{items}</ul>", unsafe_allow_html=True)
-
-
-def _eq_gomeddo_tab(ctx: ui.Context) -> None:
-    """The sheet's lessons against GoMeddo's, for every day on the sheet."""
-    gm = _eq_gomeddo(ctx)
-    if gm.empty:
-        st.info("GoMeddo has no Equestrian lessons in this mode yet. They come from Salesforce once the "
-                "connection is set up (see About the data); until then the session sheet is the schedule.")
-        return
-    counts = gm["status"].value_counts().to_dict()
-    ready = gm["readiness"].value_counts().to_dict()
-    st.markdown("<div class='rb-stats'>"
-                + _pill(counts.get("only on the sheet", 0), "only on the sheet", check=True)
-                + _pill(counts.get("times differ", 0), "with different times", check=True)
-                + _pill(counts.get("only in GoMeddo", 0), "only in GoMeddo")
-                + _pill(counts.get("same", 0), "the same")
-                + _pill(ready.get("Needs work", 0), "need work in GoMeddo", check=True, one="needs work in GoMeddo")
-                + "</div>", unsafe_allow_html=True)
-    _readiness_key()
-    table = pd.DataFrame({
-        "Date": [f"{d:%a %b} {d.day}" for d in gm["date"]],
-        "Status": gm["status"].map(_GM_STATUS),
-        "On the sheet": [f"{rules.fmt_range(s, e)} {_eq_who(t)}" if t else "—"
-                         for s, e, t in zip(gm["sheet_start"], gm["sheet_end"], gm["sheet_title"])],
-        "In GoMeddo": [f"{rules.fmt_range(s, e)} {_eq_who(t)}" if t else "—"
-                       for s, e, t in zip(gm["gomeddo_start"], gm["gomeddo_end"], gm["gomeddo_title"])],
-        "Readiness": gm["readiness"].map(eqsync.readiness_label),
-        "Check": ["⚠︎ " + c if c else "" for c in gm["check"]]})
-    ids = [[i] if i else [] for i in gm["sheet_event_id"]]
-    ui.event_table(table, ids, "eq-gm", PAGE, width="stretch",
-                   hint="Tick a sheet row to open the lesson. Lessons are matched by day and title; GoMeddo's "
-                        "instructor is checked against the sheet's. Roundup only reads GoMeddo: fix a difference "
-                        "in GoMeddo or on the sheet.",
-                   column_config={"Date": st.column_config.TextColumn(width=_px(90)),
-                                  "Status": st.column_config.TextColumn(width=_px(140)),
-                                  "On the sheet": st.column_config.TextColumn(width=_px(230)),
-                                  "In GoMeddo": st.column_config.TextColumn(width=_px(230)),
-                                  "Readiness": st.column_config.TextColumn(width=_px(125)),
-                                  "Check": st.column_config.TextColumn(width=_px(190))})
 
 
 def _picked_eq_day() -> None:
@@ -2270,27 +2461,32 @@ def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) ->
     stamp = _eq_stamp(ctx)
     if stamp:
         st.caption(stamp)
-    labels = _role_tabs(ctx, ["Day sheet", "Week", "Horses", "Volunteer spots", "Sheet and Outlook",
-                              "Sheet and GoMeddo"])
+    # Five tabs (a staff member or volunteer doesn't get Does it match?, a volunteer not Volunteer spots: _role_tabs).
+    labels = _role_tabs(ctx, list(EQ_TABS))
     tabs = dict(zip(labels, _tabs("equestrian", labels)))
     with tabs["Day sheet"]:
         st.segmented_control("Day", days, key="eq_day", required=True, label_visibility="collapsed",
                              on_change=_picked_eq_day, format_func=lambda d: _day_pick(d, today))
         picked = st.session_state.get("eq_day") or day
         eq_day_sheet(ctx, picked)
+        if not _past_sheet(ctx, picked):
+            _eq_day_to_fill(ctx, picked, today)  # Find an instructor, Find a horse, the volunteer spots, in place
     with tabs["Week"]:
         view_week(ctx, cal, days, today, checks=_eq_checks(ctx))
     with tabs["Horses"]:
+        from . import horses_view
+        shown = st.session_state.get("eq_day") or day
+        horses_view.render(ctx, shown if days[0] <= shown <= days[-1] else day)
         _eq_horses(ctx, days, today)
     if "Volunteer spots" in tabs:  # never a volunteer's (_VOLUNTEER_HIDDEN)
         with tabs["Volunteer spots"]:
             _eq_volunteers(ctx, days, today)
-    if "Sheet and Outlook" in tabs:
-        with tabs["Sheet and Outlook"]:
-            _eq_outlook(ctx)
-    if "Sheet and GoMeddo" in tabs:
-        with tabs["Sheet and GoMeddo"]:
-            _eq_gomeddo_tab(ctx)
+    if MATCH_TAB in tabs:
+        with tabs[MATCH_TAB]:
+            if tabs[MATCH_TAB].open:  # worked out only while it is open
+                from . import match_view
+                match_view.render(ctx, "equestrian", days[0], days[-1])
+    eq_offer_pop_up(ctx)  # Ask the volunteer team or Offer it, from the Day sheet or Volunteer spots
 
 
 # ---------------------------------------------------------------------------
@@ -3172,6 +3368,18 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
         ui.downloads(week_all.sort_values("start"), ctx, f"{cal}-{days[0]:%Y%m%d}", key=f"prog-{cal}")
 
 
+def view_matched_week(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
+    """Recreation's and Adventure's board for the roles that plan: the week, and Does it match? (Salesforce against
+    the Adventure Schedule for the week shown, views/match_view.py), worked out only while open."""
+    tabs = dict(zip(["Week", MATCH_TAB], _tabs(cal, ["Week", MATCH_TAB])))
+    with tabs["Week"]:
+        view_week(ctx, cal, days, today)
+    with tabs[MATCH_TAB]:
+        if tabs[MATCH_TAB].open:
+            from . import match_view
+            match_view.render(ctx, cal, days[0], days[-1])
+
+
 VIEWS = {"ski": view_ski, "equestrian": view_equestrian, "school": view_school, "lodge": view_lodge,
          "groups": view_groups, "interns": view_interns, "vehicles": view_vehicles,
          "volunteers": view_volunteers, "week": view_week}
@@ -3187,6 +3395,8 @@ def render(ctx: ui.Context) -> None:
     vkey = C.CALENDARS[cal].get("view", "week")
     vkey = vkey if vkey in VIEWS else "week"
     view = VIEWS[vkey]
+    if view is view_week and cal in MATCH_CALS and _role_tabs(ctx, [MATCH_TAB]):
+        view = view_matched_week  # the week, and Does it match? for the roles that plan
     if view is view_school:  # a term, not a week: the program's name as the title, Help beside it
         days = []
         if not phone:
@@ -3199,6 +3409,7 @@ def render(ctx: ui.Context) -> None:
     # a week has seven days across beside the menu at 1366 px.
     main = st.container()
     with main:
+        _unknown_cal(ctx, cal)  # the address named a program Roundup doesn't know
         if days:  # a week that reaches past where this program's data stops says so, once
             _stops_note(data.where_data_stops(ctx.snap, _VIEW_SOURCES.get(vkey, ()), days[-1]))
         view(ctx, cal, days, today)

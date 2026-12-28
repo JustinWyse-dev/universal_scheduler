@@ -268,7 +268,7 @@ def test_switching_to_an_equestrian_instructor_opens_equestrian(monkeypatch, sam
 # 3. Planners' tabs: only for the roles that plan
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("cal,hidden", [("ski", {"Calendar", "Audit", "Lesson coverage"}),
-                                        ("equestrian", {"Sheet and Outlook", "Sheet and GoMeddo"})])
+                                        ("equestrian", {"Does it match?"})])
 def test_staff_and_volunteers_get_no_planners_tabs(monkeypatch, cal, hidden):
     for role in ("Staff member", "Volunteer"):
         at = _open(monkeypatch, role, query={"cal": cal, "day": "2026-12-15"})
@@ -405,8 +405,16 @@ def test_an_empty_volunteers_week_in_the_sample_names_no_folder(monkeypatch):
 # 5. Equestrian: "Lessons that still need volunteers" lists only what is still to come
 # ---------------------------------------------------------------------------
 def _need_table(at) -> pd.DataFrame | None:
-    return next((df.value for df in at.dataframe if {"Volunteer time", "Open", "Roles"} <= set(df.value.columns)),
-                None)
+    """The rows of "Lessons that still need volunteers" (programs._eq_need_rows), each "Wed 12/16 · today, 4:00 PM",
+    as Day ("Wed 12/16 · today") and Lesson (its time, "4:00 PM")."""
+    import html as _html
+    import re as _re
+    whens = [_html.unescape(_re.sub(r"<[^>]+>", "", m.value)).replace("\u00a0", " ").replace("\u2060", "")
+             for m in at.markdown if m.value.startswith("<p class='rb-eqneed-when'>") and _re.search(r"\d/\d", m.value)]
+    # (Volunteer spots' rows name their day, "Tue 12/8"; the Day sheet's own rows under it, only a time)
+    if not whens:
+        return None
+    return pd.DataFrame([w.rsplit(", ", 1) for w in whens], columns=["Day", "Lesson"])
 
 
 def test_lessons_that_still_need_volunteers_are_only_those_still_to_come(monkeypatch):
