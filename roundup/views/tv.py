@@ -221,19 +221,19 @@ def _group(g: tv.Group, seen: dict, now: datetime | None) -> str:
     return head + "".join(_line(r, seen.get(r.event_id), now) for r in g.rows)
 
 
-def _named(r: tv.Row) -> str:
-    """The lesson's name, then whom it is for when that says more ("Ski lesson · A.B.", "Cycling · group")."""
-    who = tv.who_beside(r.lesson, r.who)
-    return f"{r.lesson} · {who}" if who else r.lesson
+def need_words(r: tv.Row) -> str:
+    """One item of the red band: its time and the lesson's name ("9:00 AM Equipment lesson"); whom it is for stays on
+    its row below, so the band is one line."""
+    return f"{_clock(r.start)} {r.lesson}"
 
 
 def _needs_band(needs: list[tv.Row]) -> str:
-    """The lessons with no instructor, pinned above the list: each one's time and name, and whom it is for only
-    when that says more than its name (never "Cycling · group · Group")."""
+    """The lessons with no instructor, pinned above the list, on one line beside its heading: each one's time and
+    name (need_words), as many as fit the line (tv.needs_fit, tv.NEEDS_CHARS), then "+ N more"."""
     if not needs:
         return ""
-    shown = needs[:4]
-    items = "".join(f"<li><b>{_e(_clock(r.start))}</b> {_e(_named(r))}</li>" for r in shown)
+    shown = needs[:tv.needs_fit([need_words(r) for r in needs])]
+    items = "".join(f"<li><b>{_e(_clock(r.start))}</b> {_e(r.lesson)}</li>" for r in shown)
     more = f"<li class='tv-more'>+ {len(needs) - len(shown)} more</li>" if len(needs) > len(shown) else ""
     n = len(needs)
     return (f"<section class='tv-needs' aria-label='No instructor'><h2><span aria-hidden='true'>✕ </span>"
@@ -715,10 +715,15 @@ def page_css(kiosk: bool) -> str:
 .tv-gone {{ margin: 0; padding: .25em 1em; font-size: .8em; font-weight: 700; line-height: 1.2; color: #FFFFFF;
   background: var(--navy); border-left: .45em solid #FFFFFF; }}
 /* No instructor: the one red on the wall (roundup/theme.py), pinned above the list. White on red is 6.5:1. */
+/* One line: the heading and its list side by side, never the list under the heading; its items hold tv.NEEDS_CHARS
+   (tv.needs_fit), and on a screen narrower than 16:9 they wrap inside the list's own column, each item whole. */
 .tv-needs {{ background: var(--red); color: #FFFFFF; padding: .4em 1em .45em; border-left: .45em solid #FFFFFF;
-  display: flex; align-items: baseline; gap: 1em; flex-wrap: wrap; }}
-.tv-needs h2 {{ font-size: 1em; margin: 0; padding: 0; color: #FFFFFF; font-weight: 800; white-space: nowrap; }}
-.tv-needs ul {{ display: flex; flex-wrap: wrap; gap: .25em 1.2em; margin: 0; padding: 0; list-style: none; font-size: .85em; }}
+  display: flex; align-items: baseline; gap: 1em; flex-wrap: nowrap; }}
+.tv-needs h2 {{ font-size: 1em; margin: 0; padding: 0; color: #FFFFFF; font-weight: 800; white-space: nowrap;
+  flex: none; }}
+.tv-needs ul {{ display: flex; flex-wrap: wrap; gap: .25em 1.2em; margin: 0; padding: 0; list-style: none; font-size: .85em;
+  min-width: 0; flex: 1 1 auto; }}
+.tv-needs li {{ white-space: nowrap; }}
 .tv-needs li b {{ font-variant-numeric: tabular-nums; }}
 /* The ski board's days that need an instructor: the same red, its heading beside one line a day, then "+ N more
    days" (tv.red_lines counts them, tv.DAY_CHARS to a line). Its lines are the board's body size, at least 32 px on

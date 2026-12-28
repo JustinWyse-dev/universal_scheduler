@@ -1275,9 +1275,10 @@ def test_the_footer_counts_lessons_and_trainings_apart_and_leaves_out_a_zero():
     assert foot(ahead=True, total=1) == "<b>1</b> lesson next"
 
 
-def test_the_no_instructor_band_says_whom_a_lesson_is_for_only_when_it_says_more():
-    """"Cycling · group · Group" said the lesson's type twice: whom it is for shows only when it says more than its
-    name (rider initials, a head count, a group named apart from its type)."""
+def test_the_no_instructor_band_says_each_lessons_time_and_name_and_whom_it_is_for_stays_on_its_row():
+    """The red band is one line (Wave 22): each item its time and the lesson's name; whom it is for (rider initials,
+    a head count) stays on the lesson's own row under it. who_beside still keeps a line from saying a type twice
+    ("Cycling · group · Group") where whom it is for is said."""
     assert tv.who_beside("Cycling · group", "Group") == ""
     assert tv.who_beside("New Hire Ski Training Day 1", "Staff training") == ""
     assert tv.who_beside("Ski lesson", "A.B.") == "A.B." and tv.who_beside("Team Flyers", "8 people") == "8 people"
@@ -1286,8 +1287,9 @@ def test_the_no_instructor_band_says_whom_a_lesson_is_for_only_when_it_says_more
             _plain(event_id="b", lesson="Ski lesson", who="A.B.", instructors=[], needs=True)]
     page = tv_view.board_html(tv.Board(DAY, rows, rows), as_of="")
     band = re.search(r"<section class='tv-needs'.*?</section>", page, flags=re.S).group(0)
-    assert "<b>9:00 AM</b> Cycling · group</li>" in band and "<b>9:00 AM</b> Ski lesson · A.B.</li>" in band
-    assert "· Group" not in band
+    assert "<b>9:00 AM</b> Cycling · group</li>" in band and "<b>9:00 AM</b> Ski lesson</li>" in band
+    assert "· Group" not in band and "A.B." not in band
+    assert "A.B." in page  # on the lesson's row
 
 
 def test_an_address_naming_no_program_roundup_knows_says_the_board_shows_every_program(sample_snapshot):

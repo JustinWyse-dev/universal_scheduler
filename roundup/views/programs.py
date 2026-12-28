@@ -33,6 +33,7 @@ address (?tab=), and a week that reaches past where a source's data stops says s
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import html
 import re
@@ -354,12 +355,16 @@ def _picker_words(ctx: ui.Context, monday: date, keys: list[str]) -> dict[str, s
 # · ✕ 12 need an instructor" would be cut in its one-line box (sample-labels, at 375 px with extra-large text), and
 # a name's words in brackets go too (picker_name).
 SHORT_PICKER = 1.0
-# The program picked, with its count, wraps between words inside the box instead of being cut short.
+# The program picked shows whole. Streamlit (1.68) draws the picked choice as the value of a one-line combobox input,
+# which can't wrap, so it is never shortened with "…" and steps down a size in a narrow box (a phone with
+# extra-large text), and its words are short enough there to fit (SHORT_PICKER, picker_name: the longest name, "SLC
+# School District", is 175 px of the 229 px the box has at 375 px with extra-large text).
 PICKER_CSS = """<style>
-.st-key-prog_pick [data-baseweb="select"] > div > div:first-child,
-.st-key-prog_pick [data-baseweb="select"] > div > div:first-child * { white-space: normal !important;
-  overflow: visible !important; text-overflow: clip !important; overflow-wrap: normal; word-break: normal; }
-.st-key-prog_pick [data-baseweb="select"] > div { height: auto !important; min-height: 2.5rem; }
+.st-key-prog_pick [data-testid="stSelectbox"] [role="group"] { container: rb-pick / inline-size; }
+.st-key-prog_pick [data-testid="stSelectbox"] input[role="combobox"] { text-overflow: clip !important; min-width: 0;
+  overflow-wrap: normal; word-break: normal; }
+@container rb-pick (max-width: 17rem) {
+  .st-key-prog_pick [data-testid="stSelectbox"] input[role="combobox"] { font-size: .9em; } }
 </style>"""
 
 
@@ -395,28 +400,6 @@ def _program_picker(ctx: ui.Context, cal: str, monday: date | None = None) -> No
 def _selector(ctx: ui.Context, cal: str) -> None:
     """On a phone: one drop-down (a list of programs would fill the screen)."""
     _program_picker(ctx, cal)
-
-
-def _side_list(ctx: ui.Context, cal: str) -> None:
-    """Every program down the side, grouped like "My calendars" on Calendar (the toolbar's Program picker took its
-    place on a computer; the same programs, _programs_for). Each row is one large button with its calendar's color;
-    the program showing is filled and ticked."""
-    counts, day = ui.calendar_counts(ctx.snap.events), ui.current_day(ctx)
-    allowed = set(_programs_for(ctx))
-    st.markdown('<div class="rb-calhead">Programs</div>', unsafe_allow_html=True)
-    st.markdown("<p class='rb-pagehint'>Each one is laid out the way its team works.</p>", unsafe_allow_html=True)
-    for group, keys in calendars.groups().items():
-        keys = [k for k in keys if k in allowed]
-        if not keys:
-            continue
-        st.markdown(f'<div class="rb-calgroup">{html.escape(group)}</div>', unsafe_allow_html=True)
-        for k in keys:
-            st.button(_program_label(k, counts, day), key=f"prognav_{k}", on_click=_go_cal, args=(k,), width="stretch")
-    k = html.escape(cal)
-    # The program showing: filled with its color, bold and ticked (the tick is also read out).
-    st.html(f"<style>.st-key-prognav_{k} button {{ background: var(--fill) !important; "
-            f"border-color: var(--bar) !important; }} .st-key-prognav_{k} button p {{ color: var(--text) !important; "
-            f"font-weight: 700; }} .st-key-prognav_{k} button p::after {{ content: ' ✓'; }}</style>")
 
 
 def _page_name(cal: str) -> str:
@@ -522,19 +505,26 @@ _BLANK = re.compile(r"""^\s*(?:<span class=['"]rb-muted['"]>[^<]*</span>)?\s*$""
 
 
 def _board(first_col: str, header: list[str], rows: list[tuple], totals: str = "", name: str = "",
-           cls: str = "", subs: list[str] | None = None) -> None:
+           cls: str = "", subs: list[str] | None = None, *, closed: list[str] | None = None) -> None:
     """A schedule grid with real row and column headers.
 
     Rows are (name, cells), (name, cells, css class) or (name, cells, css class, a flag): HTML under the name, such
     as Ski's "ⓘ Two resorts today"; cells None = a section heading. `totals` names a last column that sums the days
     (it isn't a day, so the board's spoken name leaves it out). `name`: what a screen reader calls the board, when
     its columns aren't days or half days; `cls`, a class for its frame. `subs`: a line under each column's heading,
-    in `header`'s order (Ski's Day: how many instructors are free that half day).
+    in `header`'s order (Ski's Day: how many instructors are free that half day). `closed`: each column's closed-day
+    words in `header`'s order ("Closed: Christmas Day", closed_heads), said under its heading in grey hatching
+    (CLOSED_CSS).
     """
     subs = list(subs or [])
+    shut = list(closed or [])
 
     def _th(i: int, h: str) -> str:
         sub = subs[i - 1] if 0 < i <= len(subs) and subs[i - 1] else ""
+        closed_words = shut[i - 1] if 0 < i <= len(shut) and shut[i - 1] else ""
+        if closed_words:
+            return (f"<th scope='col' class='rb-th-closed'>{html.escape(h)}"
+                    f"<span class='rb-th-sub'>{html.escape(ui.keep_together(closed_words))}</span></th>")
         under = f"<span class='rb-th-sub'>{html.escape(sub)}</span>" if sub else ""
         return f"<th scope='col'>{html.escape(h)}{under}</th>"
 
@@ -572,6 +562,26 @@ def _board(first_col: str, header: list[str], rows: list[tuple], totals: str = "
 
 def _day_head(d: date, today: date) -> str:
     return f"{d:%a} {d.month}/{d.day}" + (" · today" if d == today else "")
+
+
+def closed_heads(ctx: ui.Context, days: list[date]) -> dict[date, str]:
+    """The days shown that are closed, each with its words for the day's head: "Closed: Christmas Day" (a red day,
+    or a closure on the calendars that names no place: rules.closed_days, the one source Booking reads too). The
+    bookings on a closed day still show under its head; nothing is hidden or flagged for it."""
+    if not days:
+        return {}
+    shut = rules.closed_days(days[0], days[-1], ctx.snap.events)
+    return {d: f"{kind}: {name}" if name else kind for d, (kind, name) in shut.items() if kind == rules.CLOSED}
+
+
+# A closed day said in a day's head: grey hatching with its words (never color alone), on the week's cards and on a
+# table board's column head (_board's `closed`).
+CLOSED_CSS = """<style>
+.rb-closed-day, .rb-board thead th.rb-th-closed .rb-th-sub { display:block; margin:.15rem 0 .1rem; padding:.05rem .35rem;
+  border:1px solid var(--rb-border); border-radius:4px; color:var(--rb-ink); font-size:.78rem; font-weight:600;
+  line-height:1.35; text-transform:none; letter-spacing:normal; white-space:normal; overflow-wrap:normal;
+  word-break:normal; background:repeating-linear-gradient(135deg, var(--rb-surface) 0 4px, var(--rb-card) 4px 8px); }
+</style>"""
 
 
 def _day_pick(d: date, today: date) -> str:
@@ -1187,9 +1197,11 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
             cells.append(_cell(text, "ski", cls, ids=grid_ids[sid].get(d, []),
                                heading=f"{ctx.staff_name(sid)} · {d:%a %b} {d.day}", ctx=ctx, marks_only=True))
         rows.append((ctx.staff_name(sid), cells))
-    st.html(SKI_CSS)
+    st.html(SKI_CSS + CLOSED_CSS)
+    shut = closed_heads(ctx, days)
     board_fold(days, today, "ski",
-               lambda: _board("Instructor", [_day_head(d, today) for d in days], rows, cls="rb-skiweek rb-fold"))
+               lambda: _board("Instructor", [_day_head(d, today) for d in days], rows, cls="rb-skiweek rb-fold",
+                              closed=[shut.get(d, "") for d in days]))
     st.caption("Each instructor's day in words: their lessons, a training, On call (flex, free to cover), On shift "
                "(nothing assigned yet), Off, or — when not scheduled. A mark says what one of that day's bookings "
                "still needs: ✕ an instructor, ! people, ? staffing unknown, ⚠︎ a conflict (open the cell to see "
@@ -1813,16 +1825,49 @@ def _ski_find_list(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = "
             ui.name_button(bkey, f"Find someone: {x['words']}")
 
 
+def _ski_lines(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = "") -> None:
+    """What the day and the day after are short of, and the day's flex and offsite line."""
+    _ski_short_strip(ctx, day, "Short", page=page, key=key)
+    _ski_short_strip(ctx, day + timedelta(days=1), "Short the day after", page=page, key=key)
+    _ski_flex_line(ctx, day, page=page, key=key)
+
+
+def ski_short_words(s: dict) -> str:
+    """A day's shortfalls (ski_shortfalls) in one line: "✕ 3 need an instructor · ! 2 volunteer spots short · ⓘ 4
+    booked, not on the sheet", or "✓ Nothing short"; each mark held to its number."""
+    parts = []
+    n = len(s.get("no_instructor") or ())
+    if n:
+        parts.append(f"✕{NBSP}{n} {'needs' if n == 1 else 'need'} an instructor")
+    vol = s.get("vol_short")
+    n_vol = int(vol["short"].sum()) if vol is not None and not vol.empty else 0
+    if n_vol:
+        parts.append(f"!{NBSP}{n_vol} volunteer {'spot' if n_vol == 1 else 'spots'} short")
+    gap = sum(int(g) for _h, g, _ids in s.get("gaps") or ())
+    if gap:
+        parts.append(f"ⓘ{NBSP}{gap} booked, not on the sheet")
+    return " · ".join(parts) or f"✓{NBSP}Nothing short"
+
+
+def ski_short_label(ctx: ui.Context, day: date) -> str:
+    """A phone's one line for the day's Short and flex lines: "Short · Tue Dec 29: ✕ 3 need an instructor"."""
+    return f"Short · {day:%a %b}{NBSP}{day.day}: {ski_short_words(ski_shortfalls(ctx, day))}"
+
+
 def ski_day_board(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = "") -> None:
     """What the ski Day tab draws under its day bar, in its order: what the day and the day after are short of, the
     day's flex and offsite line, Find someone on each lesson that needs an instructor (a role that assigns), then its
     board. Home draws it too: its counts open `page`'s Details (a lesson on the board reaches whichever page calls
     ui.board_clicks), Find someone opens `page`'s Fill this booking, and `key` goes in its widgets' keys right after
     their "ski_" (rb_strip_ski_home_<day>, ski_home_who_<day>), so Home's copy never shares a key with Program
-    schedules'. With the defaults its keys, words and clicks are the Day tab's."""
-    _ski_short_strip(ctx, day, "Short", page=page, key=key)
-    _ski_short_strip(ctx, day + timedelta(days=1), "Short the day after", page=page, key=key)
-    _ski_flex_line(ctx, day, page=page, key=key)
+    schedules'. With the defaults its keys, words and clicks are the Day tab's. On a phone, Program schedules' copy
+    folds the two Short lines and the flex line into one (ski_short_words), so the first lesson that needs an
+    instructor, or the board, is on the first screen."""
+    if ui.is_phone() and not key:
+        with st.expander(ski_short_label(ctx, day), key=f"ski_short_fold_{day}"):
+            _ski_lines(ctx, day, page=page, key=key)
+    else:
+        _ski_lines(ctx, day, page=page, key=key)
     _ski_find_list(ctx, day, page=page, key=key)
     # Front-desk check-in for the roles that may check people in (views/checkin_view.py); the board as before for
     # everyone else.
@@ -1964,7 +2009,8 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
 # ---------------------------------------------------------------------------
 # Equestrian: the session sheet
 # ---------------------------------------------------------------------------
-_EQ_KINDS = {"private": "Private", "group lesson": "Group lesson", "group": "Group", "eal": "EAL"}
+# A lesson's kind in words; Equine Assisted Learning by its name, never its code alone.
+_EQ_KINDS = {"private": "Private", "group lesson": "Group lesson", "group": "Group", "eal": "Equine Assisted Learning"}
 NO_RIDER = "ⓘ No rider yet"  # a check, never a conflict's ⚠︎
 EQ_TABS = ("Day sheet", "Week", "Horses", "Volunteer spots", MATCH_TAB)
 # The sheet against Outlook on the Week's cards: a check (ⓘ), never a conflict's ⚠︎ (Does it match? lists them all).
@@ -2126,7 +2172,7 @@ def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
         st.info("No horses on the session sheet this week.")
         return
     recs = evs.to_dict("records")
-    rows = []
+    rows, idle = [], []
     for horse in herd:
         cells, total = [], 0
         for d in days:
@@ -2141,10 +2187,17 @@ def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
                                   small=f"{_eq_kind(e)} · {_eq_who(e['title'])}" + (" · needs another horse" if out else ""),
                                   ids=[e["event_id"]], ctx=ctx) for e in hits)
             cells.append(cell)
-        rows.append((horse, [*cells, f"<strong>{total}</strong>"]))
+        # A horse with no lesson and no day out all week folds under the board (fold_empty).
+        (rows if any(cells) else idle).append((horse, [*cells, f"<strong>{total}</strong>"]))
     ui.subsection("Lessons by day")
+    shown = fold_empty(rows, idle, "horses")
+    shut = closed_heads(ctx, days)
+    st.html(CLOSED_CSS)
     board_fold(days, today, "horses",
-               lambda: _board("Horse", [_day_head(d, today) for d in days], rows, totals="Week", cls="rb-fold"))
+               lambda: _board("Horse", [_day_head(d, today) for d in days], shown, totals="Week", cls="rb-fold",
+                              closed=[shut.get(d, "") for d in days]))
+    if rows:
+        _empty_toggle(idle, "horses", "horse", "horses")
     st.caption("One row per horse on the session sheet; click a lesson to open it. \"Out\" is a day the horse "
                "rests, sees the farrier or the vet, is out of work or retired (marked out above); ⚠︎ marks a lesson "
                "it is still booked for, a conflict. A horse in two lessons at once shows on Conflicts. The daily and "
@@ -3249,6 +3302,61 @@ def _intern_ids(ctx: ui.Context, evs: pd.DataFrame) -> list[str]:
     return sorted((on_cal | named) & set(roles), key=ctx.staff_name)
 
 
+# Over the weekly limit: a navy clock with "42 h of 40" (the design language's over-hours mark: never orange, never
+# a conflict's ⚠︎); the cell around it stays neutral.
+OVER_CSS = """<style>
+.rb-over { display:inline-flex; align-items:center; gap:.2rem; color:var(--rb-heading); white-space:nowrap; }
+.rb-over strong { color:var(--rb-heading); }
+.rb-over .rb-ms { font-size:1.15em; }
+</style>"""
+
+
+def hours_total(worked: float, limit) -> str:
+    """An intern's week in the Hours column: "17.75 h of 29", or over the limit a navy clock with "42 h of 40", read
+    out "Over the limit: 42 hours of 40" (never "⚠︎ 42 h")."""
+    has = limit is not None and pd.notna(limit)
+    if has and worked > limit:
+        said = f"Over the limit: {worked:g} hours of {limit:g}"
+        return (f"<span class='rb-over' role='img' aria-label=\"{said}\" title=\"{said}\">{icons.icon('time')}"
+                f"<strong>{worked:g} h</strong>{NBSP}of{NBSP}{limit:g}</span>")
+    return f"<strong>{worked:g} h</strong>" + (f" <span class='rb-muted'>of {limit:g}</span>" if has else "")
+
+
+EMPTY_OPEN = "prog_empty_open"  # the boards whose rows with nothing that week are shown ("· Show"), for the session
+
+
+def empty_label(n: int, one: str, many: str, shown: bool) -> str:
+    """"6 more interns with nothing this week · Show" ("· Hide" once shown)."""
+    return f"{n} more {one if n == 1 else many} with nothing this week · {'Hide' if shown else 'Show'}"
+
+
+def _toggle_empty(key: str) -> None:
+    open_ = set(st.session_state.get(EMPTY_OPEN) or ())
+    open_ ^= {key}
+    st.session_state[EMPTY_OPEN] = sorted(open_)
+
+
+def empty_shown(key: str) -> bool:
+    return key in set(st.session_state.get(EMPTY_OPEN) or ())
+
+
+def fold_empty(rows: list[tuple], empty: list[tuple], key: str) -> list[tuple]:
+    """A board's rows, its rows with nothing that week after them only once shown (empty_shown): as Lodge's rooms
+    with nothing all week fold, the board keeps to who or what has something. Every row is shown when none has."""
+    if not rows:
+        return empty
+    return rows + (empty if empty_shown(key) else [])
+
+
+def _empty_toggle(empty: list[tuple], key: str, one: str, many: str) -> None:
+    """Under the board: one quiet line that shows (or hides) its rows with nothing that week."""
+    if not empty:
+        return
+    shown = empty_shown(key)
+    st.button(empty_label(len(empty), one, many, shown), key=f"prog_empty_{key}", type="tertiary",
+              on_click=_toggle_empty, args=(key,), icon=":material/expand_less:" if shown else ":material/expand_more:")
+
+
 def view_interns(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     tab_board, tab_week = _tabs("interns", ["Board", "Week"])
     with tab_week:
@@ -3269,7 +3377,7 @@ def view_interns(ctx: ui.Context, cal: str, days: list[date], today: date) -> No
         hours = {r["staff_id"]: r for r in summary.to_dict("records")}
         plans = _plans(ctx)  # only the roles that plan see each intern's weekly hours
         recs = evs.to_dict("records")
-        rows, duties = [], 0
+        rows, idle, duties = [], [], 0
         for sid in interns:
             cells = []
             for d in days:
@@ -3282,24 +3390,28 @@ def view_interns(ctx: ui.Context, cal: str, days: list[date], today: date) -> No
                     duty = bool(_DUTY.search(str(e["title"])))
                     duties += duty
                     when = "all day" if e["all_day"] else rules.fmt_range(e["start"], e["end"])
-                    out.append(_cell(e["title"], e["cal"], "rb-open" if duty else "",
+                    # The booking in words ("Archery · Open Group"), never a code alone (ui.title_words).
+                    out.append(_cell(ui.title_words(e, ctx), e["cal"], "rb-open" if duty else "",
                                      f"duty · {when}" if duty else when, ids=[e["event_id"]], ctx=ctx))
                 cells.append("".join(out))
+            into = rows if any(cells) else idle  # nothing all week: folded under the board (fold_empty)
             if not plans:  # a staff member or volunteer: no one's hours (privacy.py)
-                rows.append((ctx.staff_name(sid), cells))
+                into.append((ctx.staff_name(sid), cells))
                 continue
             h = hours.get(sid, {})
-            limit, worked = h.get("limit"), h.get("hours", 0)
-            flag = limit is not None and pd.notna(limit) and worked > limit
-            total = (f"<strong>{'⚠︎ ' if flag else ''}{worked:g} h</strong>"
-                     + (f" <span class='rb-muted'>of {limit:g}</span>" if limit is not None and pd.notna(limit) else ""))
-            rows.append((ctx.staff_name(sid), [*cells, total]))
-        board_fold(days, today, "interns", lambda: _board("Intern", [_day_head(d, today) for d in days], rows,
-                                                           totals="Hours" if plans else "", cls="rb-fold"))
+            into.append((ctx.staff_name(sid), [*cells, hours_total(h.get("hours", 0), h.get("limit"))]))
+        shown = fold_empty(rows, idle, "interns")
+        shut = closed_heads(ctx, days)
+        st.html(OVER_CSS + CLOSED_CSS)
+        board_fold(days, today, "interns", lambda: _board("Intern", [_day_head(d, today) for d in days], shown,
+                                                           totals="Hours" if plans else "", cls="rb-fold",
+                                                           closed=[shut.get(d, "") for d in days]))
+        if rows:
+            _empty_toggle(idle, "interns", "intern", "interns")
         st.caption("Every shift, program and duty each intern is on this week, from any calendar; click one to "
                    "open it. Duties (administrivia, meetings, trainings) have a dotted edge and say \"duty\"."
-                   + (" Hours count toward each intern's weekly limit; days off and limits are checked on Conflicts."
-                      if plans else ""))
+                   + (" Hours count toward each intern's weekly limit (a navy clock marks one over it); days off and "
+                      "limits are checked on Conflicts." if plans else ""))
 
 
 def view_vehicles(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
@@ -3354,13 +3466,16 @@ def view_volunteers(ctx: ui.Context, cal: str, days: list[date], today: date) ->
         for d in days:
             hits = [e for e in recs if e["title"] == title and _overlaps_day(e, d)]
             cells.append("".join(_volunteer_cell(e, vols, ctx) for e in hits))
-        rows.append((title, cells))
+        # The booking in words ("Archery · Open Group"), never a code alone (ui.title_words).
+        rows.append((ui.title_words(next(e for e in recs if e["title"] == title), ctx), cells))
     per_day = [len({s for e in recs if _overlaps_day(e, d) for s in _volunteers_on(e, vols)}) for d in days]
     rows.append(("Volunteers", [f"<strong>{n}</strong>" for n in per_day], "rb-total"))
     week = len({s for e in recs for s in _volunteers_on(e, vols)})
     st.markdown(f"<div class='rb-stats'>{_pill(week, 'volunteers this week', one='volunteer this week')}</div>",
                 unsafe_allow_html=True)
-    _board("Booking", [_day_head(d, today) for d in days], rows)
+    shut = closed_heads(ctx, days)
+    st.html(CLOSED_CSS)
+    _board("Booking", [_day_head(d, today) for d in days], rows, closed=[shut.get(d, "") for d in days])
     st.caption("Volunteers are counted here, never named. Click a booking to open it.")
 
 
@@ -3508,7 +3623,7 @@ WEEK_CSS = f"""<style>
 
 def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...] = (), *,
               checks: dict[str, str] | None = None) -> None:
-    st.html(WEEK_CSS)
+    st.html(WEEK_CSS + CLOSED_CSS)
     with st.container(key="rb_week"):
         _week_board(ctx, cal, days, today, sources, checks=checks)
 
@@ -3616,11 +3731,19 @@ def _show_all_chips() -> None:
     st.session_state[SHOW_KEY] = []
 
 
-def _week_chips(ctx: ui.Context, records: list[dict], cal: str, days: list[date], today: date) -> set[str]:
+def filters_label(picked: int) -> str:
+    """A phone's one button for the week's chips, as Home's: "Filters", or "Filters (2 on)" with chips picked."""
+    return f"Filters ({picked} on)" if picked else "Filters"
+
+
+def _week_chips(ctx: ui.Context, records: list[dict], cal: str, days: list[date], today: date, *,
+                folded: bool = False) -> set[str]:
     """The chips row under the toolbar: "This week:" then a chip per count above 0 (calendar_view.chip_counts' counts,
     in Home's chips' words, order and look: chips.label, chips.ORDER, chips.css), and "Show all" once some are
     picked. Picking chips keeps only their cards on the board (session key prog_show); a zero is quiet and can't be
-    picked. Returns the calendar_view chip keys picked (calendar_view.only filters by them)."""
+    picked. Returns the calendar_view chip keys picked (calendar_view.only filters by them). `folded` (a phone): the
+    row goes inside one "Filters (N on)" pop-over (filters_label), as Home's chips do, so the day's first card is on
+    the first screen."""
     from . import chips
     n = _chip_numbers(records, ctx)
     kinds = [k for k in chips.ORDER if n.get(k)]
@@ -3631,7 +3754,9 @@ def _week_chips(ctx: ui.Context, records: list[dict], cal: str, days: list[date]
     st.session_state[SHOW_KEY] = picked
     st.session_state[f"{CHIPS_KEY}_pick"] = list(picked)  # the chips start from the remembered choice
     said = "This week:" if today in days else f"Week of {days[0]:%b} {days[0].day}:"
-    with st.container(key="prog_chips_row", horizontal=True, vertical_alignment="center", gap="small"):
+    box = (st.popover(filters_label(len(picked)), icon=":material/filter_list:") if folded
+           else contextlib.nullcontext())
+    with box, st.container(key="prog_chips_row", horizontal=True, vertical_alignment="center", gap="small"):
         st.markdown(f"<p class='rb-chips-head'>{html.escape(said)}</p>", unsafe_allow_html=True, width="content")
         if kinds:
             st.pills("Show only", kinds, selection_mode="multi", key=f"{CHIPS_KEY}_pick", on_change=_picked_chips,
@@ -3656,16 +3781,51 @@ def _find_someone(event_id: str) -> None:
 STRIP_MOST = 6  # bookings named on the needs-an-instructor strip before "+ N more"
 
 
-def _needs_strip(ctx: ui.Context, records: list[dict], today: date) -> None:
-    """"✕ Needs an instructor:" and a button per booking this week still to come that nobody teaches ("Pickleball ·
-    Winter Session 1, Tue 10:30 AM · Find someone"), which opens Fill this booking for a role that assigns, else its
-    Details. Nothing when every booking has someone."""
+NEED_OPEN = "prog_need_open"  # a phone's folded strip opened ("· Show"), for the session
+NEED_FOLD_CSS = """<style>
+.st-key-prog_phone_bar { column-gap:.5rem !important; }
+.st-key-prog_phone_bar button { padding-left:.6rem !important; padding-right:.6rem !important; }
+.st-key-prog_need_fold button { border:1px solid var(--rb-border) !important;
+  border-left:6px solid var(--st-no_instructor-border) !important; background:var(--rb-card) !important;
+  min-height:2.5rem; height:auto !important; max-width:100%; }
+.st-key-prog_need_fold button p { white-space:normal !important; overflow-wrap:normal; word-break:normal;
+  text-align:left; color:var(--rb-ink); font-weight:600; }
+</style>"""
+
+
+def _no_instructor(ctx: ui.Context, records: list[dict], today: date) -> list[dict]:
+    """This week's bookings still to come that nobody teaches, soonest first (the strip's and its folded line's)."""
     from ..todo import now_for
     now = pd.Timestamp(now_for(ctx.snap.mode, today))
-    need = sorted((e for e in records if e["status"] != "cancelled" and pd.Timestamp(e["end"]) > now
+    return sorted((e for e in records if e["status"] != "cancelled" and pd.Timestamp(e["end"]) > now
                    and ctx.status(e).applies and ctx.status(e).key == readiness.NO_INSTRUCTOR),
                   key=lambda e: e["start"])
+
+
+def need_fold_label(n: int, shown: bool) -> str:
+    """A phone's one line for the strip: "✕ 2 need an instructor · Show" ("· Hide" once open), the mark held to its
+    number."""
+    return f"✕{NBSP}{n} {'needs' if n == 1 else 'need'} an instructor · {'Hide' if shown else 'Show'}"
+
+
+def _toggle_need() -> None:
+    st.session_state[NEED_OPEN] = not st.session_state.get(NEED_OPEN, False)
+
+
+def _needs_strip(ctx: ui.Context, records: list[dict], today: date, *, folded: bool = False,
+                 need: list[dict] | None = None) -> None:
+    """"✕ Needs an instructor:" and a button per booking this week still to come that nobody teaches ("Pickleball ·
+    Winter Session 1, Tue 10:30 AM · Find someone"), which opens Fill this booking for a role that assigns, else its
+    Details. Nothing when every booking has someone. `folded` (a phone): one line, "✕ 2 need an instructor · Show"
+    (need_fold_label), that opens the strip under it. `need`: the bookings, when the caller has them (_no_instructor)."""
+    need = _no_instructor(ctx, records, today) if need is None else need
     if not need:
+        return
+    if folded:
+        shown = bool(st.session_state.get(NEED_OPEN))
+        # No icon: its "· Show" says it opens, and the line fits beside Filters at 375 px.
+        st.button(need_fold_label(len(need), shown), key="prog_need_fold", on_click=_toggle_need,
+                  help="The bookings this week that nobody teaches yet.")
         return
     assigns = ctx.can("assignments") and getattr(ctx, "store", None) is not None
     with st.container(key="prog_need_strip", horizontal=True, vertical_alignment="center", gap="small"):
@@ -3676,9 +3836,10 @@ def _needs_strip(ctx: ui.Context, records: list[dict], today: date) -> None:
             what = f"{readiness.named_title(e)}, {when}"
             key = f"prog_find_{ui.wkey(e['event_id'])}"
             if assigns and ctx.status(e).rule_id != readiness.DRAFT_RULE:
-                st.button(_plain(f"{what} · Find someone"), key=key, on_click=_find_someone, args=(e["event_id"],))
+                st.button(_plain(f"{what}{NBSP}· Find someone"), key=key, on_click=_find_someone,
+                          args=(e["event_id"],))
             elif assigns:  # its only instructor is in a draft: Details says to publish it
-                st.button(_plain(f"{what} · In a draft"), key=key, on_click=ui.open_details,
+                st.button(_plain(f"{what}{NBSP}· In a draft"), key=key, on_click=ui.open_details,
                           args=([e["event_id"]], PAGE))
             else:
                 st.button(_plain(what), key=key, on_click=ui.open_details, args=([e["event_id"]], PAGE))
@@ -3700,14 +3861,17 @@ def _day_line_words(line, count: int) -> str:
     return " · ".join(cv._glued(p) for p in parts)
 
 
-def _day_heading(d: date, today: date, line, count: int) -> str:
-    """A day's header: the day ("Tue Dec 22") over its summary; today's outlined in navy (never orange)."""
+def _day_heading(d: date, today: date, line, count: int, *, closed: str = "") -> str:
+    """A day's header: the day ("Tue Dec 22") over its summary; today's outlined in navy (never orange). `closed`: the
+    day is closed (closed_heads: "Closed: Christmas Day"), said under the day in grey hatching; its bookings still
+    show under it."""
     cls = "rb-wkhead rb-wk-today" if d == today else "rb-wkhead"
     said = "<span class='rb-sr'>, today</span>" if d == today else ""
     words = _day_line_words(line, count)
+    shut = f"<div class='rb-closed-day'>{html.escape(ui.keep_together(closed))}</div>" if closed else ""
     under = f"<div class='rb-dayline'>{html.escape(words)}</div>" if words else ""
     return (f"<div class='{cls}'><div class='rb-dayhead'>{d:%a} {d:%b}{NBSP}<b>{d.day}</b>{said}</div>"
-            f"{under}</div>")
+            f"{shut}{under}</div>")
 
 
 def _set_week_day() -> None:
@@ -3787,9 +3951,17 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
         return
     week_all = evs
     records = week_all.to_dict("records")
-    picked = _week_chips(ctx, records, cal, days, today)
-    if not phone:  # on a phone the strip goes under the day's cards, so the first card is on the first screen
-        _needs_strip(ctx, records, today)
+    need = _no_instructor(ctx, records, today)
+    if phone:  # the chips in one Filters pop-over and the strip one line beside it: the first card on the first screen
+        st.html(NEED_FOLD_CSS)
+        with st.container(key="prog_phone_bar", horizontal=True, vertical_alignment="center", gap="small"):
+            picked = _week_chips(ctx, records, cal, days, today, folded=True)
+            _needs_strip(ctx, records, today, folded=True, need=need)
+        if need and st.session_state.get(NEED_OPEN):
+            _needs_strip(ctx, records, today, need=need)
+    else:
+        picked = _week_chips(ctx, records, cal, days, today)
+        _needs_strip(ctx, records, today, need=need)
     vehicles = _vehicle_hits(ctx, records)
     # Things that run for days (a 9-week session, an intern week) show once, above the days: each day's line counts
     # the cards under it.
@@ -3816,13 +3988,14 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
     if not phone:
         running()
     counts = {d: len(ui.on_day(by_day, d)) for d in days}
+    closed = closed_heads(ctx, days)  # a red day, or a closure that names no place: said on its head
     if ui.is_phone():
         d = _phone_day(ctx, days, today, lines)
         with st.container(key="rb_week_day"):
-            st.markdown(_day_heading(d, today, lines.get(d), counts[d]), unsafe_allow_html=True)
+            st.markdown(_day_heading(d, today, lines.get(d), counts[d], closed=closed.get(d, "")),
+                        unsafe_allow_html=True)
             _cards(ctx, ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True]), d, vehicles,
                    checks)
-        _needs_strip(ctx, records, today)
         running()
         _week_switches(cal)
     else:
@@ -3832,7 +4005,8 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
         for col, d in zip(cols, days):
             day = ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True])
             with col:
-                st.markdown(_day_heading(d, today, lines.get(d), counts[d]), unsafe_allow_html=True)
+                st.markdown(_day_heading(d, today, lines.get(d), counts[d], closed=closed.get(d, "")),
+                            unsafe_allow_html=True)
                 _cards(ctx, day, d, vehicles, checks)
     with st.expander("Download this week", icon=":material/download:"):
         ui.downloads(week_all.sort_values("start"), ctx, f"{cal}-{days[0]:%Y%m%d}", key=f"prog-{cal}")
@@ -3877,7 +4051,9 @@ def render(ctx: ui.Context) -> None:
         days = _week_bar(ctx, _week(ctx), cal, _data_end(ctx, vkey))
     # The schedule takes the page's whole width: on a computer the Program picker sits in the toolbar (_week_bar), so
     # a week has seven days across beside the menu at 1366 px.
-    main = st.container()
+    # Held at its height while a program, week or tab is drawn anew (an rb_hold_ box, ui._theme_marker), so what is
+    # under it never jumps up and back down.
+    main = st.container(key="rb_hold_prog_board")
     with main:
         _unknown_cal(ctx, cal)  # the address named a program Roundup doesn't know
         if days:  # a week that reaches past where this program's data stops says so, once

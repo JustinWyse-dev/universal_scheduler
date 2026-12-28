@@ -166,10 +166,12 @@ def _row(day, status: str, s: dict | None, o: dict | None) -> dict:
 # The session sheet against GoMeddo (Equestrian lessons as GoMeddo holds them)
 # ---------------------------------------------------------------------------
 # GoMeddo colors each lesson by how ready it is. Roundup says the same thing in words with an icon,
-# so nothing depends on color alone (and none of them is drawn in Moab Orange).
+# so nothing depends on color alone (and none of them is drawn in Moab Orange). Each mark means what it means
+# everywhere in Roundup: "Partly ready" and "Needs work" both need people ("!"), told apart by their words; ◐ is a
+# hold's alone.
 READINESS = {
     "Ready": ("✓", "green", "Instructor, horse and every volunteer spot are in place."),
-    "Partly ready": ("◐", "blue", "Instructor and horse are in place; some volunteer spots are open."),
+    "Partly ready": ("!", "blue", "Instructor and horse are in place; some volunteer spots are open."),
     "Needs work": ("!", "orange", "No instructor or no horse yet."),  # needs people, never a conflict's ⚠︎
     "Open": ("○", "gray", "An open slot with no rider yet."),
     "Unavailable": ("■", "black", "Blocked: the arena or horse can't be booked."),
@@ -203,7 +205,7 @@ def gomeddo_kind(status: str, readiness: str, check: str) -> str:
 
 
 def readiness_label(status: str) -> str:
-    """'Partly ready' -> '◐ Partly ready' (an unknown status is shown as GoMeddo spells it)."""
+    """'Partly ready' -> '! Partly ready' (an unknown status is shown as GoMeddo spells it)."""
     status = str(status or "").strip()
     if not status:
         return ""
