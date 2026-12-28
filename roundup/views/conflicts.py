@@ -21,9 +21,12 @@ this booking on When, views/edit.py). Fine as booked records what it did before 
 that may only clear, is a review "not a problem" with that reason. A review that saw the hit otherwise (other
 bookings, times or numbers) no longer stands: "Changed since it was reviewed", and it counts again. A hit left only
 because a published move hasn't reached a copy of the booking in another system is in hand (fixes.mark_waiting).
-Who may press what is narrow, and decided in roundup/rulesettings.py. The Rules tab changes the rules themselves;
-Holds & requests and Does it match? follow the dates too. Print for the meeting (?print=1) lists My programs'
-conflicts one to a line, for the browser's own print.
+Who may press what is narrow, and decided in roundup/rulesettings.py. The Rules tab changes the rules themselves:
+each reads as a sentence with a box where its number goes ("Flag hourly staff booked more than [41] hours in a
+week."; catalog.sentence), says who changes it, what a new number would flag this week before it's saved
+(rulesettings.preview), and has Reset to NAC's number. Holds & requests follows the dates too. Does it match? left
+for each program's page on Program schedules; a line under the tabs says so. Print for the meeting (?print=1) lists
+My programs' conflicts one to a line, for the browser's own print.
 
 Every change goes through the store (rights checked, kept in the change log). Nothing here writes to Outlook or
 Salesforce: a fix is a Roundup draft until someone publishes it.
@@ -36,7 +39,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import catalog, clash, fixes, icons, planning, reconcile, rules, rulesettings, skicover, todo, ui
+from .. import catalog, clash, fixes, icons, planning, rules, rulesettings, skicover, todo, ui
 from .. import config as C
 from .. import store as rstore
 from ..store import NOTE_MAX, NotAllowed, publishes_at_once
@@ -93,6 +96,20 @@ h3.rb-cp-title { line-height:1.3 !important; margin:.1rem 0 .35rem 0 !important;
 .rb-cp-meta .rb-cr-late { color:var(--rb-heading); font-weight:700; }
 .rb-cp-why { color:var(--rb-muted); font-size:.85rem; margin:.1rem 0 .3rem 0; }
 .st-key-conf_kinds_box [data-testid="stButtonGroup"] > div { row-gap:.3rem; }
+/* The Rules tab: a rule a sentence, a box where its number goes, its words wrapping between words around the boxes. */
+[class*="st-key-rb_rule_"] { border-bottom:1px solid var(--rb-border); padding:.35rem 0 .6rem 0; }
+[class*="st-key-rb_rule_"] [data-testid="stMarkdownContainer"] { margin-bottom:0 !important; }
+[class*="st-key-rb_rule_"] [data-testid="stMarkdownContainer"] p { margin-bottom:0 !important; }
+[class*="st-key-rb_rs_do_"] { row-gap:.2rem !important; }
+[class*="st-key-rb_rs_do_"] > [data-testid="stElementContainer"]:first-child { flex:1 1 14rem; min-width:0; }
+p.rb-rs-sentence { margin:0 !important; line-height:1.5; }
+[class*="st-key-rb_rs_s_"] { row-gap:.3rem !important; }
+[class*="st-key-rb_rs_s_"] [data-testid="stElementContainer"] { min-width:0; max-width:100%; }
+.rb-rs-t { line-height:1.5; }
+[class*="st-key-rb_rs_s_"] [data-testid="stElementContainer"]:has(.rb-rs-punct) { margin-left:-.4rem; }
+.rb-rs-label { color:var(--rb-muted); font-size:.8rem; white-space:nowrap; }
+.rb-rs-meta { color:var(--rb-muted); font-size:.85rem; line-height:1.4; }
+.rb-rs-preview { color:var(--rb-heading); font-weight:600; font-size:.9rem; line-height:1.4; }
 /* The title keeps room for its word and Help: where the dates and Print for the meeting don't fit beside it (a
    tablet, large text), they take a line of their own instead of squeezing "Conflicts" until it breaks. */
 [data-testid="stLayoutWrapper"]:has(> .st-key-rb_title_conflicts) { min-width:min(100%, 15rem) !important; }
@@ -1257,28 +1274,187 @@ def _reset_rule(store, role: str, r, mine) -> None:
     assign.note(f"“{r.name}” is back to NAC's default.", f"rule-{r.id}")
 
 
+BOX_REM = {"int": 5.0, "time": 7.5}  # a box in a sentence: room for its number and its steppers, before text scale
+BOX_KINDS = ("int", "range", "per_season", "time")  # what a sentence holds as a box; a list is changed in Details
+
+
+def _box_px(kind: str = "int") -> int:
+    """A box's width in a sentence, in pixels, grown with the text size so its number and steppers always fit."""
+    return int(round(BOX_REM.get(kind, 5.0) * 16 * max(1.0, float(ui.text_scale() or 1.0))))
+
+
+def _spoken(rule_id: str, key: str) -> str:
+    """A box's spoken label: the sentence with "…" where each number goes, and which number when it holds two or
+    more ("Lessons a horse may work in a day: Flag a horse working more than … lessons in a day or … ..."). The same
+    on every run, whatever is typed, so the box keeps its place."""
+    parts = catalog.sentence(rule_id)
+    text = "".join("…" if p.kind == "setting" else p.value for p in parts).strip()
+    boxes = [p.value for p in parts if p.kind == "setting" and rulesettings.field(rule_id, p.value).kind in BOX_KINDS]
+    return f"{rulesettings.field(rule_id, key).label}: {text}" if len(boxes) > 1 else text
+
+
+def _words_html(text: str) -> None:
+    """One piece of a sentence between its boxes (wraps between words, never inside one)."""
+    st.markdown(f"<span class='rb-rs-t'>{_t(text)}</span>", unsafe_allow_html=True, width="content")
+
+
+def _box(rule_id: str, key: str, current, spoken: str):
+    """The box that takes a number's place in its sentence (its label hidden, the sentence read out for it)."""
+    f = rulesettings.field(rule_id, key)
+    k = f"rs-{rule_id}-{key}"
+    if f.kind == "int":
+        return int(st.number_input(spoken, min_value=f.lo, max_value=f.hi, value=int(current), step=1, key=k,
+                                   label_visibility="collapsed", width=_box_px()))
+    if f.kind == "range":
+        lo = st.number_input(f"{spoken} (at least)", min_value=f.lo, max_value=f.hi, value=int(current[0]), step=1,
+                             key=f"{k}-lo", label_visibility="collapsed", width=_box_px())
+        _words_html("to")
+        hi = st.number_input(f"{spoken} (at most)", min_value=f.lo, max_value=f.hi, value=int(current[1]), step=1,
+                             key=f"{k}-hi", label_visibility="collapsed", width=_box_px())
+        return [int(lo), int(hi)]
+    if f.kind == "per_season":
+        out = {}
+        for season in rulesettings.choices("seasons"):
+            with st.container(horizontal=True, gap="xsmall", vertical_alignment="center", width="content",
+                              key=f"rb_rs_season_{rule_id}_{season}"):
+                _words_html(season)
+                base = dict(catalog.default_setting(rule_id, key) or {}).get(season, f.lo)
+                out[season] = int(st.number_input(f"{spoken} ({season})", min_value=f.lo, max_value=f.hi,
+                                                  value=int(dict(current).get(season, base)), step=1,
+                                                  key=f"{k}-{season}", label_visibility="collapsed",
+                                                  width=_box_px()))
+        return out
+    t = st.time_input(spoken, value=rulesettings.time_value(current), step=900, key=k, label_visibility="collapsed",
+                      width=_box_px("time"), format="12h")
+    return f"{t:%H:%M}"
+
+
+def _sentence_html(rule_id: str, values: dict, label: str) -> str:
+    """The sentence as text, each number in bold ("Flag hourly staff booked more than <b>41</b> hours in a week."),
+    then a ski rule's label, small."""
+    out, before = [], None
+    for part in catalog.sentence(rule_id):
+        if part.kind == "setting":
+            value = values.get(part.value, catalog.setting(rule_id, part.value))
+            out.append(f"<strong>{_t(rulesettings.setting_words(rule_id, part.value, value))}</strong>")
+            before = (part.value, value)
+        else:
+            out.append(html.escape(rulesettings.unit_after(rule_id, *before, part.value) if before else part.value))
+            before = None
+    tail = f" <span class='rb-rs-label'>·{ui.NBSP}{_t(label)}</span>" if label else ""
+    return f"<p class='rb-rs-sentence'>{''.join(out)}{tail}</p>"
+
+
+def _sentence(r, state: dict, editable: bool) -> dict:
+    """The rule's sentence: for a role that may change it, a box where each number goes; else the numbers as text.
+    Returns the boxes' values (key -> value)."""
+    current = state["settings"]
+    parts = catalog.sentence(r.id)
+    boxes = [p.value for p in parts if p.kind == "setting" and rulesettings.field(r.id, p.value).kind in BOX_KINDS]
+    if not (editable and boxes):
+        st.markdown(_sentence_html(r.id, current, r.label), unsafe_allow_html=True)
+        return {}
+    out, before, words = {}, None, []
+
+    def flush() -> None:  # the words since the last box, as one piece (its settings in words in bold)
+        text = "".join(words).strip()
+        words.clear()
+        if text:
+            punct = not any(c.isalnum() for c in text)  # "." right after a box: no gap before it
+            st.markdown(f"<span class='rb-rs-t{' rb-rs-punct' if punct else ''}'>{text}</span>",
+                        unsafe_allow_html=True, width="content")
+    with st.container(horizontal=True, gap="xsmall", vertical_alignment="center", key=f"rb_rs_s_{r.id}"):
+        for part in parts:
+            if part.kind == "text":
+                words.append(html.escape(rulesettings.unit_after(r.id, *before, part.value) if before else part.value))
+                before = None
+                continue
+            key, value = part.value, current.get(part.value, catalog.default_setting(r.id, part.value))
+            if key in boxes:
+                flush()
+                out[key] = _box(r.id, key, value, _spoken(r.id, key))
+                before = (key, out[key])
+            else:
+                words.append(f"<strong>{_t(rulesettings.setting_words(r.id, key, value))}</strong>")
+                before = None
+        if r.label:
+            words.append(f" <span class='rb-rs-label'>·{ui.NBSP}{_t(r.label)}</span>")
+        flush()
+    return out
+
+
 def _rule(ctx: ui.Context, r, entry: dict | None) -> None:
+    """One rule: its sentence (a box where each number goes, for a role that may change it), what a new number would
+    flag this week, who changes it and where it stands with Save and Reset to NAC's number beside it, then Details (on
+    or off, conflict or check, the programs a list covers, why). Save and Reset are callbacks: one run a click."""
     state = catalog.state(r.id)
-    words = "Off" if not state["enabled"] else rulesettings.SEVERITY_WORDS.get(state["severity"], state["severity"])
-    # The rule's name with its numbers as changed here ("Fewer than 3 days off"), not the catalog's, after its label
-    # when it has one ("SKI-PREF-01 · ...", as About the data's rules table writes it).
-    name = rules.rule_name(r.id)
-    label = (f"{r.label} · {name}" if r.label else name) + f" · {words}" + (
-        " · changed from NAC's default" if entry else "")
-    box = st.expander(label, key=f"rs-x-{r.id}", on_change="rerun")
-    with box:
-        if box.open:
-            _rule_body(ctx, r, entry, state)
-    # What Save or Back to NAC's default just did: under the rule's heading, which may have new numbers now.
+    editable = rulesettings.may_change(ctx.view.role, r, ctx.view.programs) and ctx.store is not None
+    with st.container(key=f"rb_rule_{r.id}", gap="xsmall"):
+        boxed = _sentence(r, state, editable)
+        ss = st.session_state
+        values = {key: boxed[key] if key in boxed else _setting_now(r.id, key, state["settings"].get(key, default))
+                  for key, default in r.settings.items()}
+        enabled = bool(ss.get(f"rs-{r.id}-on", state["enabled"])) if editable else state["enabled"]
+        severity = (ss.get(f"rs-{r.id}-sev") or state["severity"]) if editable else state["severity"]
+        moved = editable and (enabled != state["enabled"] or any(
+            v is not None and not rulesettings.same(r.id, k, rulesettings.clean(r.id, k, v), state["settings"].get(k))
+            for k, v in values.items()))
+        dirty = moved or (editable and severity != state["severity"])
+        if moved:
+            found = rulesettings.preview(r.id, values, enabled, events=ctx.snap.events, staff=ctx.snap.staff,
+                                         resources=ctx.snap.resources, plans=ctx.plans, today=ui.today(ctx),
+                                         ski_rows=getattr(ctx.snap, "ski_rows", None),
+                                         coverage=getattr(ctx.snap, "ski_coverage", None))
+            words = found.words() if found is not None else NO_PREVIEW
+            st.markdown(f"<div class='rb-rs-preview'>{INFO}{ui.NBSP}{_t(words)}</div>", unsafe_allow_html=True)
+        # Who changes it and where it stands, then Save (always there for a role that may change the rule, so a
+        # number typed and Save clicked at once land in one run: _setting_now reads the box at the click; it stands
+        # out once something differs) and Reset to NAC's number once a saved change differs.
+        with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_rs_do_{r.id}"):
+            st.markdown(f"<div class='rb-rs-meta'>{_meta_words(r, state, entry)}</div>", unsafe_allow_html=True)
+            if editable and r.id not in rulesettings.FIXED:
+                st.button("Save", key=f"rs-{r.id}-save", type="primary" if dirty else "tertiary",
+                          icon=":material/save:", on_click=_save_rule,
+                          args=(ctx.store, ctx.view.role, r, ctx.view.programs, enabled, severity, values))
+                if entry:
+                    numbers = bool(entry.get("settings"))
+                    st.button(RESET if numbers else RESET_ALL, key=f"rs-{r.id}-reset", icon=":material/restart_alt:",
+                              on_click=_reset_rule, args=(ctx.store, ctx.view.role, r, ctx.view.programs),
+                              help="; ".join(f"NAC's number: {rulesettings.value_text(r.id, k, r.settings.get(k))}"
+                                             for k in (entry.get("settings") or {})) or None)
+        box = st.expander(f"Details · {rules.rule_name(r.id)}", key=f"rs-x-{r.id}", on_change="rerun")
+        with box:
+            if box.open:
+                _rule_body(ctx, r, entry, state, editable)
+    # What Save or Reset just did: under the rule, whose sentence may have new numbers now.
     assign.show_done(f"rule-{r.id}")
 
 
-def _rule_body(ctx: ui.Context, r, entry: dict | None, state: dict) -> None:
-    """An open rule: what it is, who may change it, and its inputs with Save (callbacks: one run a click)."""
-    editable = rulesettings.may_change(ctx.view.role, r, ctx.view.programs) and ctx.store is not None
-    st.markdown(ui._md(r.description))
-    if entry and entry.get("settings"):
-        st.caption("This describes the rule as NAC set it. The change below says what is in effect now.")
+RESET = "Reset to NAC's number"
+RESET_ALL = "Back to NAC's default"
+NO_PREVIEW = "Roundup can't count this one ahead. Save it to see what it flags on the Audit."
+INTRO = ("Each rule flags a booking that may need a look. Change a number to fit how your program works; Reset puts "
+         "NAC's number back.")
+
+
+def _meta_words(r, state: dict, entry: dict | None) -> str:
+    """'Leadership changes this · Conflict · To confirm · Changed Dec 26 by Leadership' (escaped)."""
+    who = rulesettings.change_words(r) or rulesettings.FIXED.get(r.id, "")
+    now = "Off" if not state["enabled"] else rulesettings.SEVERITY_WORDS.get(state["severity"], state["severity"])
+    bits = [who, now, "Confirmed" if r.status == "confirmed" else "To confirm"]
+    if entry:
+        bits.append(f"Changed {rulesettings.when_text(entry['at'])} by {entry['role']}".replace("  ", " "))
+    return f"{ui.NBSP}· ".join(_t(b) for b in bits if b)
+
+
+def _rule_body(ctx: ui.Context, r, entry: dict | None, state: dict, editable: bool) -> None:
+    """A rule's Details: what it is as NAC wrote it, where it comes from, who may change it, then (drawn greyed out
+    for a role that may not) on or off, conflict or check, the settings its sentence holds as words (a list of
+    programs, say), and why. Save, beside Reset, is on the line above Details."""
+    if r.sentence:
+        st.markdown(ui._md(r.description))
+        if entry and entry.get("settings"):
+            st.caption("This describes the rule as NAC set it. The change below says what is in effect now.")
     programs = "All programs" if "*" in r.programs else ", ".join(
         rulesettings.choice_label("programs", p) for p in r.programs)
     badge = " <span class='rb-badge'>Numbers to confirm</span>" if r.status != "confirmed" else ""
@@ -1295,33 +1471,30 @@ def _rule_body(ctx: ui.Context, r, entry: dict | None, state: dict) -> None:
                     f"{html.escape(rulesettings.change_text(r.id, entry))}</span></div>", unsafe_allow_html=True)
     if r.id in rulesettings.FIXED:
         st.caption(rulesettings.FIXED[r.id])
-        for key, value in r.settings.items():
-            _setting_input(r.id, key, value, value, False)
         return
     if not editable:
         who = rulesettings.who_may_change(r)
         st.caption(f"Only {who[:1].lower() + who[1:] if who != 'Leadership' else who} can change this rule.")
-    enabled = st.toggle("On: Roundup checks this rule", value=state["enabled"], key=f"rs-{r.id}-on",
-                        disabled=not editable, help="Off: its hits disappear everywhere until it's on again.")
+    st.toggle("On: Roundup checks this rule", value=state["enabled"], key=f"rs-{r.id}-on", disabled=not editable,
+              help="Off: its hits disappear everywhere until it's on again.")
     sevs = list(rulesettings.SEVERITY_WORDS)
-    severity = st.radio("Counts as", sevs, index=sevs.index(state["severity"]) if state["severity"] in sevs else 0,
-                        format_func=rulesettings.SEVERITY_WORDS.get, horizontal=True, key=f"rs-{r.id}-sev",
-                        disabled=not editable,
-                        help="A conflict counts everywhere (Home, the Needs attention strip, this page). A check "
-                             f"is worth a look. NAC's default: {rulesettings.SEVERITY_WORDS.get(r.severity)}.")
-    values = {key: _setting_input(r.id, key, state["settings"].get(key, default), default, editable)
-              for key, default in r.settings.items()}
+    st.radio("Counts as", sevs, index=sevs.index(state["severity"]) if state["severity"] in sevs else 0,
+             format_func=rulesettings.SEVERITY_WORDS.get, horizontal=True, key=f"rs-{r.id}-sev", disabled=not editable,
+             help="A conflict counts everywhere (Home, the Needs attention strip, this page). A check "
+                  f"is worth a look. NAC's default: {rulesettings.SEVERITY_WORDS.get(r.severity)}.")
+    # What the sentence holds as words (a list of programs, the arena): changed here. A number is its box.
+    boxed = {p.value for p in catalog.sentence(r.id)
+             if p.kind == "setting" and rulesettings.field(r.id, p.value).kind in BOX_KINDS}
+    for key, default in r.settings.items():
+        f = rulesettings.field(r.id, key)
+        if key in boxed or (f.kind == "fixed" and any(p.value == key for p in catalog.sentence(r.id))):
+            continue
+        _setting_input(r.id, key, state["settings"].get(key, default), default, editable)
     if not editable:
         return
     st.text_input("Why (optional)", key=f"rs-{r.id}-note", max_chars=NOTE_MAX,
                   placeholder="For example: agreed at the Dec scheduling meeting")
     st.caption(NOTES + " Every change is kept in the change log.")
-    with st.container(horizontal=True, gap="small"):
-        st.button("Save", key=f"rs-{r.id}-save", type="primary", icon=":material/save:", on_click=_save_rule,
-                  args=(ctx.store, ctx.view.role, r, ctx.view.programs, enabled, severity, values))
-        if entry:
-            st.button("Back to NAC's default", key=f"rs-{r.id}-reset", icon=":material/restart_alt:",
-                      on_click=_reset_rule, args=(ctx.store, ctx.view.role, r, ctx.view.programs))
 
 
 def _any_of(kinds) -> str:
@@ -1355,11 +1528,7 @@ def _standing_exceptions() -> None:
 
 def _rules_tab(ctx: ui.Context) -> None:
     changed = rulesettings.overrides(ctx.plans)
-    st.caption("NAC's rules as Roundup checks them. Each rule is changed by the role named to approve its "
-               "exceptions: a program manager for its own programs, Leadership for hours and days off, Lodge & "
-               "operations for vehicles and rooms, the volunteer team for volunteers. Leadership approves a "
-               "program manager's exceptions too, in every program, and changes only its own rules. A change "
-               "applies on every page at once, and the change log keeps who made it.")
+    st.caption(INTRO)
     if ctx.snap.mode == "sample" and C.DEMO_STORE == "shared":
         st.markdown(f"<div class='rb-note'>{icons.icon('info')}<span>Changes here apply to everyone using the "
                     "sample data. Changes last until the sample data starts over (each night and whenever Roundup "
@@ -1400,36 +1569,6 @@ def _pending(ctx: ui.Context, first, last, estimates: bool = False) -> pd.DataFr
     wanted = [s for s in C.PENDING_STATUSES if estimates or s != "estimate"]
     return ev[ev["status"].isin(wanted)].sort_values("start")
 
-
-
-def _reconcile(ctx: ui.Context, found: pd.DataFrame) -> None:
-    """Recreation's classes in Salesforce against the Adventure Schedule, both ways."""
-    st.caption("Recreation sells classes in Salesforce and staffs them on the Adventure Schedule. Each class "
-               "should be in both, at the same time. Ski lessons are matched on the Ski & Snowboard schedule, "
-               "by half day. Day groups and individual lessons are booked other ways and aren't expected in "
-               "Salesforce.")
-    if found.empty:
-        st.markdown(f"<div class='rb-ok'>{OK} Every Recreation class in Salesforce is on the Adventure Schedule, and "
-                    "every session on the calendar is in Salesforce, in this range.</div>", unsafe_allow_html=True)
-        return
-    s = reconcile.summary(found)
-    pills = [f'<span class="rb-stat rb-stat-alert"><b>{s["sf_only_booked"]}</b> with sign-ups and no staff planned</span>'
-             if s["sf_only_booked"] else "",
-             f'<span class="rb-stat"><b>{s["sf_only"]}</b> in Salesforce only</span>',
-             f'<span class="rb-stat"><b>{s["cal_only"]}</b> on the calendar only</span>']
-    st.markdown(f'<div class="rb-stats">{"".join(pills)}</div>', unsafe_allow_html=True)
-    for i, r in enumerate(found.to_dict("records")):
-        urgent = r["kind"] == reconcile.SF_ONLY and r["booked"]
-        icon, cls = (WARN, "rb-attn") if urgent else (INFO, "rb-attn rb-attn-check")
-        when = f"{r['start']:%a %b} {r['start'].day}, {rules.fmt_time(r['start'])}"
-        c1, c2 = st.columns([6, 1.3], vertical_alignment="center", gap="small")
-        c1.markdown(f"<div class='{cls}'><span class='rb-kind'>{icon} {_t(r['kind'])}:</span> "
-                    f"{_t(r['title'])}{ui.NBSP}· {_t(when)}. {_t(r['message'])}"
-                    f"<span class='rb-fix'>Suggested fix: {_t(r['fix'])}</span></div>", unsafe_allow_html=True)
-        key = ui.wkey("sfcal", r["event_id"], i)
-        c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
-                  on_click=ui.open_details, args=([r["event_id"]], PAGE, r["title"]))
-        ui.name_button(key, f"Details: {r['title']}")
 
 
 
@@ -1567,23 +1706,32 @@ def render(ctx: ui.Context) -> None:
         _bottom(items, words, ctx)
 
     pending = _pending(ctx, first, last, st.session_state.get("conf_estimates", False))
-    found = reconcile.build(ctx.snap.events, (first, last))
-    if not found.empty and ctx.view.role != "Leadership":
-        found = found[found["event_id"].isin(ctx.events["event_id"])]
     n_rules = len(rulesettings.overrides(ctx.plans))
     tabs = st.tabs(["Conflicts", f"Rules ({n_rules} changed)" if n_rules else "Rules",
-                    f"Holds & requests ({len(pending)})" if len(pending) else "Holds & requests",
-                    f"Does it match? ({len(found)})" if len(found) else "Does it match?"])
+                    f"Holds & requests ({len(pending)})" if len(pending) else "Holds & requests"])
     with tabs[0]:
         _conflicts_tab(ctx, items, first, last, words)
     with tabs[1]:
         _rules_tab(ctx)
     with tabs[2]:
         _holds_tab(ctx, pending)
-    with tabs[3]:
-        _reconcile(ctx, found)
+    _match_moved(ctx)
     ui.board_clicks(PAGE)  # once: a booking on the strip, or a person's day in the Assign pop-up, opens Details
     ui.show_details(ctx, PAGE)  # the one pop-up: Details, Fill this booking or Change this booking
+
+
+MATCH_MOVED = "Does it match? is on each program's page now."
+MATCH_ROLES = ("Program manager", "Leadership")
+
+
+def _match_moved(ctx: ui.Context) -> None:
+    """Under the tabs, for the roles that compared Salesforce with the calendar here: where that went (each
+    program's page on Program schedules has its own Does it match?)."""
+    if ctx.view.role not in MATCH_ROLES or ui.PAGES.get("programs") is None:
+        return
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key="rb_conf_match_moved"):
+        st.markdown(f"<span class='rb-muted'>{_t(MATCH_MOVED)}</span>", unsafe_allow_html=True, width="content")
+        st.page_link(ui.PAGES["programs"], label="Program schedules", icon=":material/view_timeline:")
 
 
 def _conflicts_tab(ctx: ui.Context, items: list[dict], first: date, last: date, words: str) -> None:

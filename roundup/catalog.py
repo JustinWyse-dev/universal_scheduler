@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import contextvars
 import json
+import re
 import tomllib
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 PATH = Path(__file__).resolve().parent / "rules_catalog.toml"
 SEVERITIES = ("conflict", "check")
@@ -44,6 +46,16 @@ class Rule:
     settings: dict = field(default_factory=dict)
     settings_in_config: tuple[str, ...] = ()
     label: str = ""  # the short code shown before the name ("AUD-01", "SKI-PREF-01"); "" for most rules
+    # The rule as the Rules tab reads it, a setting's key in braces where its number goes ("Flag hourly staff booked
+    # more than {hourly_max} hours in a week."); "" for a rule with nothing to set (sentence() then gives its
+    # description). Plain words: no code and no ski label inside it.
+    sentence: str = ""
+
+
+class Part(NamedTuple):
+    """One piece of a rule's sentence (sentence()): kind "text" with its words, or "setting" with a setting's key."""
+    kind: str
+    value: str
 
 
 @dataclass(frozen=True)
@@ -92,12 +104,53 @@ def rules(path: Path | None = None) -> dict[str, Rule]:
         out[r["id"]] = Rule(r["id"], r["name"], r.get("description", ""), tuple(r.get("programs", ["*"])),
                             r.get("severity", "conflict"), r.get("source", ""), r.get("exception_approver", ""),
                             r.get("status", "TO CONFIRM"), dict(r.get("settings", {})),
-                            tuple(r.get("settings_in_config", [])), str(r.get("label", "")))
+                            tuple(r.get("settings_in_config", [])), str(r.get("label", "")),
+                            str(r.get("sentence", "")).strip())
     return out
 
 
 def rule(rule_id: str) -> Rule | None:
     return rules().get(rule_id)
+
+
+PLACEHOLDER = re.compile(r"\{(\w+)\}")
+
+
+def sentence_parts(text: str) -> list[Part]:
+    """'Flag ... than {hourly_max} hours ...' -> [Part("text", "Flag ... than "), Part("setting", "hourly_max"),
+    Part("text", " hours ...")]. Empty text pieces are left out."""
+    out, at = [], 0
+    for m in PLACEHOLDER.finditer(text):
+        if m.start() > at:
+            out.append(Part("text", text[at:m.start()]))
+        out.append(Part("setting", m.group(1)))
+        at = m.end()
+    if at < len(text):
+        out.append(Part("text", text[at:]))
+    return out
+
+
+def sentence(rule_id: str, path: Path | None = None) -> list[Part]:
+    """A rule as the Rules tab reads it, in parts: its text pieces and, where a number goes, the setting's key, so
+    the page can put a box there. A rule with no sentence of its own reads as its description (no settings in it);
+    [] for a rule the catalog doesn't have."""
+    r = rules(path).get(rule_id)
+    if r is None:
+        return []
+    return sentence_parts(r.sentence) if r.sentence else [Part("text", r.description)] if r.description else []
+
+
+def numeric(value) -> bool:
+    """Is a setting a number (a count, hours, a range or a number per season), so its rule needs a sentence?"""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    if isinstance(value, (list, tuple)):
+        return bool(value) and all(numeric(x) for x in value)
+    if isinstance(value, dict):
+        return bool(value) and all(numeric(x) for x in value.values())
+    return False
 
 
 @contextmanager
@@ -234,6 +287,13 @@ def problems(path: Path | None = None, roles: list[str] | None = None, rule_ids:
             out.append(f"{r.id}: no source document")
         if roles is not None and r.exception_approver not in roles:
             out.append(f"{r.id}: the approver must be a role ({r.exception_approver!r} isn't one)")
+        if r.sentence:
+            out += [f"{r.id}: the sentence names {key!r}, which isn't one of its settings"
+                    for key in PLACEHOLDER.findall(r.sentence) if key not in r.settings]
+            if "{" in PLACEHOLDER.sub("", r.sentence) or "}" in PLACEHOLDER.sub("", r.sentence):
+                out.append(f"{r.id}: the sentence has a brace that isn't around a setting's key")
+        elif any(numeric(v) for v in r.settings.values()):
+            out.append(f"{r.id}: a rule with a number to set needs a sentence")
     labels = [r.label for r in found.values() if r.label]
     out += [f"label {x!r} is used by more than one rule" for x in sorted({x for x in labels if labels.count(x) > 1})]
     seen: set[str] = set()
