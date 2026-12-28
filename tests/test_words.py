@@ -205,16 +205,18 @@ def _gomeddo_resources():
 
 def test_previews_name_their_columns_in_words(monkeypatch):
     """A preview's column names are words, never Salesforce's API names (the file keeps those:
-    tests/test_exports.py)."""
-    at = run_page(monkeypatch, "prepare", "Program manager")
+    tests/test_exports.py). Each preview is a table whose words wrap (ui.table_html), its columns in <th>. A program
+    manager of every program, so the seed's change requests show whichever programs they are in."""
+    from .test_change_requests_flow import _every
+    at = _every(monkeypatch)
     assert errors(at) == []
-    previews = [d.value for d in at.main.dataframe]
-    assert previews and [c for df in previews for c in df.columns if "__c" in str(c)] == []
-    [asks] = [df for df in previews if "What it changes" in df.columns]
-    assert {"Type", "Field", "Current value", "New value", "Why"} <= set(asks.columns)
-    assert "__c" not in " ".join(map(str, asks["Field"]))
+    previews = [m.value for m in at.main.markdown if "aria-label=\"Preview of " in m.value]
+    heads = [re.findall(r"<th scope='col'>(.*?)</th>", p) for p in previews]
+    assert heads and [h for hs in heads for h in hs if "__c" in h] == []
+    [asks] = [p for p in previews if "Preview of Change requests" in p]
+    assert {"Type", "Field", "Current value", "New value", "Why"} <= set(re.findall(r"<th scope='col'>(.*?)</th>", asks))
+    assert "__c" not in asks
     text = _texts(at.main)
-    assert "Column names are in words here" in text
     assert "Instructor: none → A.P." in text  # an empty current value reads "none", never a dash
     assert "Roundup_Change_Request__c" not in text and "__c" not in text
 

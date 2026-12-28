@@ -14,7 +14,9 @@ Each role gets the few things that are theirs, most urgent first:
   lessons with nobody to teach them in the next 7 days, people who haven't answered an availability
   request that's nearly due, and this week's conflicts that are theirs to decide (rulesettings.yours, as
   Conflicts counts them); volunteer spots still open in the next 3 days are for their information (the
-  volunteer team fills them).
+  volunteer team fills them). A conflict they decide on an Equestrian session-sheet lesson in the next 14 days is
+  a row of its own, "Settle Tue Dec 29: Bramble is on two lessons at once", since the volunteer file (Prepare files)
+  is built from those lessons and waits on it (file_waits; counted there, not again in "Decide N conflicts").
 - **Leadership** (every program; it assigns, publishes and approves as a program manager does): availability
   answers, time off and hours to approve, drafts to publish, someone who can't make a shift (find someone
   else), conflicts only Leadership can approve as an exception, the rest of this week's conflicts it decides,
@@ -52,6 +54,7 @@ SHIFT_DAYS = C.MY_SCHEDULE_DAYS   # shifts to confirm: the next two weeks, as My
 NO_INSTRUCTOR_DAYS = 7            # a program manager's lessons with nobody to teach them
 FOLLOW_UP_DAYS = 7                # follow up on availability from a week before it's due
 HOLD_DAYS = 14                    # bookings on hold or requested, coming up
+FILE_DAYS = 14                    # conflicts on Equestrian sheet lessons the volunteer file waits on
 SHOWN = 5                         # rows Home shows before "Show all"
 PERSONAL = ("Staff member", "Volunteer")
 PLANNERS = ("Leadership", "Program manager", "Volunteer team", "Lodge & operations", "Group reservations")
@@ -824,6 +827,41 @@ def _conflicts(v: pd.DataFrame, today: date, key: str, title: str, detail: str =
                 event_ids=tuple(dict.fromkeys(i for ids in v["event_ids"] for i in ids)))
 
 
+def file_waits(ctx, violations: pd.DataFrame, now: datetime, dismissed=frozenset()) -> tuple[list[Todo], set[str]]:
+    """The conflicts this role decides (rulesettings.yours, as _yours) on an Equestrian session-sheet lesson (source
+    equestrian_schedule) from today through the next FILE_DAYS days: the volunteer file (Prepare files, built from
+    those lessons) waits on each. One row per hit, "Settle Tue Dec 29: Bramble is on two lessons at once", that opens
+    Conflicts on its day, yours to decide (as _conflicts links); and the hits' keys, which "Decide N conflicts this
+    week" then leaves out, so each hit counts once. Worked out from the hits: nothing is stored."""
+    from .exports import common as files
+    today = now.date()
+    if violations is None or violations.empty or ctx.snap.events.empty:
+        return [], set()
+    sheet = set(ctx.snap.events.loc[ctx.snap.events["source"] == "equestrian_schedule", "event_id"])
+    if not sheet:
+        return [], set()
+    by_id = _by_id(ctx)
+    v = counts.open_conflicts(violations, by_id, ctx.snap.staff, first=today,
+                              last=today + timedelta(days=FILE_DAYS - 1), to_decide=True, skip=dismissed,
+                              yours=(ctx.view.role, ctx.view.programs))
+    if v.empty:
+        return [], set()
+    v = v[v["event_ids"].apply(lambda e: bool(sheet & set(e)))]
+    out = []
+    for r in v.sort_values("date").to_dict("records"):
+        on = sorted(pd.Timestamp(by_id[i]["start"]).date() for i in r["event_ids"] if i in sheet and i in by_id)
+        day = on[0] if on else _date(r["date"])
+        if day is None or day < today:
+            continue
+        what = files.hit_words(r, by_id, ctx.snap.staff)
+        out.append(Todo(key=f"conflicts-file-{r['key']}", title=f"Settle {files.day_words(day)}: {what}",
+                        detail="The volunteer file waits on it.", due=day, when="",  # the day is in the title
+                        urgency=urgency(day, today), icon="warning", page="conflicts", label="Review",
+                        params={"mine": "1", "from": day.isoformat(), "to": day.isoformat()},
+                        event_ids=tuple(r["event_ids"])))
+    return out, {t.key.removeprefix("conflicts-file-") for t in out}
+
+
 def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
     today = now.date()
     scoped = _scoped(ctx)
@@ -838,7 +876,11 @@ def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
     spots = _volunteer_spots(ctx, scoped, now, team=False)
     out += [spots] if spots else []
     out += _follow_up(ctx, "instructors", avail.team(ctx.snap.staff, ctx.view.programs), today)
-    v = week_conflicts(ctx, ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff), today, dismissed)
+    seen = ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff)
+    waits, waited = file_waits(ctx, seen, now, dismissed)
+    out += waits
+    v = week_conflicts(ctx, seen, today, dismissed)
+    v = v[~v["key"].isin(waited)] if waited and not v.empty else v  # each hit once: its own row says it
     found_c = _conflicts(v, today, "conflicts", f"Decide {plural(len(v), 'conflict')} this week")
     out += [found_c] if found_c else []
     return out
@@ -851,7 +893,9 @@ def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
     manager's rules, every program; a vehicle, a room or a volunteer spot waits on its own team), and lessons
     with nobody to teach them, only today and tomorrow: every program's whole week would bury the rest."""
     today = now.date()
+    waits, waited = file_waits(ctx, ctx.violations, now, dismissed)
     v = week_conflicts(ctx, ctx.violations, today, dismissed)
+    v = v[~v["key"].isin(waited)] if waited and not v.empty else v  # each hit once: its own row says it
     waiting = avail.waiting_for(ctx, now)  # every program: Leadership has no My programs
     out = [t for t in (_approvals(ctx, waiting) if ctx.can("approve") else None,
                        _drafts(waiting, today) if ctx.can("publish") else None) if t is not None]
@@ -859,6 +903,7 @@ def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
     covered = (_with_hands(_declined(ctx, waiting["cover"], now, volunteers=False),
                            _hands(ctx, ctx.snap.events, now, volunteers=False)) if plans else [])
     out += covered
+    out += waits
     if not v.empty:
         mine = v["rule_id"].map(lambda r: getattr(catalog.rule(r), "exception_approver", "") == "Leadership")
         ask, rest = v[mine.astype(bool)], v[~mine.astype(bool)]

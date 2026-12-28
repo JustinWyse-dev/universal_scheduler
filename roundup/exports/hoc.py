@@ -9,6 +9,8 @@ occurrences are ("Leader; Sidewalker · Private lesson · J.W."): roles and init
   every column it recognises by name; anything else is left blank and listed as a warning.
 - **IDs** (opportunity, location, coordinator) are checked against existing occurrences, the reference.
 - **Re-importing updates:** a lesson that already has an occurrence carries that occurrence's ID.
+- **Leave a day out:** `build(..., leave_out=)` drops every lesson on those days before the checks run, so a
+  conflict on a day left out goes with it; with no day left out the file is byte for byte what it was.
 - **Draft only.** HandsOn Connect takes imported occurrences only on date-and-time-specific
   opportunities, and NAC uses recurring ones. Until the volunteer team and the Salesforce admin confirm
   how the two fit, this file is a draft for review, not for upload.
@@ -120,10 +122,27 @@ def lessons(eq_rows: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
     return rows.sort_values(["date", "start", "row"]).reset_index(drop=True)
 
 
+def _leave(days) -> set[date]:
+    """The days to leave out, as dates (dates or ISO strings)."""
+    out = set()
+    for d in days or ():
+        try:
+            out.add(d if isinstance(d, date) and not isinstance(d, datetime) else pd.Timestamp(str(d)).date())
+        except (ValueError, TypeError):
+            continue
+    return out
+
+
 def build(eq_rows: pd.DataFrame, occurrences: list[dict], first: date, last: date, columns: list[str] | None,
-          violations: pd.DataFrame, sources: dict[str, str], opportunity_by_kind: dict[str, str] | None = None) -> Built:
+          violations: pd.DataFrame, sources: dict[str, str], opportunity_by_kind: dict[str, str] | None = None,
+          leave_out=frozenset(), *, events=None, staff: pd.DataFrame | None = None) -> Built:
+    """The file for the lessons from `first` to `last`. `leave_out`: days to leave out (the review's "Leave Dec 29
+    out"), dropped before any check runs; the ones in the range are the file's `left_out`. `events` and `staff`
+    only put the conflicts in words (common.conflict_problems)."""
     built = Built("hoc", "HandsOn Connect volunteer occurrences (Equestrian pilot)", pd.DataFrame(), sources,
-                  draft=True)
+                  draft=True, span=(first, last))
+    skip = {d for d in _leave(leave_out) if first <= d <= last}
+    built.left_out = sorted(skip)
     if columns is None:
         built.problems.append(Problem(STOP, "No HandsOn Connect import template yet. Ask the volunteer team for "
                                             "it and save it privately (see About the data)."))
@@ -136,8 +155,11 @@ def build(eq_rows: pd.DataFrame, occurrences: list[dict], first: date, last: dat
     by_name = {r["opportunity"]: r for r in ref.to_dict("records")}
     existing = _existing(occurrences)
     cols, unknown = column_map(columns)
-    rows, ids = [], []
-    for n, r in enumerate(lessons(eq_rows, first, last).to_dict("records"), start=1):
+    rows, ids, days = [], [], []
+    found = lessons(eq_rows, first, last)
+    if skip and not found.empty:
+        found = found[~pd.to_datetime(found["date"]).dt.date.isin(skip)].reset_index(drop=True)
+    for n, r in enumerate(found.to_dict("records"), start=1):
         roles = _roles(r["volunteer_roles"])
         opp_name = (opportunity_by_kind or C.HOC_OPPORTUNITIES).get(r["kind"], "")
         opp = by_name.get(opp_name)
@@ -162,6 +184,8 @@ def build(eq_rows: pd.DataFrame, occurrences: list[dict], first: date, last: dat
             built.problems.append(Problem(STOP, "The volunteer time ends before it starts.", n))
         rows.append(rec)
         ids.append([equestrian.row_event_id(r)])
+        days.append(pd.Timestamp(str(r["date"])).date())
+        built.titles.append(str(r["title"]))
     out = pd.DataFrame([{col: rec.get(fld, "") for fld, col in cols.items()} for rec in rows], columns=columns) \
         if rows else pd.DataFrame(columns=columns)
     for col in unknown:
@@ -176,12 +200,14 @@ def build(eq_rows: pd.DataFrame, occurrences: list[dict], first: date, last: dat
     if unknown:
         built.problems.append(Problem(WARN, "Left blank (Roundup doesn't know what goes there): "
                                             + ", ".join(unknown) + "."))
-    built.problems += conflict_problems(ids, violations)
+    built.problems += conflict_problems(ids, violations, days=days, events=events, staff=staff)
     updates = int((built.rows[cols["occurrence_id"]] != "").sum()) if rows and "occurrence_id" in cols else 0
     built.notes.append(f"{len(rows) - updates} new occurrences and {updates} that update existing ones "
                        "(matched by opportunity, start time and name).")
     if not rows:
-        built.problems.append(Problem(STOP, "No lessons in these dates ask for volunteers."))
+        built.problems.append(Problem(STOP, "No lessons left in these dates ask for volunteers: put a day back "
+                                            "to make the file." if skip else
+                                            "No lessons in these dates ask for volunteers."))
     return built
 
 
