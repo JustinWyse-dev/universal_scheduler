@@ -54,6 +54,7 @@ HALF_WORDS = {"AM": "morning", "PM": "afternoon"}  # a request's half day, in wo
 NEXT_HEAD = "Your next lesson"
 FIND = "Find someone"  # a planner's link to the ski Day board for a lesson that needs an instructor
 DAYS_HINT = "Pick a day to see its lessons below."
+HOLD = "rb_hold_skii"  # the page below its source line: one box that keeps its height while drawn again
 
 
 def no_lessons_words() -> str:
@@ -86,12 +87,11 @@ ul.rb-skii-cards > li.rb-skii-off { border-left-style: dashed; border-left-color
 .st-key-rb_skii_days { border: 1px solid var(--rb-border); border-left: 6px solid var(--st-no_instructor-border);
   border-radius: 8px; padding: .45rem .75rem; gap: .1rem; margin: .2rem 0 .6rem 0; }
 .st-key-rb_skii_days .rb-skii-days-head { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem;
-  color: var(--rb-muted); margin-bottom: .1rem; }
+  color: var(--rb-muted); padding-bottom: .45rem; }
 .st-key-rb_skii_days button { min-height: 2.75rem; justify-content: flex-start; text-align: left;
   padding: .3rem .1rem; }
 .st-key-rb_skii_days button p { white-space: normal; text-align: left; margin: 0; color: var(--rb-heading); }
 .st-key-rb_skii_days button:hover p { text-decoration: underline; }
-.st-key-rb_skii_list { min-height: 12rem; }
 .st-key-rb_skii_controls [data-testid="stSelectbox"] { max-width: 24rem; }
 .st-key-rb_skii_controls [data-testid="stSelectbox"] [role="group"] { min-height: 2.75rem; }
 .st-key-rb_skii_controls [data-testid="stCheckbox"] label { min-height: 2.75rem; align-items: center; }
@@ -366,10 +366,11 @@ def render(ctx: ui.Context) -> None:
     lessons = lessons_for(ctx)
     stops = data.where_data_stops(ctx.snap, ["ski"], last)
     who = whose(ctx)
-    _next(ctx, lessons, who[0], today, first, last)
-    _days(lessons, first, last, stops)
-    _shifts(ctx, first, last)
-    _lessons(ctx, lessons, today, first, last, who=who)
+    with st.container(key=HOLD):  # keeps its room while the page is drawn again (ui._theme_marker), so nothing jumps
+        _next(ctx, lessons, who[0], today, first, last)
+        _days(lessons, first, last, stops)
+        _shifts(ctx, first, last)
+        _lessons(ctx, lessons, today, first, last, who=who)
 
 
 def span(first: date, last: date) -> str:

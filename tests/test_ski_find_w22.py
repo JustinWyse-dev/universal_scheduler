@@ -256,3 +256,24 @@ def test_staff_and_volunteers_never_see_check_the_spelling_or_see_whos_free(monk
     assert "Nothing matches" in words and "Check the spelling" not in words and "free Saturday" not in words
     assert not [p for p in at.get("page_link") if p.proto.label == "See who's free"]
     assert "You can find" in words  # what Find searches for them, said plainly
+
+
+# 9. The page settles: everything under the source line is one box that keeps its height while drawn again
+def test_ski_lessons_is_one_box_that_keeps_its_height_while_drawn_again(monkeypatch, tmp_path):
+    at = _ski_page(monkeypatch, tmp_path, query={"me": GLEN})
+    assert page.HOLD.startswith("rb_hold_")  # ui._theme_marker holds a box keyed rb_hold_... at its last height
+    boxes = [c for c in at.main.children.values() if getattr(c, "key", None) == page.HOLD]
+    assert len(boxes) == 1
+    inside = _flat(boxes[0])
+    assert any("rb-skii-next" in str(getattr(e, "value", "")) for e in inside)
+    assert any(str(getattr(e, "key", "") or "").startswith("rb_skii_day_") for e in inside)
+    assert "min-height: 12rem" not in page.CSS  # a fixed room would leave a gap under a short list
+
+
+# 8. The search icon shows in the focused box on a phone: the focus ring goes round the whole box
+def test_finds_focus_ring_goes_round_the_box_and_never_covers_the_search_icon():
+    css = re.sub(r"\s+", " ", find_page._CSS)
+    assert ".st-key-find_q input:focus-visible {{ outline:none !important; }}".replace("{{", "{").replace("}}", "}") in css
+    ring = re.search(r'\.st-key-find_q \[data-testid="stTextInputRootElement"\]:has\(input:focus-visible\) \{([^}]*)\}',
+                     css)
+    assert ring and "outline:3px solid var(--rb-link)" in ring.group(1)

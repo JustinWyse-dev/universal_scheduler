@@ -56,6 +56,10 @@ _CSS = f"""
 /* An example too long for a phone wraps between words instead of ending in "…". */
 .st-key-rb_find_examples button * {{ white-space:normal !important; overflow:visible !important;
   text-overflow:clip !important; }}
+/* The focus ring goes round the whole box: on the input alone its sides covered the search icon on a phone. */
+.st-key-find_q input:focus-visible {{ outline:none !important; }}
+.st-key-find_q [data-testid="stTextInputRootElement"]:has(input:focus-visible) {{ outline:3px solid var(--rb-link) !important;
+  outline-offset:2px; }}
 </style>
 """
 # The box has the focus when the page opens (unless you're already typing somewhere else), once per visit.
