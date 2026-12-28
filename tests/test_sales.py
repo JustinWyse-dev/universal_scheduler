@@ -3,6 +3,7 @@ Invented classes and groups only."""
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime
 
 import pandas as pd
@@ -179,9 +180,12 @@ def test_open_spots_count_from_now_so_a_session_that_has_started_is_not_for_sale
     monkeypatch.setenv("ROUNDUP_TEST_PAGE", "sales")
     at = AppTest.from_file(RUNNER, default_timeout=180)
     at.session_state["view_role"] = "Group reservations"
+    at.session_state["sales_tab"] = "Open spots"  # Group reservations opens on Follow-ups
     at.run()
     assert errors(at) == []
-    spots = next(d.value for d in at.dataframe if {"When", "Spots left"} <= set(d.value.columns))
-    today = [w for w in spots["When"] if w.startswith("Wed Dec 9 ·")]
+    board = next(m.value for m in at.markdown if 'aria-label="Open spots"' in m.value)
+    when = [re.sub(r"<span.*?</span>", "", c, flags=re.S).replace("\u00a0", " ").strip()  # "Last-minute" out
+            for c in re.findall(r"<td data-label='When'>(.*?)</td>", board, flags=re.S)]
+    today = [w for w in when if w.startswith("Wed Dec 9 ·")]
     assert "Wed Dec 9 · 12:30 PM" in today
     assert not [w for w in today if w.endswith((" 9:00 AM", " 10:30 AM"))]

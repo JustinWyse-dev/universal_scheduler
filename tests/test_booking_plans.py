@@ -7,6 +7,8 @@ tests read the sample (data/raw is pointed at an empty folder), on its own dates
 """
 from __future__ import annotations
 
+import html
+import re
 from datetime import date, datetime
 from types import SimpleNamespace
 
@@ -193,13 +195,19 @@ def _open(monkeypatch, page: str, role: str, **state) -> AppTest:
     return at.run()
 
 
-def _table(at: AppTest, column: str) -> pd.DataFrame:
-    return next(d.value for d in at.dataframe if column in d.value.columns)
-
-
 def _plain(text: str) -> str:
     return str(text).replace("\u00a0", " ").replace("\u2060", "")
 
+
+def _html_grid(at: AppTest, label: str) -> dict:
+    """Booking's grid drawn as HTML (availability.grid_html, Sales' Open times for groups) as {(day, block): the
+    cell's words}, "" for a block with no row (one that has started)."""
+    [board] = [m.value for m in at.markdown if f"aria-label='{label}'" in m.value]
+    out = {}
+    for day, row in re.findall(r"<tr><th scope='row'>(.*?)</th>(.*?)</tr>", board, flags=re.S):
+        for block, words in re.findall(r"<td data-label='([^']*)'[^>]*>(.*?)</td>", row, flags=re.S):
+            out[(_plain(html.unescape(day)), _plain(html.unescape(block)))] = _plain(html.unescape(words)).strip()
+    return out
 
 
 def _cells(at: AppTest, days, code: str = "IC") -> dict:
@@ -257,12 +265,12 @@ def test_a_block_that_has_already_started_is_never_offered_in_sample_mode_either
     assert today[(WED, "12:45–2:00 PM")] != availability.STARTED
     assert not [b for b in at.button if str(b.key or "").startswith("bkc_open") and "Already" in b.label]
 
-    at = _open(monkeypatch, "sales", "Group reservations")
+    at = _open(monkeypatch, "sales", "Group reservations", sales_tab="Open times for groups")
     assert errors(at) == []
-    grid = _table(at, "12:45–2:00 PM").set_index("Day")  # Indoor Climbing's blocks, a day to a row
-    assert grid.loc["Wed Dec 9", "9:00–10:15 AM"] == grid.loc["Wed Dec 9", "10:30–11:45 AM"] == ""
-    assert grid.loc["Wed Dec 9", "12:45–2:00 PM"] != ""
-    assert grid.loc["Thu Dec 10", "9:00–10:15 AM"] != ""  # tomorrow's morning is still there
+    grid = _html_grid(at, "Open times for groups")  # Indoor Climbing's blocks, a day to a row
+    assert grid[("Wed Dec 9", "9:00–10:15 AM")] == grid[("Wed Dec 9", "10:30–11:45 AM")] == ""
+    assert grid[("Wed Dec 9", "12:45–2:00 PM")] != ""
+    assert grid[("Thu Dec 10", "9:00–10:15 AM")] != ""  # tomorrow's morning is still there
 
 
 def test_a_group_schedule_never_places_a_block_that_has_already_started(monkeypatch, sample):
@@ -316,7 +324,7 @@ def test_a_program_out_of_season_says_so_in_plain_words(monkeypatch, sample):
     assert not [d for d in at.dataframe if "Qualified staff free" in d.value.columns]
     assert not [c for c in at.caption if "already started" in c.value]
 
-    at = _open(monkeypatch, "sales", "Group reservations")
+    at = _open(monkeypatch, "sales", "Group reservations", sales_tab="Open times for groups")
     at.selectbox(key="sales_gt_prog").set_value("CC").run()
     assert errors(at) == []
     assert f"{season} Pick another program." in [_plain(i.value) for i in at.info]
@@ -334,7 +342,7 @@ def test_sales_open_times_for_groups_are_bookings_own_answer(monkeypatch, sample
         return real(*args, **kwargs)
 
     monkeypatch.setattr(availability, "_find", spy)
-    at = _open(monkeypatch, "sales", "Program manager")
+    at = _open(monkeypatch, "sales", "Program manager", sales_tab="Open times for groups")
     assert errors(at) == []
     [(key, snap, plans)] = seen
     assert key == f"{at.session_state['_rb_store_sample'].fingerprint()}-all"

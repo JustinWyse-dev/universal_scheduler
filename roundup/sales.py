@@ -14,6 +14,14 @@ import pandas as pd
 from . import config as C
 from .sources.metabase import group_stage
 
+# What an open spot's staffing says, worded for selling (the Sales page): the chip kinds of views/chips.py, in the
+# order every card says them. ✕ is No instructor only; ! needs people; ✓ ready; ? unknown.
+NO_INSTRUCTOR, NEED_PEOPLE, UNKNOWN, READY = "no_instructor", "need_people", "staffing_unknown", "ready"
+STAFFING_KINDS = (NO_INSTRUCTOR, NEED_PEOPLE, UNKNOWN, READY)
+STAFFING_MARKS = {NO_INSTRUCTOR: "✕", NEED_PEOPLE: "!", UNKNOWN: "?", READY: "✓"}
+NO_INSTRUCTOR_YET = "No instructor yet: staff it before you push it"
+HALF_WORDS = {"AM": "morning", "PM": "afternoon"}
+
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 # Plain words in the table (a table cell can hold no icon); the page's key gives each its icon.
 PUSH, ON_TRACK, ADD = "Push", "On track", "Add a session"
@@ -160,3 +168,33 @@ def returning(history: pd.DataFrame, events: pd.DataFrame, today: date) -> tuple
 
 def _month(ts) -> str:
     return f"{pd.Timestamp(ts):%b %Y}" if pd.notna(ts) else ""
+
+
+def staffing_words(kind: str, label: str = "") -> str:
+    """An open spot's staffing in words (no mark): "No instructor yet: staff it before you push it", "Needs 1 more
+    staff" (the status's own label, `label`), "Ready", "Staffing unknown"."""
+    if kind == NO_INSTRUCTOR:
+        return NO_INSTRUCTOR_YET
+    if kind == NEED_PEOPLE:
+        return label or "Needs people"
+    return "Ready" if kind == READY else "Staffing unknown"
+
+
+def ski_staffing(found: tuple[int, int] | None, half: str) -> tuple[str, str]:
+    """(kind, words) for a Salesforce ski lesson offering, from skisync.half_day_lessons' (lessons, with no
+    instructor) on the ski sheet that half day ("AM" / "PM"): "Ready: 3 lessons on the ski sheet this morning, each
+    with an instructor"; "No instructor yet on 1 of 3 sheet lessons this morning"; "Staffing unknown: the ski sheet
+    doesn't reach this day yet" (None) or "Staffing unknown: no lessons on the ski sheet this morning" (0)."""
+    word = HALF_WORDS.get(half, "half day")
+    if found is None:
+        return UNKNOWN, "Staffing unknown: the ski sheet doesn't reach this day yet"
+    lessons, short = found
+    if not lessons:
+        return UNKNOWN, f"Staffing unknown: no lessons on the ski sheet this {word}"
+    if short:
+        if lessons == 1:
+            return NO_INSTRUCTOR, f"No instructor yet on the sheet lesson this {word}"
+        return NO_INSTRUCTOR, f"No instructor yet on {short} of {lessons} sheet lessons this {word}"
+    if lessons == 1:
+        return READY, f"Ready: 1 lesson on the ski sheet this {word}, with an instructor"
+    return READY, f"Ready: {lessons} lessons on the ski sheet this {word}, each with an instructor"
