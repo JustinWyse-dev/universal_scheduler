@@ -437,7 +437,7 @@ def test_back_on_a_shift_the_offers_made_while_it_was_open_close(planner_view):
     assert [(t.title, t.info) for t in picks(db, STAFF, "ash-cedar")] == [
         ("Pick up Archery · Open Group", False), ("Filled: Archery · Pat Group", True)]
     log = db.rows("audit_log").iloc[-1]
-    assert log["summary"].startswith("Closed the offer of AR - Pat Group: it was filled another way")
+    assert log["summary"].startswith("Closed the offer of Archery · Pat Group: it was filled another way")  # in words
     # A manager's still-open offer for a need filled since reads as filled, with nothing to withdraw.
     db.add("assignments", PM, "Sky on the open group", event_id="open", kind="staff", value="sky-larch",
            status="published", created_by_role=PM)

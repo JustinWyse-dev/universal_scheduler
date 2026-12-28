@@ -319,8 +319,10 @@ def test_assign_all_reviews_each_best_fit_saves_one_that_breaks_a_rule_as_a_draf
     rows = callout.review_rows(ctx, ["m", "f"])
     assert [(r["event_id"], r["asg"]["value"]) for r in rows] == [("m", "sky-larch"), ("f", "sky-larch")]
     assert not rows[0]["conflict"] and rows[1]["conflict"]
+    # Why each is the one used, in the ranking's words (fixes.why_line), between who and what it breaks.
+    assert rows[0]["why"].startswith("Instructor · ") and "of 3 hours this week" in rows[0]["why"]
     assert callout.review_line(rows[0]).replace("\u00a0", " ") == \
-        "Sky L. on Archery, Thu Dec 17, 9:00 AM · breaks nothing"
+        f"Sky L. on Archery, Thu Dec 17, 9:00 AM · {rows[0]['why']} · breaks nothing"
     assert "⚠︎ Breaks: " in callout.review_line(rows[1])
     assert callout.breaks_words(1) == "1 would break a rule: it will be saved as a draft."
     callout._save_all(ctx, "pat-ember", ["m", "f"], True)

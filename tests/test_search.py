@@ -324,7 +324,7 @@ def test_who_is_free_comes_first_on_the_day_and_program_asked_about():
         "free", "Who's free on Sat Dec 19 in Recreation", date(2026, 12, 19), "Recreation")
     assert free.what == "Open needs" and rest and rest[0].kind == "date"  # then the day itself, as before
     free = find_as("who can cover pickleball tomorrow?", pm)[0]
-    assert (free.title, free.program) == ("Who's free tomorrow in Pickleball (PB)", "PB")
+    assert (free.title, free.program) == ("Who's free tomorrow in Pickleball", "PB")
     free = find_as("available equestrian", Viewer(LEAD))[0]
     assert (free.title, free.day) == ("Who's free today in Equestrian", TODAY)  # no day: today
     assert find_as("free", Viewer(LEAD))[0].title == "Who's free today"  # Leadership: any program

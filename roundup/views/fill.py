@@ -51,6 +51,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import assistant, catalog, fixes, icons, people, places, planning, readiness, rules, skicover, ui
+from .. import config as C
 from .. import needs as needs_mod
 from .. import store as rstore
 from . import assign, day_panel
@@ -63,6 +64,7 @@ OK, WARN, INFO = "✔︎", "⚠︎", "ⓘ"
 SKIP_STATUS = ("cancelled", "estimate")  # an estimate is a guess at a group: nobody goes on it yet
 BACK_TODO = "todo"          # open_fill's `back` when To do opened it: only then "Back to To do"
 PICKED = "✓ Picked"
+WAIT_WORDS = "Finding who could take it…"  # a wait over half a second names what it works out (st.spinner)
 OVER = "Over hours"
 SKI_TAIL = "Write it on the ski sheet too."
 MUST_RULES = ("ski_aud_08", "ski_aud_09")  # a ski lesson's must-rules (views/ski_cover.pick_problems)
@@ -217,12 +219,30 @@ def need_label(ctx: ui.Context, need: dict) -> tuple[str, str]:
     return readiness.ICONS[readiness.NEEDS], (f"Needs a {kind}" if n == 1 else f"Needs {n} {kind}s")
 
 
+def when_words(ev) -> str:
+    """The booking's day and time for the top line: 'Sat Dec 19, 10:30 AM–12:00 PM' (assign.when); an all-day
+    booking 'Sat Dec 19 · All day', one over several days 'Sat Dec 19 to Mon Dec 21' (all day), or with its times
+    'Sat Dec 19, 3:00 PM to Mon Dec 21, 11:00 AM'. Never '12:00 AM–12:00 AM'."""
+    evd = _d(ev)
+    start, end = pd.Timestamp(evd["start"]), pd.Timestamp(evd["end"])
+    midnight = start == start.normalize() and end == end.normalize() and end > start
+    if bool(evd.get("all_day")) or midnight:
+        last = (end - pd.Timedelta(days=1)) if end == end.normalize() and end > start else end
+        if last.date() <= start.date():
+            return f"{start:%a %b} {start.day} · All day"
+        return f"{start:%a %b} {start.day} to {last:%a %b} {last.day}"
+    if end.date() > start.date() and not (end == end.normalize() and end - start <= pd.Timedelta(days=1)):
+        return (f"{start:%a %b} {start.day}, {rules.fmt_time(start)} to {end:%a %b} {end.day}, "
+                f"{rules.fmt_time(end)}")
+    return assign.when(evd)
+
+
 def top_words(ctx: ui.Context, ev, need: dict | None) -> list[str]:
     """The top line's parts, in order: the booking in words (readiness.named_title), its day and time, then the
     need with its mark and why ("✕ No instructor: Indy T. can't make it."); without a need, the first two only.
     Never a reason: only that someone can't make it or is on time off."""
     evd = _d(ev)
-    parts = [readiness.named_title(evd) or str(evd.get("title") or ""), assign.when(evd)]
+    parts = [readiness.named_title(evd) or str(evd.get("title") or ""), when_words(evd)]
     if need is not None:
         mark, words = need_label(ctx, need)
         why = str(need.get("why") or "").strip()
@@ -858,7 +878,37 @@ CSS = """
   bottom: -2rem; z-index: 10; }
 [data-testid="stDialog"] .st-key-rb_fill_footer { background: var(--rb-card, #fff);
   border-top: 1px solid var(--rb-border); padding: .45rem 0 2.3rem 0; margin: .3rem 0 -2rem 0; }
+/* A phone (or extra-large text): one row of short labels, no icons, each button sharing the row (compact), whole
+   words never cut: a label keeps its own width and the buttons share what's left. */
+[class*="st-key-rb_fill_footc_"] { flex-wrap: nowrap !important; gap: 6px !important; }
+[class*="st-key-rb_fill_footc_"] > [data-testid="stElementContainer"] { flex: 1 1 auto !important; width: auto !important;
+  min-width: max-content !important; }
+[class*="st-key-rb_fill_footc_"] button { width: 100%; padding-left: 8px !important; padding-right: 8px !important; }
+[class*="st-key-rb_fill_footc_"] [data-testid="stMarkdownContainer"] { min-width: max-content; }
+[class*="st-key-rb_fill_footc_"] button p { white-space: nowrap; font-size: .9em; }
+[class*="st-key-rb_fill_footc_"] button span:has(> [data-testid="stIconMaterial"]),
+[class*="st-key-rb_fill_footc_"] button [data-testid="stIconMaterial"] { display: none !important; }
+/* Wider than a phone (extra-large text on a computer): the buttons keep their own width, the yes first. */
+@media (min-width: 641px) {
+  [class*="st-key-rb_fill_footc_"] > [data-testid="stElementContainer"] { flex: 0 0 auto !important; }
+  [class*="st-key-rb_fill_footc_"] button { padding-left: 1rem !important; padding-right: 1rem !important; }
+}
+/* On a phone the pop-up gives its words more of the screen (its sides were 1.5rem each), so the footer's one row
+   fits at extra-large text too. */
+@media (max-width: 640px) {
+  [data-testid="stDialog"] section[role="dialog"]:has(.st-key-rb_fill_footer) > div { padding-left: .85rem;
+    padding-right: .85rem; }
+}
 """
+
+# The footer's short labels on a phone or with extra-large text (compact): one row, about 120 px at 375 px.
+SHORT_PUBLISH, SHORT_DRAFT, SHORT_DRAFT_ANYWAY, SHORT_CANCEL = "Publish", "Save draft", "Save draft anyway", "Cancel"
+
+
+def compact() -> bool:
+    """A phone, or extra-large text: the pop-up's footer is one row with short labels (Publish, Save draft, Cancel),
+    so it keeps the booking on screen (it stacked three rows, about 235 px of a phone's 812)."""
+    return ui.is_phone() or ui.text_scale() >= 1.5
 
 
 def _rows(ctx: ui.Context, ev, need: dict, found: list[dict], key: str, picked: str) -> None:
@@ -974,8 +1024,11 @@ def _footer(ctx: ui.Context, ev, need: dict, c: dict, key: str) -> None:
     repl = need.get("replaces") or ""
     what = (c.get("full") or c["name"]) + (f" instead of {_name(ctx, kind, repl, short=False)}" if repl else "")
     title = ui.title_words(evd, ctx) or str(evd["title"])  # in words, as Your changes reads it back
-    summary = f"{what} on {title} ({assign.when(evd)})"
+    summary = f"{what} on {title} ({when_words(evd)})"
     args = (ctx, c["row"], summary, what, title, key)
+    if compact():
+        _compact_footer(ctx, c, key, args, summary)
+        return
     with st.container(key="rb_fill_footer"):
         assign.show_done(f"{key}-said")  # a refusal, where the buttons are
         with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_fill_foot_{key}"):
@@ -989,8 +1042,44 @@ def _footer(ctx: ui.Context, ev, need: dict, c: dict, key: str) -> None:
                 st.markdown(f"<span class='rb-muted'>{WARN} Breaks {html.escape(ui.keep_together(rules_broken))}: "
                             "a conflict.</span>", unsafe_allow_html=True, width="content")
             else:
-                assign.save_buttons(ctx, c["row"], summary, what, str(evd["title"]), key, 0, on_save=_save)
+                assign.save_buttons(ctx, c["row"], summary, what, title, key, 0, on_save=_save)
             st.button("Cancel", key=f"{key}-cancel", type="tertiary", icon=":material/close:", on_click=_cancel,
+                      help="Closes this and saves nothing.")
+
+
+def _compact_footer(ctx: ui.Context, c: dict, key: str, args: tuple, summary: str) -> None:
+    """The footer on a phone or with extra-large text (compact): the rule a conflict breaks said above it, then one
+    row of short labels, their icons hidden (the room is for the words), the yes first: Publish, Save draft, Cancel
+    (only "Save draft anyway" with a conflict). The same keys, callbacks and spoken names as the full footer (assign.save_buttons), so a
+    screen reader still hears "Assign and publish: …"."""
+    with st.container(key="rb_fill_footer"):
+        assign.show_done(f"{key}-said")  # a refusal, where the buttons are
+        if c["conflict"]:
+            rules_broken = ", ".join(r for r, conflict in zip(c["new"]["rule"], c["new"]["severity"])
+                                     if conflict == "conflict")
+            st.markdown(f"<span class='rb-muted'>{WARN} Breaks {html.escape(ui.keep_together(rules_broken))}: "
+                        "a conflict.</span>", unsafe_allow_html=True)
+        with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_fill_footc_{key}"):
+            if c["conflict"]:
+                st.button(SHORT_DRAFT_ANYWAY, key=f"{key}-add", type="secondary",
+                          on_click=_save, args=(*args, False),
+                          help="It breaks a conflict, so it waits as a draft: only people who plan see it until "
+                               "it's fixed and published on Assignments → Drafts.")
+                ui.name_button(f"{key}-add", f"Save as a draft anyway: {summary}")
+            elif ctx.can("publish"):
+                ui.action_button("publish", SHORT_PUBLISH, f"{key}-publish", f"Assign and publish: {summary}",
+                                 help="Puts it on everyone's Home and the Calendar now, and on the TV board within "
+                                      f"{C.TV_REFRESH_SECONDS} seconds.", on_click=_save, args=(*args, True))
+                st.button(SHORT_DRAFT, key=f"{key}-add", on_click=_save,
+                          args=(*args, False),
+                          help="Only people who plan see a draft until it's published on Assignments → Drafts.")
+                ui.name_button(f"{key}-add", f"Save as a draft: {summary}")
+            else:
+                st.button(SHORT_DRAFT, key=f"{key}-add", type="primary", on_click=_save,
+                          args=(*args, False),
+                          help="Drafts show only to people who plan; publish them on Assignments → Drafts.")
+                ui.name_button(f"{key}-add", f"Save as a draft: {summary}")
+            st.button(SHORT_CANCEL, key=f"{key}-cancel", type="tertiary", on_click=_cancel,
                       help="Closes this and saves nothing.")
 
 
@@ -1107,8 +1196,9 @@ def draw(ctx: ui.Context, asked: dict) -> None:
     chosen_row = None
     if need is not None:
         pick, hit = str(asked.get("pick") or ""), str(asked.get("hit") or "")
-        found_picks = picks(ctx, ev, need, pick, hit)
-        more, left = rest(ctx, ev, need, pick, hit)
+        with st.spinner(WAIT_WORDS):  # drawn only past half a second: a quick answer never flashes it
+            found_picks = picks(ctx, ev, need, pick, hit)
+            more, left = rest(ctx, ev, need, pick, hit)
         chosen = st.session_state.get(f"{key}-pick") or pick or next(
             (c["value"] for c in found_picks if c.get("best")), "")
         chosen_row = next((c for c in found_picks if c["value"] == chosen), None)

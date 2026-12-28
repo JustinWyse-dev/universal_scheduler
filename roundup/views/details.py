@@ -16,7 +16,8 @@ draw(ctx, ev, key=, page=) is the body of the Details pop-up for one booking, in
 4. History in Roundup: Roundup's own changes to it, newest first, one line per click, with Undo where it still
    works (roundup/changes.py, views/changes_view.py).
 5. One row of buttons (ui._booking_actions: Find an instructor, Change this booking, Offer this shift, Mark … out),
-   then, for a planner, "Where this comes from" folded.
+   then, for a planner, "Where this comes from" folded. On its own in the pop-up, "Where this comes from" comes
+   first and the buttons last, in a footer that stays on screen at the pop-up's bottom (footer).
 
 many(ctx, ids, heading=, key=) lists several bookings, each row leading with its day ("Thu Dec 24 · 10:30 AM ·
 Archery · Sample Charter Academy · ✓ Ready"); a row opens that booking's Details in the pop-up's place, with "Back
@@ -34,6 +35,7 @@ import streamlit as st
 from .. import config as C
 from .. import changes as changes_mod
 from .. import fixes, people, planning, readiness, rules, skidays, ui, words
+from .. import store as rstore_mod
 from . import changes_view
 
 DIALOG = "_rb_dialog"      # the Details pop-up's ask (as ui opens it): {"ids", "page", "heading"} (+ "back" here)
@@ -46,6 +48,7 @@ DOTS_UP_TO = 12            # "●●○" for up to this many volunteer spots; pa
 # The parts, in order, each marked data-part on its first element (tests/test_details_one.py compares them).
 PARTS = ("status", "todo", "facts", "history", "source")
 TODO_WORDS = "What to do"
+FIT_WAIT = "Working out the best fit…"  # a wait over half a second names what it works out (st.spinner)
 HISTORY_WORDS = "History in Roundup"
 SOURCE_WORDS = "Where this comes from"
 
@@ -65,6 +68,21 @@ CSS = """
 [class*="st-key-rb_dt_actions_"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-rb_markout_"]),
 [class*="st-key-rb_dt_actions_"] [class*="st-key-rb_fill_btns_"],
 [class*="st-key-rb_dt_actions_"] [class*="st-key-rb_markout_"] { display:contents; }
+/* Details on its own in the pop-up: its buttons in a footer at the pop-up's bottom, under a line. On a screen wider
+   than a phone's it stays on screen (as Fill this booking's rb_fill_footer); on a phone, where its buttons stack one
+   to a row, it would cover the booking, so it is the pop-up's last part. A footer with nothing in it takes no room. */
+[data-testid="stDialog"] [class*="st-key-rb_dt_footer_"] { background: var(--rb-card, #fff);
+  border-top: 1px solid var(--rb-border); padding: .45rem 0 0 0; margin: .3rem 0 0 0; }
+[data-testid="stDialog"] [class*="st-key-rb_dt_footer_"]:not(:has(button, a)) { border-top: 0; padding: 0; margin: 0; }
+@media (min-width: 641px) {
+  [data-testid="stDialog"] div:has([class*="st-key-rb_dt_footer_"]) { overflow: visible !important; }
+  [data-testid="stDialog"] div:has(> [role="dialog"]):has([class*="st-key-rb_dt_footer_"]) { overflow: clip !important; }
+  [data-testid="stDialog"] section[role="dialog"]:has([class*="st-key-rb_dt_footer_"]):focus { outline: none; }
+  [data-testid="stDialog"] [data-testid="stLayoutWrapper"]:has(> [class*="st-key-rb_dt_footer_"]) { position: sticky;
+    bottom: -2rem; z-index: 10; }
+  [data-testid="stDialog"] [class*="st-key-rb_dt_footer_"]:has(button, a) { padding-bottom: 2.3rem;
+    margin-bottom: -2rem; }
+}
 @media (max-width: 640px) {
   [class*="st-key-rb_dt_actions_"] [data-testid="stElementContainer"] { flex:1 1 100% !important; width:100% !important;
     max-width:100% !important; }
@@ -284,13 +302,17 @@ def _people_todo(ctx: ui.Context, ev, key: str, fit: bool) -> None:
     Assign and publish, Save as a draft), the rest folded under "Other choices", each with Assign. A role that
     plans but doesn't assign sees who is free, in a short table."""
     from .. import needs as needs_mod
-    ranked = _ranked(ctx, ev)
+    with st.spinner(FIT_WAIT):  # drawn only past half a second: a quick answer never flashes it
+        ranked = _ranked(ctx, ev)
     if not ranked:
         st.caption("How to fix: nobody qualified is free for that whole block without breaking a staff rule "
                    "(double-booking, weekly hours, days off). Ask a flex or on-call instructor, or move the lesson.")
         return
     to_come = pd.Timestamp(ev["start"]) >= pd.Timestamp(ui.today(ctx))
-    best = (fit and ctx.can("assignments") and ctx.store is not None and to_come and ui._best_fit(ctx, ev, key))
+    best = False
+    if fit and ctx.can("assignments") and ctx.store is not None and to_come:
+        with st.spinner(FIT_WAIT):
+            best = ui._best_fit(ctx, ev, key)
     if best:
         others = ranked[:6]
         with st.expander(f"Other choices ({ui.plural(len(ranked), 'person', 'people')} free then)"):
@@ -316,9 +338,56 @@ VOLUNTEERS_FIX = ("<strong>How to fix:</strong> the volunteer team fills volunte
                   "who pick them up on Home.")
 
 
-def _volunteers_todo() -> None:
-    """How a volunteer spot gets filled (the status line says how many; the button row asks the volunteer team)."""
+ASK_TEAM_WORDS = rstore_mod.ASK_TEAM  # "Ask the volunteer team to offer it": a program manager's or Leadership's ask, in
+# the words the offer pop-up and Open needs use (store.needs_sign_off)
+OFFER_VOLUNTEERS_WORDS = "Offer this shift to volunteers"  # the volunteer team's own offer is its yes
+
+
+def volunteer_ask(ctx: ui.Context, ev) -> str:
+    """The words of the volunteer ask this role may make for a booking still to come that is short of volunteers:
+    "Ask the volunteer team to offer it" for a program manager or Leadership (their offer waits for the team's yes), "Offer this
+    shift to volunteers" for the volunteer team; "" when there is none (a draft, a booking gone by, a role that can't
+    offer it). The ask is Open needs' (?offer=), as Details' button row has it: never Prepare files or HandsOn
+    Connect."""
+    from .. import offers
+    from .. import store as rstore
+    if ui.PAGES.get("needs") is None or pd.Timestamp(ev["start"]) < pd.Timestamp(ui.today(ctx)):
+        return ""
+    if not any(k == "volunteers" for k, _ in offers.offerable(ev)) or not rstore.can_offer(ctx.view.role,
+                                                                                           "volunteers"):
+        return ""
+    return ASK_TEAM_WORDS if rstore.needs_sign_off(ctx.view.role, "volunteers") else OFFER_VOLUNTEERS_WORDS
+
+
+def _volunteers_todo(ctx: ui.Context, ev, key: str) -> None:
+    """How a volunteer spot gets filled (the status line says how many), with the ask right under it, in reach
+    above the facts (volunteer_ask: "Ask the volunteer team to offer it")."""
     st.markdown(VOLUNTEERS_FIX, unsafe_allow_html=True)
+    ask = volunteer_ask(ctx, ev)
+    if ask:
+        with st.container(key=f"rb_dt_vol_ask_{ui.wkey(key, ev['event_id'])}"):
+            st.page_link(ui.PAGES["needs"], label=ask, icon=":material/campaign:",
+                         query_params={"offer": str(ev["event_id"])})
+
+
+def todo_kind(ctx: ui.Context, ev) -> str:
+    """Which part What to do leads with for a role that plans: "ski" (a ski sheet lesson's own lists), "people" (an
+    instructor or staff to find), "volunteers", "horse", or "" (only its hits, or nothing)."""
+    from . import ski_cover
+    st_ = ctx.status(ev)
+    ski = ski_cover.is_sheet_lesson(ctx, ev)
+    if ski and (st_.rule_id in ("need_instructor", "need_staff")
+                or bool(ski_cover.problems(ctx, ev)) or bool(ski_cover.checks(ctx, ev))):
+        return "ski"
+    if not ski and st_.rule_id in ("need_instructor", "need_staff"):
+        return "people"
+    return {"need_volunteers": "volunteers", "need_horse": "horse"}.get(st_.rule_id, "")
+
+
+def volunteer_ask_in_todo(ctx: ui.Context, ev) -> bool:
+    """Whether Details drew the volunteer ask in What to do (a role that plans, a booking short of volunteers, an
+    ask this role may make): Details' button row (ui._booking_actions) then leaves out its own copy."""
+    return bool(ui.plans_here(ctx) and todo_kind(ctx, ev) == "volunteers" and volunteer_ask(ctx, ev))
 
 
 def _how_to_fix(ctx: ui.Context, hit: dict) -> None:
@@ -373,11 +442,9 @@ def what_to_do(ctx: ui.Context, ev, key: str, *, fit: bool, v: pd.DataFrame, a: 
     from . import ski_cover
     st_ = ctx.status(ev)
     ski = ski_cover.is_sheet_lesson(ctx, ev)
-    ski_more = ski and (st_.rule_id in ("need_instructor", "need_staff")
-                        or bool(ski_cover.problems(ctx, ev)) or bool(ski_cover.checks(ctx, ev)))
-    people_need = not ski and st_.rule_id in ("need_instructor", "need_staff")
-    anything = (people_need or ski_more or st_.rule_id in ("need_volunteers", "need_horse")
-                or not v.empty or not a.empty)
+    kind = todo_kind(ctx, ev)
+    ski_more, people_need = kind == "ski", kind == "people"
+    anything = bool(kind) or not v.empty or not a.empty
     if fit:
         ui._fit_said(ctx, ev, key)  # what its best fit's button just did, even once it needs no one
         if ski and not ski_more:
@@ -392,9 +459,9 @@ def what_to_do(ctx: ui.Context, ev, key: str, *, fit: bool, v: pd.DataFrame, a: 
         ski_cover.details(ctx, ev, key, fit)  # its must-rule problems and checks, then Who could cover
     elif people_need:
         _people_todo(ctx, ev, key, fit)
-    elif st_.rule_id == "need_volunteers":
-        _volunteers_todo()
-    elif st_.rule_id == "need_horse":
+    elif kind == "volunteers":
+        _volunteers_todo(ctx, ev, key)
+    elif kind == "horse":
         st.markdown(f"<strong>How to fix:</strong> {ui.plural(st_.count, 'more horse')} needed. "
                     "The Horses tab on the Equestrian page shows which horses are free.", unsafe_allow_html=True)
     # A conflict: What to do starts with its fix, since the status line above already names it (cp3a #37); the
@@ -514,13 +581,19 @@ def notes_left(ctx: ui.Context, ev, *, teaching: bool, horses: bool) -> str:
     return people.shown_notes(left, ctx.roster, ctx.volunteer_names_ok, plans=ctx.plans)
 
 
+SALESFORCE_ROW = ""  # the label of the line under When that gives Salesforce's time: none, it says it itself
+
+
 def fact_rows(ctx: ui.Context, ev) -> list[tuple[str, str]]:
     """Details' facts as (label, words), in order; a row with no words is left out where it's drawn."""
     named = ui.who(ev, ctx, short=False)
     rows = [("When", ui.when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]
-    sf = skidays.salesforce_line(ev, ctx.snap)  # a ski sheet lesson Salesforce has at another time: one quiet row
+    # A ski sheet lesson Salesforce has at another time: "Salesforce says 12:30 PM." right under When, a line of its
+    # own with no label of its own (owner, Dec 23, 2026: the sheet's time everywhere, Salesforce's in Details and the
+    # Audit); nothing when they agree.
+    sf = skidays.salesforce_line(ev, ctx.snap)
     if sf:
-        rows.insert(1, ("In Salesforce", sf))
+        rows.insert(1, (SALESFORCE_ROW, sf))
     staffing, total = ui._staff_rows(ev, ctx, named["teach"])
     rows += staffing
     teaching = any(v for _, v in staffing)  # the Teaching row says who is on it (away ones counted)
@@ -713,6 +786,16 @@ def history(ctx: ui.Context, ev, key: str) -> None:
 # ---------------------------------------------------------------------------
 # 5. The buttons, and where it comes from
 # ---------------------------------------------------------------------------
+FOOTER = "rb_dt_footer_"  # the key of the footer Details keeps its buttons in when it is shown on its own
+
+
+def footer(ctx: ui.Context, ev, key: str) -> None:
+    """Details on its own in the pop-up: its one row of buttons (actions) in a footer that stays on screen at the
+    pop-up's bottom, under everything else, so they are in reach however long the booking's details run."""
+    with st.container(key=f"{FOOTER}{ui.wkey(key, ev['event_id'])}"):
+        actions(ctx, ev, key)
+
+
 def actions(ctx: ui.Context, ev, key: str) -> None:
     """One row of buttons, as the role may: Find an instructor (or whatever it needs), Change this booking, Offer
     this shift, Mark … out (ui._booking_actions); Ask Salesforce for a change; the program's own schedule."""
@@ -813,6 +896,11 @@ def draw(ctx: ui.Context, ev, *, key: str = "", page: str = "", fit: bool = True
         yours(ctx, ev, key, v=v)
     facts(ctx, ev, key)
     history(ctx, ev, key)
+    if fit:  # on its own in the pop-up: the buttons last, in a footer that stays on screen (footer)
+        if planner:
+            source(ctx, ev, key)
+        footer(ctx, ev, key)
+        return
     actions(ctx, ev, key)
     if planner:
         source(ctx, ev, key)
