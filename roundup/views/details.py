@@ -245,7 +245,9 @@ def status_words(ctx: ui.Context, ev, *, planner: bool, conflicts: list[dict] | 
     out = [" · ".join(x for x in first if x)] if first else []
     if conflicts:
         hit = conflicts[0]
-        said = named_words(ctx, clash.headline(hit, ctx.by_id), hit) if planner else str(hit.get("rule") or "")
+        said = (named_words(ctx, clash.headline(hit, ctx.by_id, names=clash.staff_names(ctx.snap.staff),
+                                                resources=ctx.snap.resources), hit)
+                if planner else str(hit.get("rule") or ""))
         more = f" (and {ui.plural(len(conflicts) - 1, 'more')})" if len(conflicts) > 1 else ""
         out.append(f"\u26a0\ufe0e Conflict: {_sentence(said)}{more}")
     elif ski_conflict:

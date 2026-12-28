@@ -1463,7 +1463,9 @@ def _frame_css() -> str:
     the main styles), and its links' row holds a link's height while the links load (a placeholder twice as tall
     stood there, and everything under the strip moved up 20px when they arrived): a link is its line of text
     (1.72rem) and 2px above and below, less the .375rem Streamlit takes back on each side, and at least 44px tall
-    on a touch screen (access.TARGETS_CSS does the same for bigger targets). No comments in the CSS itself: this
+    on a touch screen (access.TARGETS_CSS does the same for bigger targets). The bar is fixed over the page, so the
+    page's scroller (stMain) and the document keep its height as scroll padding: a control the keyboard brings into
+    view stops just under the bar, never under it (WCAG 2.2, focus not obscured). No comments in the CSS itself: this
     block is plain text, sent on one line."""
     run = '[data-testid="stStatusWidgetRunningIcon"]'
     cat = f'html:not(:has(.{CALM})):has({run}) header[data-testid="stHeader"]'
@@ -1490,6 +1492,7 @@ header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(-
 [data-testid="stSidebarContent"] {{ padding-top: .85rem; scrollbar-gutter: auto !important; }}
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] code {{ white-space: nowrap; }}
 [data-testid="stMain"] {{ scrollbar-gutter: stable; }}
+html, [data-testid="stMain"] {{ scroll-padding-top: calc(var(--rb-bar) + .5rem); }}
 .st-key-rb_strip {{ padding:.3rem .6rem; margin:-.35rem 0 .5rem 0; border:1px solid transparent; border-left-width:6px; }}
 .st-key-rb_strip [data-testid="stMarkdownContainer"] p {{ margin:0; }}
 .st-key-rb_strip button {{ min-height:2.25rem !important; padding:.15rem .7rem !important; }}
@@ -1596,6 +1599,11 @@ h1, h2, h3, h4, h5, h6, .rb-heading {{ font-family: {C.HEADING_FONT_STACK} !impo
 h1 {{ font-size: 2.1rem !important; padding-top: .2rem !important; }}
 .stButton button, .stDownloadButton button, .stLinkButton a, .stFormSubmitButton button {{
   font-family: {C.HEADING_FONT_STACK}; font-weight: 700; letter-spacing: .03em; border-radius: 8px; }}
+/* Targets at least 24 px (WCAG 2.2 target size). Streamlit's help mark beside a label is a 16 px button: its target
+   grows to 24 px and its margins give the room back, so the mark and the label beside it stay where they were. A
+   radio's choices, one above the other, are each 24 px tall at least. */
+[data-testid="stTooltipHoverTarget"] > button:not([data-testid]) {{ min-width:24px; min-height:24px; margin:-4px; }}
+[data-testid="stRadio"] label:has(input[type="radio"]) {{ min-height:24px; }}
 /* Icons: Material Symbols (already loaded by Streamlit), never emoji. Typographic marks draw as text too. */
 html, body {{ font-variant-emoji: text; }}
 .rb-ms {{ font-family:'Material Symbols Rounded'; font-weight:normal; font-style:normal; font-size:1.15em; line-height:1;
@@ -1649,7 +1657,7 @@ html, body {{ font-variant-emoji: text; }}
   font-weight:700; border:2px solid var(--rb-muted); color:var(--rb-ink); background:var(--rb-chip_bg);
   white-space:nowrap; font-family:{C.BODY_FONT_STACK}; letter-spacing:0; }}
 .rb-chip-approved {{ border-color:{C.GREEN}; }}
-.rb-chip-proposed {{ border-style:dashed; border-color:var(--rb-heading); }}
+.rb-chip-proposed {{ border-color:var(--rb-heading); }}
 .rb-chip-declined, .rb-chip-missing {{ border-color:var(--rb-ink); }}
 .rb-chip-replaced {{ border-style:dotted; color:var(--rb-muted); }}
 .rb-summary {{ background:var(--rb-surface); border-radius:8px; padding:.5rem .8rem; margin:.3rem 0 .7rem 0;
@@ -1669,7 +1677,7 @@ html, body {{ font-variant-emoji: text; }}
 .rb-board tr.rb-is-today .rb-name {{ box-shadow: inset 4px 0 0 var(--rb-heading); }}
 .rb-cov-cell {{ display:inline-block; min-width:2.2rem; padding:.1rem .35rem; border-radius:6px; font-weight:700; }}
 .rb-cov-none {{ border:2px solid var(--rb-accent); color:var(--rb-ink); }}
-.rb-cov-low {{ border:2px dashed var(--rb-heading); color:var(--rb-ink); }}
+.rb-cov-low {{ border:2px solid var(--rb-heading); color:var(--rb-ink); }}
 .rb-cov-ok {{ background:var(--rb-surface); color:var(--rb-heading); border:1px solid var(--rb-border); }}
 /* KPI tiles (Home) */
 .rb-kpis {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(10.5rem, 1fr)); gap:.6rem; margin:.2rem 0 .9rem 0; }}
@@ -1898,9 +1906,12 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-status {{ display:inline-block; padding:.02rem .45rem; border-radius:4px; font-size:.78rem; font-weight:700;
   border:2px solid var(--rb-heading); color:var(--rb-heading); background:var(--rb-chip_bg); margin-right:.3rem;
   white-space:normal; max-width:100%; }}
-.rb-status-hold, .rb-status-request {{ border-style:dashed; }}
+/* A hold or a request: striped, with a solid edge, as on the Calendar (dashed is a conflict's alone). */
+.rb-status-hold, .rb-status-request {{ border-style:solid;
+  background:repeating-linear-gradient(135deg, var(--rb-chip_bg) 0 4px, var(--rb-card) 4px 8px); }}
+.rb-status-request .rb-ms {{ font-size:1em; vertical-align:-.15em; }}
 .rb-status-draft, .rb-status-estimate {{ border-style:dotted; color:var(--rb-muted); border-color:var(--rb-muted); }}
-.rb-status-cancelled {{ text-decoration: line-through; color:var(--rb-muted); border-color:var(--rb-muted); }}
+.rb-status-cancelled {{ color:var(--rb-muted); border-color:var(--rb-muted); }}
 .rb-line {{ padding:.15rem 0; line-height:1.55; }}
 .rb-muted {{ color:var(--rb-muted); }}
 .rb-alert {{ border-left:5px solid var(--st-conflict-border); padding:.15rem .7rem; margin:.25rem 0 .45rem 0; }}
@@ -2112,8 +2123,10 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
   font-weight:400 !important; letter-spacing:0 !important; }}
 [class*="st-key-evb-"] button p {{ font-size:.8rem !important; line-height:1.3; white-space:normal; text-align:left; }}
 [class*="st-key-evb-"] button:hover {{ filter: brightness(.97); }}
-[class*="st-key-evb-"][class*="-p-"] button {{ border-style:dashed !important; background-image:
+/* On hold or requested: striped, with a solid edge (dashed is a conflict's alone); a draft or an estimate dotted. */
+[class*="st-key-evb-"][class*="-p-"] button {{ border-style:solid !important; background-image:
   repeating-linear-gradient(135deg, transparent 0 6px, rgba(127,127,127,.14) 6px 12px) !important; }}
+[class*="st-key-evb-"][class*="-d-"] button {{ border-style:dotted !important; }}
 [class*="st-key-evb-"][class*="-x-"] button p {{ text-decoration: line-through; opacity:.75; }}
 /* Readiness (roundup/readiness.py; colors in roundup/theme.py). Red and orange take the whole card;
    ready and unknown stay quiet on the page's card color and keep the calendar's bar on the left. */
@@ -2131,8 +2144,8 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
   border-bottom:1px solid var(--st-ready-border) !important; }}
 [class*="st-key-evb-"][class*="-su-"] button, [class*="st-key-evb-"][class*="-suk-"] button {{
   background:var(--rb-card) !important; color:var(--rb-ink) !important;
-  border-top:1px dashed var(--st-unknown-border) !important; border-right:1px dashed var(--st-unknown-border) !important;
-  border-bottom:1px dashed var(--st-unknown-border) !important; }}
+  border-top:1px solid var(--st-unknown-border) !important; border-right:1px solid var(--st-unknown-border) !important;
+  border-bottom:1px solid var(--st-unknown-border) !important; }}
 [class*="st-key-evb-"][class*="-sx-"] button {{ background:var(--st-cancelled-fill) !important;
   color:var(--st-cancelled-text) !important; border-color:var(--st-cancelled-border) !important; }}
 [class*="st-key-evb-"][class*="-srk-"] button, [class*="st-key-evb-"][class*="-sok-"] button,
@@ -2147,11 +2160,11 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 .rb-st-needs {{ background:var(--st-needs-fill); color:var(--st-needs-text); border-color:var(--st-needs-border); }}
 .rb-st-ready {{ background:transparent; color:var(--st-ready-mark); border-color:var(--st-ready-border);
   font-weight:600; }}
-.rb-st-unknown {{ background:transparent; color:var(--rb-muted); border:1.5px dashed var(--st-unknown-border); font-weight:600; }}
+.rb-st-unknown {{ background:transparent; color:var(--rb-muted); border:1.5px solid var(--st-unknown-border); font-weight:600; }}
 .rb-st-cancelled {{ background:var(--st-cancelled-fill); color:var(--st-cancelled-text);
-  border-color:var(--st-cancelled-border); text-decoration:line-through; }}
+  border-color:var(--st-cancelled-border); }}
 .rb-st-conflict {{ background:var(--st-conflict-fill); color:var(--st-conflict-text);
-  border-color:var(--st-conflict-border); }}
+  border-color:var(--st-conflict-border); border-style:dashed; }}
 /* "What needs fixing" in Details: a box with its status's edge (not .rb-fix, the plain "Suggested fix" line). */
 .rb-fixbox {{ border:1px solid var(--rb-border); border-left:6px solid var(--st-unknown-border); border-radius:8px;
   padding:.5rem .75rem; margin:.4rem 0 .6rem; display:flex; flex-direction:column; gap:.25rem; }}
@@ -2168,7 +2181,7 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 .rb-empty {{ font-size:.8rem; padding:.2rem 0; }}
 .rb-pagehint {{ color:var(--rb-muted); margin:0 0 .35rem 0; }}
 .st-key-home_links [data-testid="stPageLink"] p {{ white-space:normal; }}
-/* A pop-up's links ("Assign someone or something to this") wrap on a phone and at large text, never cut off. */
+/* A pop-up's links ("Offer this shift to volunteers") wrap on a phone and at large text, never cut off. */
 [data-testid="stDialog"] [data-testid="stPageLink"] p {{ white-space:normal; }}
 /* A select box's choices wrap between words, never cut off ("Emery Pinyon · Best fit · At work and free · …"):
    each grows to its words. Only a plain list: one of more than 25 choices is drawn a screen at a time, each row a
@@ -2573,6 +2586,15 @@ def use_lists() -> bool:
 
 def text_scale() -> float:
     return settings().scale
+
+
+def hint(full: str, phone: str, larger: str = "") -> str:
+    """A text box's hint, as long as its box holds. A hint never wraps, so a long one is cut at the box's edge or runs
+    under its "0/200": the full one on a computer, a shorter one on a phone, and on a phone with larger text the
+    shortest (`larger`, else `phone`). Find, the Calendar's search, Equipment and the review and rule notes use it."""
+    if not is_phone():
+        return full
+    return (larger or phone) if text_scale() > 1 else phone
 
 
 def _wkey_for(panel: str, name: str) -> str:
@@ -3115,8 +3137,11 @@ def dept_chip(dept: str) -> str:
 
 
 def status_badge(status: str) -> str:
+    """A booking's own status as a badge: its mark and word ("◐ Hold", "✎ Draft"); a request's mark is the
+    hourglass icon (icons.icon("waiting"), as Team availability's To approve and Booking's "By request"), never "?"."""
     s = C.STATUSES.get(status, {"label": status.title(), "icon": "•"})
-    return f'<span class="rb-status rb-status-{html.escape(status)}">{s["icon"]} {html.escape(s["label"])}</span>'
+    mark = icons.icon("waiting") if status == "request" else html.escape(s["icon"])
+    return f'<span class="rb-status rb-status-{html.escape(status)}">{mark} {html.escape(s["label"])}</span>'
 
 
 def status_text(status: str) -> str:
@@ -3640,29 +3665,31 @@ def _mark_out_links(ctx: Context, ev, key: str) -> None:
 def _booking_actions(ev, ctx: Context, key: str) -> None:
     """Details' ways to act on a booking: for a role that assigns, a button per need a pick fills, worded by it
     ("Find an instructor", "Find someone to take Wren G.'s place", "Find another room", "Find a horse"), each
-    opening the Assign pop-up on it (views/fill.py); "Assign someone or something" when nothing is missing ("Assign
-    a room" on a lodge stay). Never on time off, a closure, a banner, a meeting, an estimate or a booking over
-    before today (fill.fillable). Then Offer this shift, and Mark … out. Each a callback: one run."""
+    opening the Assign pop-up on it (views/fill.py); a booking that needs nothing gets none (Wave 22: no "Assign
+    someone or something"; Change this booking changes who is on it), but a lodge stay keeps "Assign a room". Never on
+    time off, a closure, a banner, a meeting, an estimate or a booking over before today (fill.fillable). Then
+    Offer this shift (left out when What to do already asks the volunteer team), and Mark … out. Each a callback:
+    one run."""
     from .views import assign as assign_view
     from .views import fill
     if fill.fillable(ctx, ev):
         found = fill.needs_here(ctx, ev)
         eid = str(ev["event_id"])
-        with st.container(horizontal=True, gap="small", vertical_alignment="center",
-                          key=f"rb_fill_btns_{wkey(key, eid)}"):
-            for i, n in enumerate(found):
-                k = wkey("fill", key, eid, i)
-                st.button(fill.button_words(ctx, n), key=k, icon=fill.BUTTON_ICONS[n["kind"]],
-                          on_click=assign_view._open_assign,
-                          args=(eid, fixes.FORM_KIND[n["kind"]], n["replaces"], n["why"]))
-                name_button(k, f"{fill.button_words(ctx, n)}: {ev['title']}")
-            if not found:
-                lodge = str(ev.get("event_type") or "") == "lodge stay"
-                k = wkey("fill", key, eid, "any")
-                st.button("Assign a room" if lodge else "Assign someone or something", key=k,
-                          icon=":material/meeting_room:" if lodge else ":material/person_add:",
-                          on_click=assign_view._open_assign, args=(eid, "room" if lodge else "staff"))
-                name_button(k, f"Assign: {ev['title']}")
+        lodge = str(ev.get("event_type") or "") == "lodge stay"
+        if found or lodge:
+            with st.container(horizontal=True, gap="small", vertical_alignment="center",
+                              key=f"rb_fill_btns_{wkey(key, eid)}"):
+                for i, n in enumerate(found):
+                    k = wkey("fill", key, eid, i)
+                    st.button(fill.button_words(ctx, n), key=k, icon=fill.BUTTON_ICONS[n["kind"]],
+                              on_click=assign_view._open_assign,
+                              args=(eid, fixes.FORM_KIND[n["kind"]], n["replaces"], n["why"]))
+                    name_button(k, f"{fill.button_words(ctx, n)}: {ev['title']}")
+                if not found:  # a lodge stay with nothing missing: its room may still be picked
+                    k = wkey("fill", key, eid, "any")
+                    st.button("Assign a room", key=k, icon=":material/meeting_room:",
+                              on_click=assign_view._open_assign, args=(eid, "room"))
+                    name_button(k, f"Assign a room: {ev['title']}")
     from .views import edit
     if edit.can_change(ctx, ev):  # every field at once, with everyone's day beside it
         k = wkey("edit", key, ev["event_id"])
@@ -3671,6 +3698,10 @@ def _booking_actions(ev, ctx: Context, key: str) -> None:
         name_button(k, f"Change this booking: {ev['title']}")
     from . import offers
     can_offer = [k for k, _ in offers.offerable(ev) if rstore.can_offer(ctx.view.role, k)]
+    if can_offer and can_offer[0] == "volunteers":
+        from .views import details
+        if details.volunteer_ask_in_todo(ctx, ev):  # What to do drew the ask already: never a second copy
+            can_offer = []
     if can_offer and PAGES.get("needs") is not None and pd.Timestamp(ev["start"]) >= pd.Timestamp(today(ctx)):
         # To the people who could take it, at the top of their Home (Open needs opens the offer pop-up). A volunteer
         # spot from a program manager or Leadership is asked of the volunteer team, whose yes sends it out.
@@ -4038,6 +4069,7 @@ _MONTH = (r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|
           r"|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)")
 _KEEP = tuple((re.compile(p), r) for p, r in (
     (r"(?<=\d) (?=[AP]M\b)", NBSP),                                    # a time and its AM or PM: 9:30 AM
+    (r"(?<=[\d¼½¾]) (?=h\b)", NBSP),                                   # hours and their h: 16.8 h, 8¾ h
     (rf"\b({_MONTH}) (?=\d)", r"\1" + NBSP),                           # a month and its day: Jan 11
     (r"(?<=\d), (?=\d{4}\b)", "," + NBSP),                             # a day and its year: 11, 2027
     (rf"\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?={_MONTH}\b)", r"\1" + NBSP),  # a weekday and its date: Thu Dec 17
@@ -4050,10 +4082,10 @@ _KEEP = tuple((re.compile(p), r) for p, r in (
 
 def keep_together(text: str) -> str:
     """What a line must never be broken inside, joined by no-break spaces: a time and its AM or PM ("9:30 AM"),
-    a range of times ("6:45 PM–8:00 PM", a word joiner after its dash), a date ("Thu Dec 17", "Jan 11, 2027"), a
-    first name and its initial ("Sam R."), "Ski & Snowboard", and the word before a "·" or "–" (so no line starts
-    with one). The words still wrap between those. For plain text or HTML already escaped (it never touches a
-    tag's or an entity's own characters)."""
+    hours and their h ("16.8 h"), a range of times ("6:45 PM–8:00 PM", a word joiner after its dash), a date ("Thu
+    Dec 17", "Jan 11, 2027"), a first name and its initial ("Sam R."), "Ski & Snowboard", and the word before a "·"
+    or "–" (so no line starts with one). The words still wrap between those. For plain text or HTML already escaped
+    (it never touches a tag's or an entity's own characters)."""
     out = str(text)
     for pattern, repl in _KEEP:
         out = pattern.sub(repl, out)
@@ -4209,8 +4241,13 @@ def anchor_marker(anchor: str) -> None:
 
 
 def card_flag(status: str) -> str:
-    """The letter in an event card's widget key that sets its outline (see the evb- CSS rules)."""
-    return "x" if status == "cancelled" else ("p" if status in C.PENDING_STATUSES else "c")
+    """The letter in an event card's widget key that sets its outline (see the evb- CSS rules): "p" on hold or
+    requested (striped, a solid edge), "d" a draft or an estimate (dotted), "x" cancelled, "c" otherwise."""
+    if status == "cancelled":
+        return "x"
+    if status in ("draft", "estimate"):
+        return "d"
+    return "p" if status in C.PENDING_STATUSES else "c"
 
 
 STATUS_FLAGS = {readiness.NO_INSTRUCTOR: "sr", readiness.NEEDS: "so", readiness.READY: "sg",
@@ -4920,7 +4957,9 @@ TIMELINE_HIDE = (*C.SHIFT_LIKE_TYPES, "MOD", "on call", "time off", "banner")
 _PLURAL = {"individual lesson": "lessons", "session": "sessions", "training": "trainings", "offering": "offerings",
            "day group": "groups", "overnight group": "groups", "camp": "camp sessions", "room booking": "room bookings",
            "vehicle": "vehicle trips", "lodge stay": "lodge stays", "meeting": "meetings", "closure": "closures"}
-_DASH = {"confirmed": "solid", "hold": "dashed", "request": "dashed", "draft": "dotted", "estimate": "dotted"}
+# A bar's own edge: dotted for a draft or an estimate; solid otherwise, on hold and requested too, whose labels lead
+# with their words ("◐ Hold · …"): dashed is a conflict's alone (Wave 22).
+_DASH = {"confirmed": "solid", "hold": "solid", "request": "solid", "draft": "dotted", "estimate": "dotted"}
 
 
 def _lanes(items: list[dict]) -> int:
@@ -4991,7 +5030,10 @@ def mark_of(st_: readiness.Status | None, conflict: bool) -> str:
 
 
 def _conflict_words(ids, ctx: Context | None) -> str:
-    """'⚠︎ Conflict: Find cover for …' (rules.headline of the first open conflict on these bookings)."""
+    """'⚠︎ Conflict: Find cover for “Archery · Morning Group”: …' (the first open conflict on these bookings, its
+    headline as Conflicts says it: clash.headline, every booking named in words, a person by first name and initial, a
+    volunteer "Someone", a vehicle by its name)."""
+    from . import clash
     try:
         v = active_violations(ctx)
     except Exception:  # noqa: BLE001 - a stand-in context with no violations
@@ -5000,7 +5042,10 @@ def _conflict_words(ids, ctx: Context | None) -> str:
     if not v.empty:
         for hit in v.to_dict("records"):
             if want & set(hit.get("event_ids") or ()):
-                return f"{CONFLICT_SIGN} Conflict: {rules.headline(hit, ctx.snap.events)}"
+                snap = ctx.snap
+                head = clash.headline(hit, snap.events, names=clash.staff_names(getattr(snap, "staff", None)),
+                                      resources=getattr(snap, "resources", None))
+                return f"{CONFLICT_SIGN} Conflict: {head}"
     return f"{CONFLICT_SIGN} Conflict"
 
 
@@ -5468,7 +5513,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     tooltip = [alt.Tooltip("Status:N", title=" "), "What:N", "When:N", "Calendar:N", alt.Tooltip("More:N", title=" ")]
     bar_px = round(height_step * 0.78)
     # Each bar's look (bar_look): the calendar's colors, a missing instructor filled red, needs people an orange
-    # border; on hold and requested stay dashed in the calendar's color and a draft dotted.
+    # border; a draft or an estimate dotted (_DASH).
     bars = alt.Chart(df).mark_bar(cornerRadius=4, height=bar_px, cursor="pointer").encode(
         x=x, x2="e:T", y=y,
         fill=alt.Fill("fillc:N", scale=None, legend=None),
@@ -5505,7 +5550,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     layers = [bars, accent]
     if df["conflict"].any():
         # A conflict: a dashed outline in the conflict color just outside its bar (theme.CONFLICT), drawn under it,
-        # so the bar's own edge (dashed on hold, dotted as a draft) still shows.
+        # so the bar's own edge (dotted as a draft) still shows.
         ring = theme.conflict_colors(is_dark(), settings().contrast)["border"]
         outline = alt.Chart(df).transform_filter("datum.conflict").mark_bar(
             cornerRadius=5, height=bar_px + 6, fillOpacity=0, stroke=ring, strokeWidth=2, strokeDash=[5, 3],

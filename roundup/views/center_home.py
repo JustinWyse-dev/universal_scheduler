@@ -56,7 +56,7 @@ KEY_LINE = ("Each mark is its day's worst count and opens every booking that nee
 WEEK = 7  # the 14 days as two tables of a week each, so they fit beside the rail (and at extra-large text)
 BY_PROGRAM_NOTE = "One row per program. A block holds the bookings that overlap; click it to open them."
 NOTHING_AHEAD = "\u2713 Nothing needs help in the next 14 days."
-# Each count's look (its status's chip): red and filled, orange, dashed, quiet.
+# Each count's look (its status's chip): red and filled, orange, dashed (a conflict's alone), quiet.
 LOOK = {"no_instructor": "no_instructor", "need_people": "needs", "conflicts": "conflict",
         "staffing_unknown": "unknown", "ready": "ready"}
 WORDS = {"lessons": ("lesson", "lessons"), "no_instructor": ("needs an instructor", "need an instructor"),
@@ -91,7 +91,7 @@ p.rb-sb-note { margin:.25rem 0 0 0; font-size:.9rem; }
 [class*="st-key-home-sb"][class*="-conflicts"] button { background:var(--st-conflict-fill) !important;
   color:var(--st-conflict-text) !important; border:1.5px dashed var(--st-conflict-border) !important; }
 [class*="st-key-home-sb"][class*="-staffing_unknown"] button { color:var(--rb-muted) !important;
-  border:1.5px dashed var(--st-unknown-border) !important; }
+  border:1.5px solid var(--st-unknown-border) !important; }
 [class*="st-key-home-sb"][class*="-ready"] button { color:var(--st-ready-mark) !important;
   border:1.5px solid var(--st-ready-border) !important; font-weight:600; }
 .rb-c14 { overflow-x:auto; max-width:100%; margin:.2rem 0 .6rem 0; position:relative; }
@@ -103,6 +103,10 @@ table.rb-c14-t th, table.rb-c14-t td { border-bottom:1px solid var(--rb-border);
 table.rb-c14-t thead th { color:var(--rb-muted); font-weight:700; white-space:nowrap; }
 table.rb-c14-t thead th.rb-c14-today { color:var(--rb-heading); border-bottom:3px solid var(--rb-heading); }
 table.rb-c14-t tbody th { font-weight:700; color:var(--rb-ink); width:30%; }
+/* A narrow box (a tablet with large text): the name column gives up its share, so the week's days fit without a
+   sideways scroll that hides the last of them. */
+.rb-c14 { container-type:inline-size; }
+@container (max-width: 46rem) { table.rb-c14-t tbody th { width:auto; } }
 table.rb-c14-t td.rb-c14-none { color:var(--rb-muted); text-align:center; }
 button.rb-c14-b { background:none; border:0; margin:0; padding:0; font:inherit; cursor:pointer; text-align:left;
   display:flex; flex-wrap:wrap; gap:.2rem; }
@@ -175,7 +179,8 @@ def table_html(f: dict, today: date, part: int | None = None) -> str:
     head = "".join(f"<th scope='col'{' class=\"rb-c14-today\"' if d == today else ''}>"
                    f"<span aria-hidden='true'>{d:%a}{ui.NBSP}{d.day}</span>"
                    f"<span class='rb-sr'>{d:%A, %B} {d.day}</span></th>" for d in f["days"])
-    body = "".join(f"<tr><th scope='row'>{html.escape(r['program'])}</th>"
+    # A program's name wraps after a slash ("Camps/Community/Education"), so a narrow box keeps all seven days in view.
+    body = "".join(f"<tr><th scope='row'>{ui.soft_breaks(html.escape(r['program']))}</th>"
                    + "".join(cell_html(r["program"], c) for c in r["cells"]) + "</tr>" for r in f["rows"])
     if not f["rows"]:
         body = (f"<tr><th scope='row'>Every program</th>"
@@ -225,7 +230,8 @@ def _count(row: dict, kind: str, day: date, where: str = "sb", text: str = "") -
                     unsafe_allow_html=True)
         return
     mark = center.MARK.get(kind, "")
-    label = text or (f"{mark} {n}" if mark else str(n))
+    # The mark stays with its number: a narrow column (a tablet) never puts "✓" over "7".
+    label = text or (f"{mark}{ui.NBSP}{n}" if mark else str(n))
     key = count_key(program, kind, where)
     if kind == "conflicts":
         keys = list(dict.fromkeys(row.get("conflict_keys") or ()))
@@ -271,7 +277,9 @@ def _name(program: str, open_program: Callable[[str], None] | None, key: str, wo
     ui.name_button(key, f"Open {program} on Home")
 
 
-SB_WIDTHS = [2.2, 1, 1.3, 1.3, 1.2, 1.1, 1]
+# Ready gets the room of a two-digit count ("✓ 17", Whole center's row) at extra-large text on a tablet: narrower, its
+# column wrapped under the row's name.
+SB_WIDTHS = [2.0, 0.9, 1.3, 1.3, 1.2, 1.1, 1.3]
 
 
 def _scoreboard(ctx: ui.Context, rows: list[dict], day: date, today: date,
@@ -355,7 +363,9 @@ def _picture(ctx: ui.Context, day: date, events: pd.DataFrame, only, rail, after
             after()
     with right:
         if rail is not None:
-            rail()
+            from . import home_rail
+            with st.container(key=home_rail.RAIL_BOX):  # keeps its room while a click redraws it (rb_hold_)
+                rail()
 
 
 def _fourteen(ctx: ui.Context, f: dict, today: date) -> None:

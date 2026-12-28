@@ -313,7 +313,8 @@ def _open_spots(ctx: ui.Context, spots: pd.DataFrame, days: int) -> None:
     if spots.empty:
         # upcoming_offerings keeps starts before today + days, so the last day looked at is the day before.
         page_help.empty(f"No open spots from {page_help.dates(today, today + timedelta(days=days - 1))}.",
-                        "Every Salesforce session then is full, or none is on. Look further ahead for room to sell.")
+                        "Every Salesforce session then is full, or none is on. Look further ahead for room to sell.",
+                        kind=page_help.DATES)
         if days < max(C.SALES_LOOK_AHEAD_DAYS):
             st.button(f"Look {max(C.SALES_LOOK_AHEAD_DAYS)} days ahead", key="sales_further", on_click=_look_further,
                       icon=":material/date_range:")

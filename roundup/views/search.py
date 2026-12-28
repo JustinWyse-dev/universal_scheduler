@@ -28,6 +28,8 @@ FINDER = "_rb_finder"     # (role, the events, Finder): kept for this session, s
 LABEL = "Find a person, a group, a horse, a room or vehicle, or a day"
 PLACEHOLDER = "A name, a group, a horse, a room, a van, or a day like Saturday"
 PHONE_PLACEHOLDER = "A person, booking, place or day"  # a phone's box holds no more (cp3a #19)
+# ...and with larger text on a phone, this much: the longer hint ran under the box's "0/120" at extra-large text.
+SHORT_PLACEHOLDER = "A name, place or day"
 # Each kind of result -> its icon (keys of icons.ICONS, whose names are checked in tests/test_icons.py).
 ICONS = {"person": "person", "volunteer": "volunteer", "booking": "date", "horse": "horse", "room": "room",
          "vehicle": "vehicle", "equipment": "equipment", "date": "day", "free": "needs"}
@@ -159,7 +161,7 @@ def _bookings(ctx: ui.Context, ids: list[str], heading: str) -> None:
 def _box(ctx: ui.Context) -> None:
     if KEY not in st.session_state and st.session_state.get(LAST):
         st.session_state[KEY] = st.session_state[LAST]  # back from another page: what you typed is still there
-    hint = PHONE_PLACEHOLDER if ui.is_phone() else PLACEHOLDER
+    hint = ui.hint(PLACEHOLDER, PHONE_PLACEHOLDER, SHORT_PLACEHOLDER)
     try:
         query = st.text_input(LABEL, key=KEY, placeholder=hint, label_visibility="collapsed",
                               type="search", live=True, max_chars=120)

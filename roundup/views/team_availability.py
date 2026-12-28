@@ -65,6 +65,8 @@ CSS = """
 .rb-appr-mark { display:inline-block; min-width:1.1rem; font-weight:700; }
 .rb-cov-short { display:block; font-size:.8rem; font-weight:600; color:var(--rb-ink); }
 .rb-appr-week { display:block; margin-top:.2rem; color:var(--rb-muted); font-size:.85rem; }
+/* A request waiting for a yes: the hourglass and "Requested" say it, on a solid grey edge (dashed is a conflict's). */
+.rb-attn.rb-attn-check.rb-appr { border-left-style:solid; }
 /* Coverage grows to fit its days: no scroll box inside the page (the page scrolls, as everywhere else) */
 .rb-board-wrap.rb-cov { max-height:none !important; overflow:visible !important; }
 """
@@ -405,9 +407,9 @@ def item_html(ctx: ui.Context, it: approvals.Item, eff: approvals.Effect, week: 
     head = (f"<div class='rb-appr-head'><span class='rb-appr-req'>{icons.icon('waiting')}Requested</span>"
             f"<strong>{html.escape(ui.keep_together(_short(ctx, it.staff_id)))}</strong>"
             f"<span>{html.escape(ui.keep_together(approvals.what(it)))}</span></div>")
-    if week:
+    if week:  # each "·" stays with the part before it: no line starts with one
         head += ("<span class='rb-appr-week'>"
-                 + " · ".join(html.escape(ui.keep_together(part)) for part in week.split(" · ")) + "</span>")
+                 + f"{ui.NBSP}· ".join(html.escape(ui.keep_together(part)) for part in week.split(" · ")) + "</span>")
     lines = eff.uncovered[:LINES_SHOWN] + ([f"and {len(eff.uncovered) - LINES_SHOWN} more"]
                                            if len(eff.uncovered) > LINES_SHOWN else []) + eff.notes
     body = "".join(f"<span class='rb-fix'>{html.escape(ui.keep_together(x))}</span>" for x in lines)
@@ -736,7 +738,7 @@ def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date,
     left_out = not_on_file(cov, ids, short)
     st.caption(f"How many of {counted_words(ctx, ids, req)} can work then"
                + (", and who" if named else "") + ", from the availability on file (time off taken out). "
-               "Bold outline: nobody free; dashed: 2 or fewer." + (f" {left_out}" if left_out else ""))
+               "Orange outline: nobody free; navy outline: 2 or fewer." + (f" {left_out}" if left_out else ""))
 
 
 def counted_words(ctx: ui.Context, ids: list[str], req: dict | None = None) -> str:

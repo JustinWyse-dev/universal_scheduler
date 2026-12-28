@@ -89,7 +89,7 @@ def test_an_ask_waits_for_the_volunteer_team_and_its_yes_sends_the_spot_out():
     assert (row["state"], row["batch"], row["decided_by_role"]) == (signoffs.OFFERED, batch, VT)
     assert len(offers.for_person(planning.Plans.from_store(db), "wren-vale")) == 1
     [t] = picks(db, VOL, "wren-vale")
-    assert t.title == "Pick up HR - Sample Lesson"
+    assert t.title == "Pick up Sample Lesson"  # the title as Home says it (words.title drops the unknown "HR")
     assert offers.open_event_ids(planning.Plans.from_store(db)) == {"lesson"}
     # Everyone given already asked: nothing more is written.
     assert db.sign_off(VT, "lesson", ["wren-vale"]) == "" and len(db.rows("shift_offers")) == 2

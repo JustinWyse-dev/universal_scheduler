@@ -648,6 +648,91 @@ owner answers. **Who:** the owner, and the program managers for the Team day.
 - **Why:** it puts the conflict in the right To do without a new table or a message, and one bad day never holds up
   the whole file.
 
+### 69. Who's free's order (Wave 22)
+
+- **Default:** the best fit's order (`needs.fit_key`) inside each state: instructors by level, then the program's
+  other staff, interns last as "Intern · assists".
+- **Why:** the owner's best-fit order (Dec 23), so every list of who could do a booking reads the same.
+
+### 70. One mark, one meaning (Wave 22)
+
+- **Default:** a request is "⧗ Requested", never "?" (Staffing unknown's mark); a hold is "◐ Hold", striped inside a
+  solid edge; a draft or an estimate has a dotted edge; cancelled is a grey "– Cancelled" (✖ read as No instructor's
+  ✕); In hand on Conflicts has a person icon; GoMeddo's "Partly ready" is "!" with its words; hours over the limit are
+  a navy clock with "42 h of 40", read "Over the limit"; two holds on one place are an ⓘ check ("Two holds on Board
+  Room"), never "Double-booked". Dashed is a conflict's alone, and no status pill has a striped edge: "Not confirmed
+  yet", a request waiting for a yes and "Can't make it" have solid edges, time off asked for a dotted one. An ⓘ
+  check keeps its grey dashed edge and Team day's on-call band its dashed one, each said in words.
+- **Why:** each mark meant two things on some page (◐ was a hold, In hand and Partly ready; dashed was a conflict and
+  staffing unknown, Not confirmed yet, time off asked for and can't make it).
+
+### 71. Closed days on the boards and schedules (Wave 22)
+
+- **Default:** "Closed: Christmas Day" from `rules.closed_days` under the day's head on the week boards, My schedule
+  and Someone's schedule; the bookings on that day still show.
+- **Why:** Booking already says it so, and one list of closed days serves every page.
+
+### 72. Codes Roundup doesn't know (Wave 22)
+
+- **Default:** dropped, as the TV boards drop them ("PC ALL - Winter Club" reads "Winter Club"); a name the owner gives
+  a code goes in `words.CODE_WORDS` (empty, TO CONFIRM), a one-line change.
+- **Why:** a code nobody can read helps nobody; the program's name beside a booking already says whose it is.
+
+### 73. A wait (Wave 22)
+
+- **Default:** Streamlit's spinner with words that name what loads ("Finding who could take it…"), only around work
+  that can take over a second; it shows only after about half a second, so a quick answer never flashes.
+- **Why:** a wait past a second should say what it waits for.
+
+### 74. Lodge's turnover checks in Fix first (Wave 22)
+
+- **Default:** a lodge turnover over the limit and two holds on one place are ⓘ checks in Lodge & operations' Fix
+  first, after its conflicts and numbered with them, each a pin on its bar.
+- **Why:** Lodge & operations answer for turnovers, and Fix first is where its day's work is.
+
+### 75. Find for staff and volunteers (Wave 22)
+
+- **Default:** "Check the spelling" and See who's free only for the roles that plan; staff and volunteers get a line
+  about what Find searches for them.
+- **Why:** they can't find colleagues or assign by design, so those words would send them nowhere.
+
+### 76. Team availability's first tab (Wave 22)
+
+- **Default:** To approve when something waits for this role's yes, else Coverage (the volunteer team: Requests).
+- **Why:** the menu's count says what waits; with nothing waiting, coverage is the question.
+
+### 77. Tips (Wave 19)
+
+- **Default:** under the title, for every role, each standing alone. Wave 19 builds them; Wave 22 doesn't.
+- **Why:** Streamlit can't pin a box to a control without a custom component.
+
+### 78. Booking over several dates (not built yet)
+
+- **Default:** the clear dates go into Copy for Salesforce and Print ("4 of 5 dates are clear: …"); nothing is saved.
+- **Why:** the owner ruled out penciling found times into Roundup from Booking (Dec 23). It was the last, optional
+  step of Wave 22's operations package and is left for a later wave.
+
+### Questions for the owner (Wave 22)
+
+Each is built as said, and holds until the owner answers.
+
+- Ski lesson types in words on Ski lessons and the ski Day board: "Single" and "Priority Booking" read "Private
+  lesson", "Session" reads "Group lesson · 3 participants", "Equipment" reads "Equipment lesson" (the TV boards keep
+  "Ski lesson" and "Snowboard lesson"). Is that how the ski team says them? **Built:** yes, those words.
+- AUD-01 (booked in Salesforce, not on the ski sheet) and AUD-02 (on the ski sheet, not booked in Salesforce) as
+  quiet ⓘ checks rather than conflicts on the ski Audit. **Built:** yes.
+- A To do row for program managers and Leadership from noon the day before, naming staff who haven't confirmed
+  tomorrow's bookings; Roundup still sends nothing. **Built:** yes.
+- Booking's support levels shortened to "I · independent", "II · some support", "III · one-to-one", so the form is one
+  row at 1366 px (the longer words stay in Details and Help). **Built:** yes.
+- On a phone, chips and Conflicts' kinds wrap onto a second line rather than scroll sideways (nothing hidden in a
+  sideways scroll, the polish rule). **Built:** wrap, no change.
+- Find's See who's free hidden from staff and volunteers, who can't assign. **Built:** hidden.
+- A volunteer's own pages never show other volunteers' first names from a booking's notes, even with volunteer names
+  turned on. **Built:** yes.
+- For the ski program manager: should someone already on a shift be offered as the best fit for another shift at the
+  same time, and should "Already at work" lead the ski cover lists? **Built:** no change.
+
 ## Decided
 
 ### Roundup opens on today, and every drafted change is built

@@ -81,8 +81,9 @@ def _todo_text(t: todo.Todo, note: str = "") -> str:
     when = (f"<span class='rb-todo-when rb-todo-u{t.urgency}'>{_words(t.when)}</span>" if t.when else "")
     info = "<span class='rb-todo-when'>For your information</span>" if t.info else ""
     meta = f"{ui.NBSP}· ".join(x for x in (info, when, _words(t.detail)) if x)  # no line starts with a dot
+    # Each count stays with its words: never "your shift and 1" with "lesson" under it (ui.keep_counts).
     return (f"<div class='rb-todo'>{icons.icon(t.icon)}<div class='rb-todo-text'>"
-            f"<div class='rb-todo-title'>{_words(t.title)}</div>"
+            f"<div class='rb-todo-title'>{ui.soft_breaks(html.escape(ui.keep_counts(t.title)))}</div>"
             + (f"<div class='rb-todo-meta'>{meta}</div>" if meta else "") + note + "</div></div>")
 
 
@@ -788,7 +789,7 @@ def _day_view(ctx: ui.Context, view: str, focus: bool, shown: pd.DataFrame, on, 
         else:
             ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE, empty=empty)
             st.caption(f"Who: {people.LEGEND_MD}. Click a bar for details, or show the day as a list to use the "
-                       "keyboard. Dashed outline = on hold or requested, dotted = draft or estimate." + ski_note)
+                       "keyboard. A dashed outline is a conflict; a dotted edge is a draft or an estimate." + ski_note)
 
 
 def _view_choice() -> str:
@@ -1483,6 +1484,7 @@ def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date, *, dated: bool = Fa
     "I can make it after all" while it hasn't started: a tap by mistake is easy to take back. What that answer
     did (`done`) shows in the place its button was, under the row it was given on, as a To do row shows its own.
     A booking in `off` (the person's own time off) carries `off_line` under it ("On your time off: …")."""
+    from .my_schedule import supervisor_words
     now = answer.now(ctx) if gone else None
     sid = ctx.view.staff_id
     for n, e in enumerate(evs.to_dict("records")):
@@ -1494,8 +1496,10 @@ def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date, *, dated: bool = Fa
         said = answer.done_html(done.ok, done.words) if done is not None and done.row == row else ""
         cal = e.get("cal") or "other"
         if e["event_id"] in gone:
-            # Grey (the "-sx-" card) and the words say why: never the color alone.
-            st.button(row_label(f"**{ui._md(when)}**", "You said you can't make it", ui._md(e["title"])),
+            # Grey (the "-sx-" card) and the words say why: never the color alone. Its title in words, as the
+            # rows beside it say theirs.
+            st.button(row_label(f"**{ui._md(when)}**", "You said you can't make it",
+                                ui._md(supervisor_words(ui.title_words(e, ctx)))),
                       key=f"evb-{cal}-c-sx-{k}", on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]),
                       width="stretch")
             can = answer.can_answer(ctx, sid) and answer.answerable(e, now)
@@ -1508,7 +1512,11 @@ def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date, *, dated: bool = Fa
                                        spot=(MINE, row))
             continue
         status = "" if e["status"] in ("confirmed", "cancelled") else ui.status_text(e["status"])
-        label = row_label(f"**{ui._md(when)}**", status, ui._md(ui.card_text(e, ctx, names=names, named=True)))
+        # Their own time off just says so, as My schedule does (my_schedule.own_title): never the sheet's own title
+        # ("Pat Example OFF"), never a reason.
+        text = ("Time off" if str(e.get("event_type") or "") == "time off"
+                else supervisor_words(ui.card_text(e, ctx, names=names, named=True)))
+        label = row_label(f"**{ui._md(when)}**", status, ui._md(text))
         flag = ui.status_flag(ctx.status(e), e["event_id"] in ctx.conflict_ids)
         st.button(label, key=f"evb-{cal}-{ui.card_flag(e['status'])}-{flag}-{k}",
                   on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]), width="stretch")

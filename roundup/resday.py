@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta
 
 import pandas as pd
 
+from . import config as C
 from . import groupsplan, readiness, rules
 
 # The kinds of thing a lane is, in the order they come, and their names as Vehicles & rooms says them.
@@ -90,23 +91,28 @@ def _within(start, end, day: date) -> str:
     return span(a, b)
 
 
-def named(ev) -> str:
-    """The booking's title, its program named in full (readiness.named_title: "Archery · Morning Group")."""
-    return str(readiness.named_title(ev))
+def named(ev, place: str = "", resources=None) -> str:
+    """The booking's title as Home names it (words.title: "Archery · Morning Group"; a code Roundup doesn't know is
+    dropped, "PC ALL - Winter Club" -> "Winter Club"), on its vehicle's own lane without the vehicle the lane names
+    ("Sample School pickup" on Bus 05's lane, never "B05- Sample School pickup")."""
+    from . import words
+    said = str(words.title(ev, resources))
+    lead = f"{place} · " if place else ""
+    return said[len(lead):] if lead and said.startswith(lead) and len(said) > len(lead) else said
 
 
-def _bar_label(ev: dict, place: str, plan=None, day: date | None = None) -> str:
+def _bar_label(ev: dict, place: str, plan=None, day: date | None = None, resources=None) -> str:
     """A bar's words on its own lane: the booking's named title; a lodge stay in the one stay wording (stay_words:
-    "Sample Ski Club · 5 guests", "Guest"), never the room the lane already names nor "Non-Program"."""
+    "Sample Ski Club · 5 guests", "Guest"), never the room or vehicle the lane already names nor "Non-Program"."""
     if ev.get("event_type") != "lodge stay":
-        return named(ev)
+        return named(ev, place, resources)
     return stay_words(ev, plan, stay_night(ev, day) if day is not None else None)
 
 
 # ---------------------------------------------------------------------------
 # One wording for a lodge stay and for a day's turnovers (Lodge's Home and Lodge's boards on Program schedules)
 # ---------------------------------------------------------------------------
-HOLD = "\u25d0"  # ◐: on hold or requested, never a color alone
+HOLD = "\u25d0"  # ◐: on hold, never a color alone (a request has its own mark, config.STATUSES' hourglass)
 CHECK = "\u24d8"  # ⓘ: a check (the lodge turnover rule is one), never ⚠︎
 PLAN_TIP = "Group from the Big Picture plan"
 HELD_WORDS = {"hold": "On hold", "request": "Requested"}
@@ -143,7 +149,7 @@ def stay_bits(ev, plan=None, night: date | None = None) -> tuple[str, bool, str]
     - a Program stay on a night the plan has exactly one group (groupsplan.plan_group): "Sample Ski Club · 5 guests";
       otherwise "Program stay · 5 guests";
     - a Non-Program stay (or a resident): "Guest" for one, "Guests · 3" for more;
-    - on hold or requested: "◐ On hold · " before it."""
+    - on hold or requested: "◐ On hold · " or "⧗ Requested · " before it (each status's own mark)."""
     e = ev or {}
     n = _guests(e)
     kind = stay_kind(e)
@@ -156,9 +162,10 @@ def stay_bits(ev, plan=None, night: date | None = None) -> tuple[str, bool, str]
         named_from_plan = bool(group) and kind == "program"
         head = group if named_from_plan else ("Program stay" if kind == "program" else "Lodge stay")
         words = f"{head} · {_plural(n, 'guest')}" if n else head
-    held = HELD_WORDS.get(str(e.get("status") or ""), "")
+    status = str(e.get("status") or "")
+    held = HELD_WORDS.get(status, "")
     if held:
-        words = f"{HOLD} {held} · {words}"
+        words = f"{C.STATUSES[status]['icon']} {held} · {words}"
     return words, named_from_plan, held
 
 
@@ -295,7 +302,8 @@ def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turno
                 start, end, _, _ = _stay_times(e, day)
             st_ = status_of(e) if status_of is not None and e["event_type"] != rules.CLOSURE else None
             bars.append({"event_id": e["event_id"], "start": start, "end": end,
-                         "label": closed_words(e) if e["event_type"] == rules.CLOSURE else _bar_label(e, name, plan, day),
+                         "label": closed_words(e) if e["event_type"] == rules.CLOSURE
+                         else _bar_label(e, name, plan, day, resources),
                          "status": st_.key if st_ is not None and st_.applies else "",
                          "words": st_.label if st_ is not None and st_.applies else "",
                          "icon": st_.icon if st_ is not None and st_.applies else "",
@@ -360,9 +368,10 @@ def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turno
         elif kind == "vehicle" and booked:
             trips = sorted(booked, key=lambda e: pd.Timestamp(e["start"]))
             t = trips[0]
-            line = f"Out {span(t['start'], t['end'])} · {named(t)}"
+            said = named(t, name, resources)  # its title, without the vehicle the lane names
+            line = f"Out {span(t['start'], t['end'])} · {said}"
             if len(trips) > 1:
-                line = f"{_plural(len(trips), 'trip')}, the first out {span(t['start'], t['end'])} · {named(t)}"
+                line = f"{_plural(len(trips), 'trip')}, the first out {span(t['start'], t['end'])} · {said}"
             parts.append(line)
         elif kind == "room" and booked and not parts:
             parts.append(_plural(len(booked), "booking"))

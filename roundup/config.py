@@ -189,13 +189,16 @@ DEPARTMENTS: dict[str, dict[str, str]] = {
 
 # Requests, holds, drafts and estimates differ from confirmed events by
 # outline style and a text label, not just color.
+# A booking's own status, each with a mark that is its alone (Wave 22): dashed is a conflict's, "?" is Staffing
+# unknown's, ✕ is No instructor's, so a hold is ◐ striped with a solid edge, a request an hourglass ("⧗" in plain
+# text, icons.icon("waiting") in a badge, ui.status_badge) and "Requested", and cancelled a grey "– Cancelled".
 STATUSES: dict[str, dict[str, str]] = {
     "confirmed": {"label": "Confirmed", "icon": "✔︎", "border": "solid"},
-    "hold": {"label": "Hold", "icon": "◐", "border": "dashed"},
-    "request": {"label": "Request", "icon": "?", "border": "dashed"},
+    "hold": {"label": "Hold", "icon": "◐", "border": "solid"},
+    "request": {"label": "Requested", "icon": "⧗", "border": "solid"},
     "draft": {"label": "Draft", "icon": "✎", "border": "dotted"},
     "estimate": {"label": "Estimate", "icon": "≈", "border": "dotted"},
-    "cancelled": {"label": "Cancelled", "icon": "✖", "border": "solid"},
+    "cancelled": {"label": "Cancelled", "icon": "–", "border": "solid"},
 }
 PENDING_STATUSES = ("hold", "request", "draft", "estimate")
 # A booking a published Roundup plan changed (someone swapped in or added, a van, a room or a horse put on it, a new

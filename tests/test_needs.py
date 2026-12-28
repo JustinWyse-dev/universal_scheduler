@@ -792,7 +792,8 @@ def test_what_needs_people_opens_on_the_next_14_days_even_on_a_sunday(needs_page
     at.selectbox(key="needs_dept").set_value("All programs").run()
     assert errors(at) == []
     assert "Next 14 days: Sun Dec 20 to Sat Jan 2." in [c.value for c in at.main.caption]
-    text = " ".join(m.value for m in _tab(at, "What needs people").markdown)
+    # A day heading keeps its date together (no-break spaces), so it is read as words.
+    text = " ".join(m.value for m in _tab(at, "What needs people").markdown).replace("\u00a0", " ")
     later = [sun + timedelta(days=i) for i in range(1, 14)]
     assert any(f"{d:%A, %B} {d.day}" in text for d in later)  # the gaps ahead, not Sunday alone
 

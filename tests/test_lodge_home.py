@@ -86,6 +86,22 @@ def test_a_lodge_arrival_a_vehicle_trip_and_the_rest_free():
     assert resday.free(RES, lanes) == ["MPR1", "Lodge Room 102", "Bus 07"]
 
 
+def test_a_bar_and_a_vehicles_line_name_the_booking_as_home_does_never_with_a_code():
+    """Lodge's Home on a phone listed "3:30 PM–5:00 PM · PC ALL - Winter Club", and a trip kept its vehicle's code:
+    each bar and a vehicle's line say the booking as Home does (words.title), without the vehicle its own lane
+    names (Wave 22 lead)."""
+    d = DAY.isoformat()
+    evs = events(
+        ev("PC ALL - Winter Club", start=f"{d} 15:30", end=f"{d} 17:00", rooms=["MPR1"], code="", event_id="club"),
+        ev("B07- Sample School pickup", start=f"{d} 07:30", end=f"{d} 08:30", event_type="vehicle",
+           vehicles=["B07"], code="", event_id="bus"),
+    )
+    by = {ln["name"]: ln for ln in resday.lanes(evs, RES, DAY, hits=None)}
+    assert [b["label"] for b in by["MPR1"]["bars"]] == ["Winter Club"]
+    assert [b["label"] for b in by["Bus 07"]["bars"]] == ["Sample School pickup"]
+    assert by["Bus 07"]["line"] == "Out 7:30–8:30 AM · Sample School pickup"
+
+
 def test_a_stay_leaving_a_turnover_and_a_closure():
     d = DAY.isoformat()
     evs = events(

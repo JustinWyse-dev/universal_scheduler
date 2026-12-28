@@ -42,6 +42,7 @@ SETTLED = "_rb_ff_settled"    # {rail key: {"how": "said" or "filled", "eid", "a
 #                               whose done line shows where its item was, until the next save there
 OPENED = "_rb_ff_opened"      # {rail key: {"eid", "at", "day"}}: the item whose Fill this booking pop-up is open
 ASKED = "_rb_ff_asked"        # {rail key: (ok, words)}: what Ask the volunteer team just did
+RAIL_BOX = "rb_hold_home_rail"  # the box the whole rail is drawn in: it keeps its room while a click redraws it
 _CSS = """
 .rb-ff { display:flex; gap:.45rem; align-items:flex-start; line-height:1.4; margin:.2rem 0 .15rem 0; min-width:0; }
 .rb-ff-n { flex:none; display:inline-flex; align-items:center; justify-content:center; min-width:1.35rem; height:1.35rem;
@@ -108,7 +109,8 @@ def item_html(it: fixfirst.Item, ctx: ui.Context | None = None) -> str:
 def _mark_word(it: fixfirst.Item) -> str:
     """What the mark says to a screen reader, unless the item's own words already say it: "No instructor." read once,
     never "No instructor ... No instructor.", and "Needs people" never before "Needs 1 more staff."."""
-    word = {"no_instructor": "No instructor", "conflict": "Conflict"}.get(it.look, "Needs people")
+    # A check (a lodge turnover over its limit, two holds on one room) is said "Check", never "Needs people".
+    word = {"no_instructor": "No instructor", "conflict": "Conflict", "check": "Check"}.get(it.look, "Needs people")
     said = str(it.what or "").casefold()
     if word.casefold() in said or (it.look == "needs" and said.startswith("needs")):
         return ""
@@ -317,7 +319,8 @@ def _due_html(ctx: ui.Context, hit: dict) -> str:
     """'Decide by Wed 12:15 PM · You decide' in navy (never orange): Fix first and Only Leadership decides list only
     the hits that are this role's to decide."""
     when = due_words(ctx, hit)
-    return (f"<span class='rb-ff-due'>{_words(' · '.join(x for x in (when, 'You decide') if x))}</span>"
+    # "You decide" stays on one line: a line never ends "· You" with "decide" alone under it.
+    return (f"<span class='rb-ff-due'>{_words(' · '.join(x for x in (when, f'You{ui.NBSP}decide') if x))}</span>"
             if when else "")
 
 
@@ -564,7 +567,9 @@ def to_approve(ctx: ui.Context, *, key: str = "home") -> None:
             return
         asks = waiting_words({k: v for k, v in found.items() if k in avail.APPROVALS})
         if asks:
-            st.markdown(f"<p class='rb-ff-next'>{_words(asks)}</p>", unsafe_allow_html=True)
+            # Each count stays with its words: a line never ends "· 1" with "change to hours" under it.
+            st.markdown(f"<p class='rb-ff-next'>{ui.soft_breaks(html.escape(ui.keep_counts(asks)))}</p>",
+                        unsafe_allow_html=True)
             if ctx.can("approve"):
                 _approval_rows(ctx, found, key)
             k = "home_appr_review" if key == "home" else f"home_appr_review_{key}"
@@ -576,7 +581,8 @@ def to_approve(ctx: ui.Context, *, key: str = "home") -> None:
 
 def _approval_rows(ctx: ui.Context, found: dict, key: str) -> None:
     """Each waiting approval this role may decide, at most APPROVE_SHOWN, in Team availability's words (its
-    item_html: who and what, what a yes leaves uncovered, the suggested answer), with Approve and Decline under it;
+    item_html: who and what, their week in one line, what a yes leaves uncovered, the suggested answer), with Approve,
+    Decline and Decide later under it (one left for later goes last, still waiting, and keeps Approve and Decline);
     "Approve the N that are clear" first when two or more are clear. What a click did is one line at the top (Team
     availability's done line: after a yes that leaves a booking short, "Find cover: <title>" opens Fill this booking
     over Home; their week; Undo on time off). The same store calls as Team availability's, so My programs holds."""
@@ -584,11 +590,16 @@ def _approval_rows(ctx: ui.Context, found: dict, key: str) -> None:
     spot = f"home-ap-{key}"
     mine = avail.team(ctx.snap.staff, ctx.view.programs)  # whom this role approves (None: anyone)
     listed = [it for _, _, its in approvals.grouped(found) for it in its if avail.may_approve(it.staff_id, mine)]
+    # Decide later (Team availability's, one session list): the row goes to the end, still waiting, and out of
+    # "Approve the N that are clear".
+    later = st.session_state.get(ta.LATER) or set()
+    listed = [it for it in listed if it.id not in later] + [it for it in listed if it.id in later]
     today = ui.today(ctx)
     res = getattr(ctx.snap, "resources", None)
     effects = {it.id: approvals.effect_of(it, ctx.snap.events, ctx.plans, ctx.snap.staff, today=today, resources=res)
                for it in listed}
-    clear = approvals.clear_ones(listed, ctx.snap.events, ctx.plans, ctx.snap.staff, effects=effects)
+    clear = approvals.clear_ones([it for it in listed if it.id not in later], ctx.snap.events, ctx.plans,
+                                 ctx.snap.staff, effects=effects)
     st.html(f"<style>{ta.CSS}</style>")
     # One keyed box drawn every run: the rows under it never move when the bulk button comes or goes.
     with st.container(key=f"home_ap_box_{key}"):
@@ -600,7 +611,10 @@ def _approval_rows(ctx: ui.Context, found: dict, key: str) -> None:
                              on_click=ta._approve_clear, args=(ctx, [ta._pick(ctx, it) for it in picks], spot))
         for it in listed[:APPROVE_SHOWN]:
             row_id = int(it.row["id"])
-            st.markdown(ta.item_html(ctx, it, effects[it.id]), unsafe_allow_html=True)
+            # Team availability's words, the person's week in one line with them (ta.week_words: "32 of 41 hours
+            # this week · days off Sat, Sun"), so the two lists read alike.
+            st.markdown(ta.item_html(ctx, it, effects[it.id], week=ta.week_words(ctx, it, today)),
+                        unsafe_allow_html=True)
             spoken = ta._spoken(ctx, it)
             pick = ta._pick(ctx, it, effects[it.id])
             with st.container(horizontal=True, gap="small", vertical_alignment="center",
@@ -609,6 +623,9 @@ def _approval_rows(ctx: ui.Context, found: dict, key: str) -> None:
                                  f"Approve: {spoken}", on_click=ta._decide, args=(ctx, pick, True, spot))
                 ui.action_button("decline", "Decline", ui.wkey("home_ap_no", key, it.table, row_id),
                                  f"Decline: {spoken}", on_click=ta._decide, args=(ctx, pick, False, spot))
+                if it.id not in later:
+                    ui.action_button("later", "Decide later", ui.wkey("home_ap_later", key, it.table, row_id),
+                                     f"Decide later: {spoken}", on_click=ta._later, args=(it.id, pick["said"], spot))
         if len(listed) > APPROVE_SHOWN:
             more = len(listed) - APPROVE_SHOWN
             st.markdown(f"<p class='rb-ff-more rb-muted'>{_words(f'{more} more waiting on Team availability.')}</p>",
@@ -653,7 +670,9 @@ def _lead_row(ctx: ui.Context, h: dict, key: str) -> None:
     from .home import _open_conflicts
     by_id = {**ctx.by_id}
     ids = list(ctx.kept_ids(h.get("event_ids") or ()))
-    head = fixfirst._stop(fixfirst.headline({**h, "event_ids": tuple(ids)}, by_id))
+    from .. import clash
+    head = fixfirst._stop(fixfirst.headline({**h, "event_ids": tuple(ids)}, by_id,
+                                            names=clash.staff_names(ctx.snap.staff), resources=ctx.snap.resources))
     try:
         day = pd.Timestamp(h.get("date")).date()
     except (TypeError, ValueError):

@@ -738,6 +738,26 @@ def ski_lessons(ctx: ui.Context) -> pd.DataFrame:
     return found
 
 
+def _sheet_rows(ctx: ui.Context) -> dict[str, dict]:
+    """The ski sheet's lessons on the grid by event id (skidays.lesson_rows: cancelled ones too, each with its section,
+    type and initials): what a board line reads a lesson's type from. Worked out once a run."""
+    found = ctx.__dict__.get("_rb_ski_sheet_rows")
+    if found is None:
+        rows = skidays.lesson_rows(getattr(ctx.snap, "ski_rows", None))
+        found = {str(r["event_id"]): r for r in rows.to_dict("records")} if not rows.empty else {}
+        ctx.__dict__["_rb_ski_sheet_rows"] = found
+    return found
+
+
+def ski_label(ev: dict, ctx: ui.Context) -> str:
+    """A ski sheet lesson as Ski lessons says it: its type in plain words, then the participant's initials ("Private
+    lesson · R.B.", "Group lesson · 3 participants"; skidays.lesson_words, never "Single" or a discipline). The ski
+    Day board's lines and its Need an instructor list say it so; anything not on the sheet keeps its own title."""
+    title = str(ev.get("title") or "")
+    row = _sheet_rows(ctx).get(str(ev.get("event_id")))
+    return title if row is None else skidays.lesson_label(row, title, ev.get("booked"))
+
+
 def ski_needs(ctx: ui.Context) -> dict[str, str]:
     """A sheet lesson's event id -> what it needs (skidays: "none", nobody teaches it; "draft", only a draft does)."""
     found = ski_lessons(ctx)
@@ -897,11 +917,12 @@ def _ski_cell_only(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> 
     helpers = [s for s in ev["staff"] if s in vols]
     # The note lines as Details shows them: nobody who said they can't make it, volunteers named only where allowed.
     notes = people.shown_notes(ev, ctx.roster, ctx.volunteer_names_ok, plans=ctx.plans)
+    label = ski_label(ev, ctx)  # "Private lesson · R.B.", as Ski lessons says it (L10)
     bits = []
     if ev["event_type"] == "individual lesson":
         bits += [_with_volunteers(helpers, ctx), *_short_notes(notes)]
     else:
-        if pd.notna(ev.get("booked")):
+        if pd.notna(ev.get("booked")) and "participant" not in label:  # "Group lesson · 3 participants" said it
             bits.append(f"{int(ev['booked'])} on the roster")
         crew = len([s for s in ev["staff"] if s not in vols])
         if crew > 1:
@@ -911,8 +932,8 @@ def _ski_cell_only(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> 
     if ev["status"] == "cancelled":
         cls += " rb-cancelled"
         bits.insert(0, "cancelled")
-    tip = " · ".join(x for x in [ev["title"], notes] if x)
-    return _cell(ev["title"], "ski", cls, " · ".join(b for b in bits if b), tip, ids=[ev["event_id"]], ctx=ctx)
+    tip = " · ".join(x for x in [label, notes] if x)
+    return _cell(label, "ski", cls, " · ".join(b for b in bits if b), tip, ids=[ev["event_id"]], ctx=ctx)
 
 
 def _after_ski(key: str) -> str:
@@ -1811,8 +1832,9 @@ def _planner_tools(ctx: ui.Context, key: str) -> bool:
 def ski_to_find(ctx: ui.Context, day: date) -> list[dict]:
     """The day's sheet lessons that need an instructor, soonest first, as the Short strip counts them (skidays.day_lines:
     nobody teaches it, the one on it is on time off, or only a draft covers it): each {"event_id", "words", "draft"}.
-    The words say the time, the lesson, the participant's initials and, away from the home mountain, the resort by name
-    ("9:00 AM · Ski lesson · L.H. · Deer Valley"); a draft names who it puts on it ("Draft: Kai M.")."""
+    The words say the time, the lesson's type in words, the participant's initials and, away from the home mountain, the
+    resort by name ("9:00 AM · Private lesson · L.H. · Deer Valley", ski_label); a draft names who it puts on it
+    ("Draft: Kai M.")."""
     found = ski_lessons(ctx)
     line = (next(iter(skidays.day_lines(found, day, day, now=_now(ctx))), None) if day in ctx.ski_sheet_days
             else None)
@@ -1826,7 +1848,7 @@ def ski_to_find(ctx: ui.Context, day: date) -> list[dict]:
             continue
         start = pd.Timestamp(r.get("start") if r.get("start") is not None and pd.notna(r.get("start")) else ev["start"])
         code = str(r.get("resort") or "").strip()
-        bits = [rules.fmt_time(start), str(ev["title"]), resort_words(code) if code else ""]
+        bits = [rules.fmt_time(start), ski_label(ev, ctx), resort_words(code) if code else ""]
         draft = str(r.get(skidays.NEED) or "") == skidays.DRAFT
         if draft:
             who = ", ".join(people.short_name(ctx.staff_name(s)) for s in sorted(skidays.drafted(ev)))
@@ -2638,6 +2660,10 @@ def _plan_missing() -> None:
 LODGE_TABS = ["Lodge", "Rooms by night", "Turnovers", "Vehicles"]
 WARN = "\u26a0\ufe0e"
 DOUBLE = f"{WARN} Double-\u2060booked"  # a word joiner: never "Double-" at the end of a line
+# ...but in a night's cell (6.5rem across: Rooms by night, the Lodge tab's bars) "Double-booked" is wider than the
+# cell's words at 768 px, so there it may break at its hyphen rather than run past the cell's edge.
+DOUBLE_CELL = f"{WARN} Double-booked"
+_DOUBLED = re.compile(f"{WARN}[ \u00a0]Double-")  # a card that says either: a double-booking goes first
 _NIGHT_HOUR = 20  # a room's night is who is in it at 8 PM
 # The boards' own looks, scoped to them. No "<" inside (Streamlit drops a style block that has one).
 LODGE_CSS = """<style>
@@ -2667,9 +2693,8 @@ LODGE_CSS = """<style>
 .rb-lb-track { border-bottom:1px solid var(--rb-border); align-self:stretch; }
 .rb-lb-slot { min-width:0; padding:.1rem 0; }
 .rb-lb-slot .rb-cell, .rb-lb-card .rb-cell { overflow-wrap:normal; word-break:normal; }
-.rb-cell.rb-lb-held { border-left:4px solid transparent; background:
-  repeating-linear-gradient(180deg, var(--bar) 0 4px, transparent 4px 8px) left top / 4px 100% no-repeat border-box,
-  var(--fill); }
+.rb-cell.rb-lb-held { border-left-style:solid; background:
+  repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--rb-card) 4px 8px); }
 .rb-cell.rb-lb-closed { border-left:4px solid var(--rb-muted); color:var(--rb-ink);
   background:repeating-linear-gradient(135deg, var(--rb-grid) 0 .3rem, transparent .3rem .6rem); }
 .rb-lb-open { color:var(--rb-muted); }
@@ -2779,9 +2804,9 @@ def _stay_cell(ctx: ui.Context, room: str, stays: list[dict], night: date, plan,
         clash = any(frozenset({str(a), str(b)}) <= c for c in clashes for a in ids for b in ids if a != b)
         words = " / ".join(resday.stay_words(e, plan, night) for e in stays)
         cls = "rb-conflict" if clash else ""
-        cell = _cell(DOUBLE if clash else f"{len(stays)} stays", "lodge", cls, words,
+        cell = _cell(DOUBLE_CELL if clash else f"{len(stays)} stays", "lodge", cls, words,
                      f"{_room_label(room)}: {words}", ids=ids, heading=heading, ctx=ctx)
-        return _double_said(cell, DOUBLE) if clash else cell
+        return _double_said(cell, DOUBLE_CELL) if clash else cell
     e = stays[0]
     words, named, held = resday.stay_bits(e, plan, night)
     tip = " · ".join(x for x in (words, resday.PLAN_TIP if named else "") if x)
@@ -2942,8 +2967,8 @@ def lodge_week_html(ctx: ui.Context, days: list[date], today: date) -> tuple[str
                 tip = " · ".join(x for x in (words, ui.plural(nights, "night") + " this week",
                                              resday.PLAN_TIP if named else "") if x)
                 if clash:
-                    cell = _double_said(_cell(DOUBLE, "lodge", "rb-conflict", words, tip, ids=[e["event_id"]],
-                                              heading=heading, ctx=ctx), DOUBLE)
+                    cell = _double_said(_cell(DOUBLE_CELL, "lodge", "rb-conflict", words, tip, ids=[e["event_id"]],
+                                              heading=heading, ctx=ctx), DOUBLE_CELL)
                 else:
                     cell = _quiet_night(ctx, _cell(words, "lodge", "rb-lb-held" if held else "", tip=tip,
                                                    ids=[e["event_id"]], heading=heading, ctx=ctx), e["event_id"])
@@ -3029,7 +3054,7 @@ def _lodge_week_phone(ctx: ui.Context, days: list[date], today: date) -> None:
         if on:
             heading = f"{_room_label(room)} · {d:%a %b} {d.day} night"
             cards.append((_room_label(room), _stay_cell(ctx, room, on, d, plan, clashes, heading)))
-    cards.sort(key=lambda c: DOUBLE not in c[1])  # a double-booking first
+    cards.sort(key=lambda c: not _DOUBLED.search(c[1]))  # a double-booking first
     _lane_cards(cards, f"No lodge stays on {d:%a %b} {d.day}.")
     st.markdown(_rooms_open_line(len(rooms) - len(cards), "that night"), unsafe_allow_html=True)
 
@@ -3062,7 +3087,7 @@ def rooms_by_night(ctx: ui.Context, days: list[date], today: date, *, key: str) 
             if on:
                 heading = f"{_room_label(room)} · {d:%a %b} {d.day} night"
                 cards.append((_room_label(room), _stay_cell(ctx, room, on, d, plan, clashes, heading)))
-        cards.sort(key=lambda c: DOUBLE not in c[1])
+        cards.sort(key=lambda c: not _DOUBLED.search(c[1]))
         _lane_cards(cards, f"No lodge stays on {d:%a %b} {d.day} night.")
         i = days.index(d)
         st.markdown(_rooms_open_line(len(rooms) - len(cards), "that night")
@@ -3291,7 +3316,7 @@ def vehicles_board(ctx: ui.Context, days: list[date], today: date, *, key: str) 
             on = [e for e in booked if _overlaps_day(e, d)]
             if on:
                 cards.append((name, "".join(_vehicle_cell(ctx, e, d, marked) for e in on)))
-        cards.sort(key=lambda c: DOUBLE not in c[1])
+        cards.sort(key=lambda c: not _DOUBLED.search(c[1]))
         _lane_cards(cards, f"No vehicle is booked on {d:%a %b} {d.day}.")
         return
     board = []
@@ -3953,8 +3978,22 @@ def _phone_day(ctx: ui.Context, days: list[date], today: date, lines: dict) -> d
     return st.session_state.get("prog_wk_day") or day
 
 
-def _cards(ctx: ui.Context, day: pd.DataFrame, d: date, vehicles: dict[str, str], checks: dict[str, str] | None) -> None:
-    if day.empty:
+def said_on_head(day: pd.DataFrame, d: date, closed: str) -> pd.DataFrame:
+    """The day's bookings without the closure its head already says ("Closed: Building maintenance", closed_heads): a
+    closure that names no place and lasts the whole day gets no card of its own under it, which only said it again in
+    a program's color. A room's closure keeps its card ("MPR2 · Closed: floor refinishing")."""
+    if not closed or day.empty or "event_type" not in day:
+        return day
+    start, end = pd.Timestamp(d), pd.Timestamp(d) + pd.Timedelta(days=1)
+    rooms = day["rooms"].apply(bool) if "rooms" in day else pd.Series(False, index=day.index)
+    whole = ((day["event_type"] == rules.CLOSURE) & ~rooms
+             & (pd.to_datetime(day["start"]) <= start) & (pd.to_datetime(day["end"]) >= end))
+    return day[~whole]
+
+
+def _cards(ctx: ui.Context, day: pd.DataFrame, d: date, vehicles: dict[str, str], checks: dict[str, str] | None,
+           closed: bool = False) -> None:
+    if day.empty and not closed:  # a closed day's head already says why nothing is on
         st.markdown("<div class='rb-muted rb-empty'>Nothing</div>", unsafe_allow_html=True)
     for ev in day.head(40).to_dict("records"):
         home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
@@ -4052,8 +4091,9 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
         with st.container(key="rb_week_day"):
             st.markdown(_day_heading(d, today, lines.get(d), counts[d], closed=closed.get(d, "")),
                         unsafe_allow_html=True)
-            _cards(ctx, ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True]), d, vehicles,
-                   checks)
+            day = said_on_head(ui.on_day(evs, d), d, closed.get(d, ""))
+            _cards(ctx, day.sort_values(["all_day", "start"], ascending=[False, True]), d, vehicles, checks,
+                   closed=bool(closed.get(d)))
         running()
         _week_switches(cal)
     else:
@@ -4061,11 +4101,12 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
             _fold_week(days, today)
             cols = st.columns(7, gap="small")
         for col, d in zip(cols, days):
-            day = ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True])
+            day = said_on_head(ui.on_day(evs, d), d, closed.get(d, ""))
+            day = day.sort_values(["all_day", "start"], ascending=[False, True])
             with col:
                 st.markdown(_day_heading(d, today, lines.get(d), counts[d], closed=closed.get(d, "")),
                             unsafe_allow_html=True)
-                _cards(ctx, day, d, vehicles, checks)
+                _cards(ctx, day, d, vehicles, checks, closed=bool(closed.get(d)))
     with st.expander("Download this week", icon=":material/download:"):
         ui.downloads(week_all.sort_values("start"), ctx, f"{cal}-{days[0]:%Y%m%d}", key=f"prog-{cal}")
 

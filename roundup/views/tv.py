@@ -766,9 +766,10 @@ def page_css(kiosk: bool) -> str:
 .tv-want {{ display: inline-block; padding: 0 .4em; border-radius: .25em; font-weight: 700; white-space: nowrap;
   font-size: .86em; background: {NEEDS_FILL}; color: {NEEDS_INK}; border: 2px solid {NEEDS_LINE}; }}
 .tv-want.is-red {{ background: var(--red); color: #FFFFFF; border-color: var(--red); }}
-/* Offered in Roundup: the people asked pick it up on Home. Navy words in a dashed navy box (never color alone). */
+/* Offered in Roundup: the people asked pick it up on Home. Navy words in a navy box (never color alone; dashed is a
+   conflict's alone). */
 .tv-offered {{ display: inline-block; padding: 0 .4em; border-radius: .25em; font-weight: 700; white-space: nowrap;
-  font-size: .86em; background: #FFFFFF; color: #003C69; border: 2px dashed #003C69; }}
+  font-size: .86em; background: #FFFFFF; color: #003C69; border: 2px solid #003C69; }}
 /* Changed in Roundup a moment ago: "↻ Just updated" in words (never color alone): navy on the white band,
    white on the navy wall, navy again on a white or pink row. It flashes a green edge once when it lands
    (not with reduce motion); "✓ Just filled" says a shift left the band because someone took it. */

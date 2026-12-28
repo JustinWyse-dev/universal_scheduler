@@ -43,7 +43,6 @@ file of someone else's. Availability is their My availability in the third perso
 from __future__ import annotations
 
 import html
-import re
 from datetime import date, datetime, time, timedelta
 
 import pandas as pd
@@ -53,6 +52,7 @@ from .. import assistant
 from .. import config as C
 from .. import help as page_help
 from .. import away, icons, myday, people, planning, rules, tv, ui
+from .. import words as words_mod
 from ..ics import to_ics
 from .. import store as rstore
 from . import answer, assign
@@ -311,8 +311,9 @@ def _time_off_days(ctx: ui.Context, staff_id: str, first: date, last: date) -> d
     return out
 
 
-_SUPERVISOR = re.compile(r"\bsupervisor (AM/PM|AM|PM)$")
-_HALVES = {"AM/PM": "morning and afternoon", "AM": "morning", "PM": "afternoon"}
+# The ski sheet's supervisor halves said: "supervisor AM/PM" reads "Supervisor, morning and afternoon" (own_title; a
+# staff member's Home and To do too; words.supervisor).
+supervisor_words = words_mod.supervisor
 
 
 def own_title(ev, ctx: ui.Context) -> str:
@@ -326,7 +327,7 @@ def own_title(ev, ctx: ui.Context) -> str:
     # A code Roundup doesn't know leading it is left out ("PC ALL - Winter Club" reads "Winter Club", as on the TV
     # board, tv.no_code): the row's kind ("Camp") and place say the rest.
     words = tv.no_code(ui.title_words(ev, ctx) or str(ev.get("title") or ""))
-    return _SUPERVISOR.sub(lambda m: f"Supervisor, {_HALVES[m.group(1)]}", words)
+    return supervisor_words(words)
 
 
 def closed_days(ctx: ui.Context, first: date, last: date) -> dict[date, str]:
@@ -563,7 +564,8 @@ def _hit_words(ctx: ui.Context, hit: dict) -> str:
     can do …"), else its one thing to do (clash.headline), each booking by its name (details.named_words)."""
     from .. import clash
     from . import conflicts, details
-    text = conflicts._to_you(hit, ctx)[0] if conflicts._own(hit, ctx) else clash.headline(hit, ctx.by_id)
+    text = (conflicts._to_you(hit, ctx)[0] if conflicts._own(hit, ctx) else
+            clash.headline(hit, ctx.by_id, names=clash.staff_names(ctx.snap.staff), resources=ctx.snap.resources))
     return details.named_words(ctx, text, hit)
 
 

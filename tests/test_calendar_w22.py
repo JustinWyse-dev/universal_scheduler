@@ -266,3 +266,28 @@ def widget_keys(node) -> list[str]:
             out.append(str(child.key))
         out += widget_keys(child)
     return out
+
+
+def test_a_a_card_with_no_status_of_its_own_ends_on_the_head_of_its_title(monkeypatch):
+    """A van trip or a room booking has no marks to fall back on: in a narrow week column its words stepped down to its
+    whole title, which a word wider than the card ("Sample") was cut in (the lead's layout check, Wave 22). Its floor is
+    the first part of its title, so a narrow card never cuts a word."""
+    monkeypatch.setattr(cv, "_card_parts", lambda *a, **k: ("", "Bus 02 · Sample Adult Day Program pickup", []))
+    steps = [plain(s) for s in cv.card_steps(ev(hours=(7, 8)), FakeCtx(), "Week")]
+    assert steps[-1] == "Bus 02"
+    assert steps[-2] == "Bus 02 · Sample Adult Day Program pickup"
+    # With a status, the floor stays its marks alone.
+    monkeypatch.setattr(cv, "_card_parts", lambda *a, **k: ("✓ Ready", "Archery · Sample Recovery Center", []))
+    assert plain(cv.card_steps(ev(), FakeCtx(), "Week")[-1]) == "✓"
+
+
+def test_j_a_phones_search_hint_is_short_with_larger_text(monkeypatch):
+    """The Filters panel's search hint was cut at extra-large text on a phone ("Search titles, gro", measured in the
+    browser): there it says "Search bookings" (Wave 22 lead). A phone at default text keeps the longer one."""
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    at = open_calendar(monkeypatch, view_role="Program manager", rb_access=access.Settings(layout="phone"))
+    assert errors(at) == [] and by_key(at.text_input, "cal_q").proto.placeholder == cv.SEARCH_HINT
+    monkeypatch.setattr(ui, "settings", lambda: Settings(text="xlarge", layout="phone"))
+    at = open_calendar(monkeypatch, view_role="Program manager",
+                       rb_access=access.Settings(text="xlarge", layout="phone"))
+    assert errors(at) == [] and by_key(at.text_input, "cal_q").proto.placeholder == cv.SEARCH_HINT_SHORT

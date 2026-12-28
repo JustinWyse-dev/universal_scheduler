@@ -105,7 +105,7 @@ def find_row(at, ctx, test) -> str | None:
     kinds = [None] + [k for k in (at.pills(key=conflicts.KINDS_KEY).options if at.pills else [])]
     for kind in kinds:
         if kind is not None:
-            words = re.sub(r" \d+$", "", str(kind))
+            words = re.sub(r"\u00a0\d+$", "", str(kind))  # the count is kept with its last word
             pick_kind(at, next(k for k, w in clash.KINDS if w == words))
         while True:
             found = next((h for h, _ in rows(at) if h in by_row and test(by_row[h])), None)
@@ -223,7 +223,7 @@ def test_picking_rooms_and_vehicles_lists_only_those(monkeypatch):
     at = run_page(monkeypatch, "conflicts", LODGE)
     assert errors(at) == []
     pills = at.pills(key=conflicts.KINDS_KEY)
-    assert pills.options[0].startswith("Rooms and vehicles ")  # each kind with its count
+    assert pills.options[0].startswith("Rooms and vehicles\u00a0")  # each kind with its count, kept together
     pick_kind(at, "places")
     assert errors(at) == []
     ctx = context(at, LODGE)
@@ -248,10 +248,10 @@ def test_a_kind_with_none_is_not_offered_and_the_counts_add_up(monkeypatch):
         pick_kind(at, "waiting")
         assert list_title(at) == f"Waiting on others ({others})"
     # Each kind offered with its count, in KINDS' order; a kind with none isn't offered.
-    offered = [re.sub(r" \d+$", "", o) for o in pills.options]
+    offered = [re.sub(r"\u00a0\d+$", "", o) for o in pills.options]
     words = [w for _, w in clash.KINDS]
     assert offered == [w for w in words if w in offered]
-    assert all(re.search(r" [1-9]\d*$", o) for o in pills.options)
+    assert all(re.search(r"\u00a0[1-9]\d*$", o) for o in pills.options)
 
 
 # ---------------------------------------------------------------------------
@@ -471,3 +471,14 @@ def test_a_block_over_its_limit_names_the_booking_to_move_without_lowest_priorit
         pytest.skip("no block hit is yours in the sample's dates")
     open_row(at, block)
     assert pane_title(at).endswith("to another time: it comes last in booking order.")
+
+
+def test_a_kinds_chip_wraps_its_words_rather_than_end_in_an_ellipsis():
+    """At 375 px with extra-large, readable text "Too many in one time block 5" is wider than the row: Streamlit's pill
+    would cut it with "...", so the kinds row lets a chip's words wrap between words and the chip grow to hold them."""
+    css = re.sub(r"\s+", " ", conflicts.PAGE_CSS)
+    assert ('.st-key-conf_kinds_box [data-testid="stButtonGroup"] button { max-width:100%; height:auto !important; }'
+            in css)
+    assert ('.st-key-conf_kinds_box [data-testid="stButtonGroup"] button p { white-space:normal; overflow:visible; '
+            'text-overflow:clip; }' in css)
+    assert "break-all" not in css and "anywhere" not in css

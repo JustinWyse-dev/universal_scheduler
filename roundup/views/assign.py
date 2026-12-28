@@ -270,6 +270,10 @@ def _pick_label(ctx: ui.Context, p: dict, best: bool) -> str:
                                   fixes.BEST_FIT if best else "", str(p.get("status") or ""), who, week) if x)
 
 
+# The Equipment box's hint: shorter on a phone, shortest there with larger text (ui.hint).
+EQUIPMENT_HINTS = ("For example: Bi-ski 3, Adaptive bike 2", "Bi-ski 3, Adaptive bike 2", "Bi-ski 3, bike 2")
+
+
 def _staff_options(ctx: ui.Context, ev, show_all: bool, instead: str = "") -> tuple[list[str], dict[str, str]]:
     """The Person picker: who could do the booking, in the one order every list of them uses (fixes.rank_people:
     qualified, free for the whole booking, already at work, within their usual hours, the fewest hours this week,
@@ -498,7 +502,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
         st.caption("Volunteers aren't listed by name: the volunteer team finds volunteers in HandsOn Connect.")
     elif kind == "equipment":
         value = st.text_input("Equipment", key=f"{key}-eq", max_chars=60,
-                              placeholder="For example: Bi-ski 3, Adaptive bike 2").strip() or None
+                              placeholder=ui.hint(*EQUIPMENT_HINTS)).strip() or None
     else:
         ids, labels = _resource_options(ctx, ev, kind, instead)
         if not ids:

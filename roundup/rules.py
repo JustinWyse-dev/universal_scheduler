@@ -364,6 +364,11 @@ def _keep_order(ev) -> tuple:
     return (p if p is not None else 9, _STATUS_RANK.get(ev["status"], 9), updated)
 
 
+# A booking's own status after "it is" ("it is on hold; the other is confirmed").
+_STATUS_SAID = {"confirmed": "confirmed", "hold": "on hold", "request": "requested", "draft": "a draft",
+                "estimate": "an estimate", "cancelled": "cancelled"}
+
+
 def recommend_resolution(a, b) -> str:
     """Which of two clashing bookings keeps the slot, and why."""
     keep, move = (a, b) if _keep_order(a) <= _keep_order(b) else (b, a)
@@ -373,8 +378,8 @@ def recommend_resolution(a, b) -> str:
     elif pk is not None and pm is None:
         why = "participant programs come before meetings, shifts and internal bookings"
     elif keep["status"] != move["status"]:
-        why = (f"it is {C.STATUSES[keep['status']]['label'].lower()}; "
-               f"the other is {C.STATUSES[move['status']]['label'].lower()}")
+        why = f"it is {_STATUS_SAID.get(keep['status'], keep['status'])}; the other is " \
+              f"{_STATUS_SAID.get(move['status'], move['status'])}"
     else:
         why = "same priority: decide in the scheduling meeting"
     return f"Keep “{keep['title']}” ({why}); move or decline “{move['title']}”."

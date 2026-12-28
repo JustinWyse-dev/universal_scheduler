@@ -101,6 +101,21 @@ def test_lodge_moves_a_booking_published_at_once_and_undo_takes_it_back():
     assert db.get("assignments", row_id) is None
 
 
+def test_lodge_sees_undo_on_its_own_move_in_your_changes_and_it_works():
+    """G18/G33: Your changes offers Undo on a room or vehicle move Lodge & operations made (changes.may_undo is the
+    store's own test, store.undo_refusal's _moves_a_place), and Undo takes the move back."""
+    from roundup import changes
+    from roundup.views import changes_view
+    db = _fresh()
+    row_id = db.move_place(LODGE, "e-bus", "vehicle", "V12", "B05", summary="Sample pickup from Bus 05 to Van 12")
+    log = changes.attach(db.rows("audit_log"), {t: db.rows(t) for t in changes_view.READ_TABLES})
+    [line] = changes.lines(changes.mine(log, role=LODGE))
+    assert line["undo"] and changes.may_undo(line, LODGE)
+    kind, value = line["undo"]
+    (db.undo_batch(LODGE, str(value)) if kind == "batch" else db.undo(LODGE, int(value)))
+    assert db.get("assignments", row_id) is None
+
+
 def test_lodge_moves_only_rooms_and_vehicles():
     db = _fresh()
     with pytest.raises(NotAllowed, match=re.escape(store.PLACES_ONLY)):

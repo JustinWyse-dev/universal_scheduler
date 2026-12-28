@@ -959,7 +959,8 @@ def render(ctx: ui.Context) -> None:
                 ui.banner_line(day_events, day, PAGE)
                 _picture(ctx, view, program, shown, on, day, day_live, events, ski_note, only=only, pins=pins)
                 _week_strip(ctx, day, program, open_conf, events)
-            with right:
+            # The rail in one holding box (rb_hold_): a click in it redraws it without what's under it jumping.
+            with right, st.container(key=home_rail.RAIL_BOX):
                 fix_first()
                 home_rail.to_approve(ctx, key="home")
                 _changed(ctx, day, scope_ids)

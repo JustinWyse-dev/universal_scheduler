@@ -739,8 +739,9 @@ def soon_counts(found: pd.DataFrame, now) -> dict:
 
 def _how_soon(found: pd.DataFrame, now) -> None:
     from .. import seats
-    # Each part kept whole and its "·" kept with the part before, so a line never starts with "·".
-    words = "\xa0· ".join("\xa0".join(w.rsplit(" ", 1))  # the count stays with its words: "Later 0"
+    # Each part kept whole ("In 2 to 7 days 0", its count with it) and its "·" kept with the part before, so a
+    # line never starts with "·" nor ends "In 2 to 7" with "days 0" under it.
+    words = "\xa0· ".join(w.replace(" ", "\xa0")
                           for w in seats.how_soon_words(soon_counts(found, now)).split(" · "))
     st.markdown(f"<p class='rb-needs-soon'><b>How soon:</b> {html.escape(words)}</p>", unsafe_allow_html=True)
 
@@ -865,13 +866,13 @@ def fit_html(ctx: ui.Context, person: dict, ev: dict, brief: bool = False) -> st
     from . import home_rail, team_day
     if brief:
         return (f"<div class='rb-need-fit'><span class='rb-need-best'>"
-                f"{ui.soft_breaks(html.escape(home_rail.fit_words(ctx, person, ev)))}</span></div>")
+                f"{home_rail._words(home_rail.fit_words(ctx, person, ev))}</span></div>")
     if "limit" not in person:
         person = {**person, "limit": limit_of(ctx, person["staff_id"])}
     hours, limit = home_rail.hours_of(ctx, person)
     reason = home_rail.why_words(ctx, person, limit, ev)
     return ("<div class='rb-need-fit'>"
-            f"<span class='rb-need-best'>{ui.soft_breaks(html.escape(home_rail.fit_words(ctx, person, ev)))}</span>"
+            f"<span class='rb-need-best'>{home_rail._words(home_rail.fit_words(ctx, person, ev))}</span>"
             f"<span>{team_day.hours_html(hours, limit, fixes._week_words(person))}</span>"
             + (f"<span class='rb-need-fit-why'>{html.escape(reason[:1].upper() + reason[1:])}</span>" if reason else "")
             + "</div>")
@@ -1018,9 +1019,12 @@ def _rows_by_day(ctx: ui.Context, found: pd.DataFrame, today: date, pins: dict, 
     for d, grp in found.groupby("date", sort=True):
         n = grp["event_id"].nunique()
         is_today = " rb-is-today" if d == today else ""
-        st.markdown(f"<div class='rb-agenda-day{is_today}'>{d:%A, %B} {d.day}"
-                    f"{' · today' if d == today else ''} <span class='rb-muted'>· {ui.plural(n, 'booking')}</span></div>",
-                    unsafe_allow_html=True)
+        # A date, its "·" and its count never split: never "January 7 · 1" with "booking" under it (as Who could
+        # cover's headings, ski_cover).
+        head = ui.keep_together(f"{d:%A, %B} {d.day}" + (" · today" if d == today else ""))
+        count = ui.plural(n, 'booking').replace(' ', ui.NBSP)
+        st.markdown(f"<div class='rb-agenda-day{is_today}'>{html.escape(head)}{ui.NBSP}"
+                    f"<span class='rb-muted'>· {count}</span></div>", unsafe_allow_html=True)
         for i, need in enumerate(grp.to_dict("records")):
             _need_row(ctx, need, i, pin=pins.get(str(need["event_id"])), ski=ski)
 
@@ -1479,7 +1483,9 @@ def _time_html(row: dict) -> str:
 def _day_heading(d: date, today: date, n_open: int) -> str:
     said = seats.day_words(d, today)
     head = f"{said} \u00b7 {d:%a %b} {d.day}" if said in ("Today", "Tomorrow") else said
-    tail = f" <span class='rb-muted'>\u00b7 {html.escape(ui.plural(n_open, 'spot'))} short</span>" if n_open else ""
+    # Its "·" stays with the day and "3 spots short" stays whole: no line starts with "·" or ends on a lone number.
+    short = f"{ui.plural(n_open, 'spot')} short".replace(" ", ui.NBSP)
+    tail = f"{ui.NBSP}<span class='rb-muted'>\u00b7 {html.escape(short)}</span>" if n_open else ""
     return f"<p class='rb-vol-day'>{html.escape(ui.keep_together(head))}{tail}</p>"
 
 

@@ -542,6 +542,12 @@ def test_a_phone_gets_a_placeholder_that_fits_its_box(monkeypatch):
     at = run_page(monkeypatch, "find", PM)
     assert errors(at) == [] and at.text_input(key="find_q").proto.placeholder == page.PHONE_PLACEHOLDER
     assert len(page.PHONE_PLACEHOLDER) <= 32
+    # With larger text on a phone the hint ran under the box's "0/120" (extra-large, Wave 22 lead): a shorter one,
+    # measured to end before the count at extra-large text with the easier-to-read font too.
+    monkeypatch.setattr(ui, "text_scale", lambda: 1.5)
+    at = run_page(monkeypatch, "find", PM)
+    assert errors(at) == [] and at.text_input(key="find_q").proto.placeholder == page.SHORT_PLACEHOLDER
+    assert len(page.SHORT_PLACEHOLDER) <= 21
 
 
 def test_a_program_manager_finds_a_person_and_a_group_in_one_step(monkeypatch, pinned, sample_snapshot):

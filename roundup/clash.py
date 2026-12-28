@@ -322,6 +322,16 @@ def _hit_ids(hit) -> list:
     return [] if ids is None or isinstance(ids, (str, float)) else list(ids)
 
 
+def staff_names(staff) -> dict:
+    """Staff id -> name of the people a clash may name: volunteers are left out, so they're never named (a
+    headline says "Someone" for one). The `names` every headline on a page passes (Conflicts, Details, the hover
+    text, Fix first, My schedule)."""
+    if staff is None or getattr(staff, "empty", True):
+        return {}
+    keep = staff[staff["role"] != "volunteer"] if "role" in staff.columns else staff
+    return dict(zip(keep["staff_id"].astype(str), keep["name"].astype(str)))
+
+
 def subject_words(rid: str, subject: str, names: dict | None, resources=None) -> str:
     """The hit's subject as a headline says it: a person by first name and initial ("Pat E.", a volunteer "Someone"
     when `names` is given: person_label), a vehicle by its name ("Bus 05": words.vehicle); anything else as it is."""

@@ -22,6 +22,8 @@ the tabs on every other page. In each it looks, in the page and in same-origin f
   sideways  the page wider than the screen                                                         high
   torn      a bar of joined options (a segmented control) split over two rows with an open edge   high
   cursor    the red "not allowed" pointer over something (a greyed-out button, say)                high
+  focus     something reached with Tab hidden under the fixed top bar (WCAG 2.2, 2.4.11)           high
+  target    a thing to click or tap under 24 x 24 px with another within reach (WCAG 2.2, 2.5.8)   high
   ellipsis  text shortened with an ellipsis, or whole lines hidden in a fixed-height box           medium
   hover     a highlight that goes nowhere: a background or border that changes under the pointer,
             or a hand, over something that holds no button, link or booking to open               medium
@@ -31,6 +33,10 @@ The pointer (cursor and hover) is checked by moving the mouse (the DevTools prot
 of every kind of button, field, label, element with a role and board row in the page and any open pop-up, and of
 the calendar's events and days: two of each kind (--cursor-per; 0 for every one), at most --cursor-cap in all,
 greyed-out ones first, after the page loads and after each view or tab opens; --no-cursor leaves it out.
+
+Target size is measured in every state (a link inside a line of words, or a small one with room around it, is
+fine); --no-targets leaves it out. The keyboard is checked once per page load on a computer screen: Tab
+--focus-presses times (30) and Shift+Tab back as many, the focused thing read after each; --no-focus leaves it out.
 
 Pages, roles, views and calendars come from the app's own code (app.make_pages, ui.ROLE_SLUGS, ui.menu_for,
 config.CALENDARS, home.VIEWS, calendar_view.VIEWS) and tabs from the page itself, so a new page, role or tab
@@ -75,8 +81,8 @@ BROWSERS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
 SIZES = {"375": (375, 812, True, 2), "768": (768, 1024, False, 1), "1280": (1280, 720, False, 1),
          "1366": (1366, 900, False, 1), "1366x768": (1366, 768, False, 1), "1366@125": (1093, 614, False, 1.25),
          "1920": (1920, 1080, False, 1)}
-SEVERITY = {"overlap": 3, "spill": 3, "cut": 3, "midword": 3, "sideways": 3, "torn": 3, "cursor": 3, "ellipsis": 2,
-            "hover": 2, "uneven": 1}
+SEVERITY = {"overlap": 3, "spill": 3, "cut": 3, "midword": 3, "sideways": 3, "torn": 3, "cursor": 3, "focus": 3,
+            "target": 3, "ellipsis": 2, "hover": 2, "uneven": 1}
 LEVELS = {"high": 3, "medium": 2, "low": 1, "never": 99}
 LEVEL_NAMES = {3: "high", 2: "medium", 1: "low"}
 KINDS = tuple(SEVERITY)
@@ -1639,6 +1645,150 @@ CURSOR_JS = r"""
 """
 
 
+# Target size (WCAG 2.2, 2.5.8 at AA): every thing a click or tap opens is at least 24 by 24 CSS pixels, unless it sits
+# in a line of text (a link in a sentence) or has room around it (a 24-pixel circle on its middle touches no other
+# target and no other small target's circle). A disabled control isn't a target; an input inside its label (a check
+# box) is measured by its label, a select box's typing field by the select box, and the parts Streamlit draws inside
+# its own select and date boxes (clear, remove a choice, open the calendar) are the box's.
+TARGETS_JS = r"""
+((opts) => {
+  const SKIP = new Set(opts.skip || []);
+  const SEL = 'button, a[href], input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], ' +
+    '[role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="option"], [role="menuitem"], ' +
+    '[role="combobox"], [role="slider"]';
+  const MIN = 24, TOL = 0.5;
+  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+  const css = el => el.ownerDocument.defaultView.getComputedStyle(el);
+  function off(doc) {
+    let x = 0, y = 0;
+    for (let w = doc.defaultView; w && w.frameElement; w = w.parent) {
+      const f = w.frameElement, r = f.getBoundingClientRect(), s = w.parent.getComputedStyle(f);
+      x += r.left + f.clientLeft + (parseFloat(s.paddingLeft) || 0);
+      y += r.top + f.clientTop + (parseFloat(s.paddingTop) || 0);
+    }
+    return {x, y};
+  }
+  function shown(el) {
+    try { if (!el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false; } catch (e) {}
+    for (let a = el; a; a = a.parentElement)
+      if (SKIP.has(a.getAttribute('data-testid') || '') || a.getAttribute('role') === 'tooltip'
+          || a.getAttribute('aria-hidden') === 'true' || (a.id || '').startsWith('lc-')) return false;
+    return true;
+  }
+  function inline(el) {  // a link or a name inside a line of other words
+    if (!/^inline/.test(css(el).display)) return false;
+    let block = el.parentElement;
+    while (block && /^inline/.test(css(block).display)) block = block.parentElement;
+    return !!block && clean(block.textContent).length > clean(el.textContent).length + 2;
+  }
+  function describe(el) {
+    let key = '';
+    const path = [];
+    for (let a = el; a && a.nodeType === 1; a = a.parentElement) {
+      if (!key) for (const c of a.classList) if (c.startsWith('st-key-')) { key = c; break; }
+      const id = a.getAttribute('data-testid');
+      if (id && path.length < 6 && path[path.length - 1] !== id) path.push(id);
+      if (key && path.length >= 6) break;
+    }
+    const own = Array.from(el.classList).filter(c => /^(rb-|fc-|tv-)/.test(c)).slice(0, 3).join('.');
+    return {key, path, cls: own, tag: el.tagName.toLowerCase()};
+  }
+  const docs = [document];
+  for (const f of document.querySelectorAll('iframe')) {
+    try { if (f.contentDocument && f.contentDocument.body) docs.push(f.contentDocument); } catch (e) {}
+  }
+  // Streamlit's own widget parts (a select box's typing field, its clear and remove buttons; a date box's icons): the
+  // widget's box is what a person clicks, and Streamlit draws and sizes the parts inside it. Streamlit 1.68 draws a
+  // multiselect as a react-aria ComboBox: its typing field shrinks beside the chosen tags, inside the box clicked.
+  const OWN = '[data-baseweb="select"], [data-baseweb="input"], [data-baseweb="tag"], .react-aria-ComboBox';
+  const items = [];
+  for (const doc of docs) {
+    const o = off(doc);
+    for (const el of doc.querySelectorAll(SEL)) {
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true' || !shown(el)) continue;
+      const outer = el.parentElement && el.parentElement.closest(SEL);
+      if (outer && shown(outer)) continue;  // the outermost target only
+      if (el.tagName !== 'INPUT' && el.closest(OWN)) continue;
+      const box = (el.tagName === 'INPUT' && (el.closest('[data-baseweb="select"]')
+        || el.closest('.react-aria-ComboBox [role="group"]') || el.closest('label'))) || el;
+      const r = box.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;  // a screen reader's copy, or nothing drawn
+      if (r.bottom < 0 || r.right < 0) continue;
+      items.push({el, box, x: r.left + o.x, y: r.top + o.y, w: r.width, h: r.height});
+    }
+  }
+  const small = items.filter(t => (t.w + TOL < MIN || t.h + TOL < MIN) && !inline(t.el));
+  const mid = t => [t.x + t.w / 2, t.y + t.h / 2];
+  function touches(t, u) {  // t's 24-pixel circle on u's box
+    const [cx, cy] = mid(t);
+    const dx = Math.max(u.x - cx, 0, cx - (u.x + u.w)), dy = Math.max(u.y - cy, 0, cy - (u.y + u.h));
+    return dx * dx + dy * dy < (MIN / 2) * (MIN / 2);
+  }
+  const out = [];
+  for (const t of small) {
+    const crowded = items.some(u => u !== t && touches(t, u))
+      || small.some(u => u !== t && Math.hypot(mid(t)[0] - mid(u)[0], mid(t)[1] - mid(u)[1]) < MIN);
+    if (!crowded) continue;
+    let ref = t.box.getAttribute('data-lc');
+    if (!ref) { ref = 't' + out.length + '-' + Math.round(t.x) + '-' + Math.round(t.y); t.box.setAttribute('data-lc', ref); }
+    const text = clean(t.box.textContent) || clean(t.el.getAttribute('aria-label')) || clean(t.el.getAttribute('title'));
+    out.push(Object.assign({kind: 'target', sev: opts.sev.target, text: text.slice(0, 60)}, describe(t.el),
+      {box: {x: Math.round(t.x), y: Math.round(t.y), w: Math.round(t.w), h: Math.round(t.h)}, ref,
+       rel: {dx: 0, dy: 0, w: t.w, h: t.h},
+       detail: `${Math.round(t.w)} x ${Math.round(t.h)} px, under 24 x 24, with another target within reach`}));
+    if (out.length >= (opts.cap || 80)) break;
+  }
+  return out;
+})
+"""
+
+# Focus not obscured (WCAG 2.2, 2.4.11): after each Tab (and each Shift+Tab back), the focused thing on the page is
+# never under the fixed top bar. A pop-up sits over the bar, and the bar's own buttons are the bar.
+FOCUS_JS = r"""
+(() => {
+  const SKIP = 'header[data-testid="stHeader"], #rb-brand, [data-testid="stDialog"], [data-testid="stSidebar"]';
+  const bar = document.querySelector('header[data-testid="stHeader"]');
+  let el = document.activeElement, frame = null, ox = 0, oy = 0;
+  if (!bar || !el || el === document.body) return {ref: ''};
+  if (el.closest(SKIP)) return {ref: 'skip'};
+  while (el && el.tagName === 'IFRAME') {  // focus inside a component's frame: measure what is focused there
+    let d = null;
+    try { d = el.contentDocument; } catch (e) { d = null; }
+    if (!d || !d.activeElement || d.activeElement === d.body) break;
+    const q = el.getBoundingClientRect();
+    ox += q.left + el.clientLeft; oy += q.top + el.clientTop;
+    frame = frame || el;
+    el = d.activeElement;
+  }
+  const r0 = el.getBoundingClientRect();
+  const r = {left: r0.left + ox, top: r0.top + oy, width: r0.width, height: r0.height, bottom: r0.bottom + oy};
+  const b = bar.getBoundingClientRect().bottom;
+  if (r.height > innerHeight - b) return {ref: 'skip'};  // taller than the room under the bar: something shows anyway
+  let ref = el.getAttribute('data-lc');
+  if (!ref) { ref = 'f' + Math.round(r.left) + '-' + Math.round(r.top + scrollY) + '-' + el.tagName; el.setAttribute('data-lc', ref); }
+  // The part of it level with the bar, and whether something else is drawn there over it (a link that comes forward
+  // over the bar when focused, "Skip to the page", isn't hidden): points across that band, each the topmost thing?
+  const top = Math.max(r.top, 0), bot = Math.min(r.bottom, b);
+  let hidden = 0;
+  if (bot - top > 2) {
+    const mine = t => !!t && (t === el || el.contains(t) || (!!frame && (t === frame || frame.contains(t))));
+    let covered = 0, n = 0;
+    for (const y of [top + 1, (top + bot) / 2, bot - 1])
+      for (const x of [r.left + 2, r.left + r.width / 2, r.left + r.width - 2]) {
+        n++;
+        if (!mine(document.elementFromPoint(x, y))) covered++;
+      }
+    if (covered * 2 >= n) hidden = bot - top;
+  }
+  const text = (el.textContent || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  let key = '';
+  for (let a = frame || el; a && !key; a = a.parentElement) for (const c of a.classList) if (c.startsWith('st-key-')) { key = c; break; }
+  return {ref, text, key, tag: el.tagName.toLowerCase(), hidden: Math.round(hidden), h: Math.round(r.height),
+          box: {x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height)}};
+})()
+"""
+
+
 class StateError(RuntimeError):
     pass
 
@@ -1795,6 +1945,42 @@ class Page:
             except (CDPError, TimeoutError):
                 pass
         return {"findings": found, "probes": n}
+
+    def targets_check(self, cap: int = 80) -> list[dict]:
+        """Things to click or tap smaller than 24 by 24 px with another target within reach (TARGETS_JS)."""
+        return self.eval(f"({TARGETS_JS})({json.dumps({'skip': SKIP_TESTIDS, 'sev': SEVERITY, 'cap': cap})})",
+                         timeout=60) or []
+
+    def key(self, key: str, code: str, vk: int, shift: bool = False) -> None:
+        mods = 8 if shift else 0
+        for kind in ("keyDown", "keyUp"):
+            self.cdp.send("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": code,
+                                                     "windowsVirtualKeyCode": vk, "modifiers": mods})
+
+    def focus_check(self, presses: int = 30) -> list[dict]:
+        """Tab through the page `presses` times, then Shift+Tab back as many: a focused thing under the top bar is a
+        "focus" finding (FOCUS_JS), each once."""
+        found: dict[str, dict] = {}
+        self.eval("document.activeElement && document.activeElement.blur && document.activeElement.blur()", timeout=10)
+        try:
+            for shift in (False, True):
+                for _ in range(presses):
+                    self.key("Tab", "Tab", 9, shift)
+                    time.sleep(0.06)  # the browser scrolls the focused thing into view
+                    got = self.eval(FOCUS_JS, timeout=10) or {}
+                    if got.get("hidden", 0) > 2 and got["ref"] not in found:
+                        found[got["ref"]] = {
+                            "kind": "focus", "sev": SEVERITY["focus"], "text": got.get("text", ""), "key": got.get("key", ""),
+                            "path": [], "cls": "", "tag": got.get("tag", ""), "box": got.get("box"), "ref": got["ref"],
+                            "rel": {"dx": 0, "dy": 0, "w": got["box"]["w"], "h": got["box"]["h"]},
+                            "detail": f"focused, {got['hidden']} of its {got['h']} px under the top bar"}
+        finally:
+            try:
+                self.eval("document.activeElement && document.activeElement.blur && document.activeElement.blur()",
+                          timeout=10)
+            except (CDPError, TimeoutError):
+                pass
+        return list(found.values())
 
     def locate(self, what: dict):
         return self.eval(f"({LOCATE_JS})({json.dumps(what)})", timeout=20)
@@ -2018,6 +2204,22 @@ class Run:
         res.update(scan_ms=found.get("ms"), texts=found.get("texts"), frames=found.get("frames"),
                    toasts=found.get("toasts"), dropped=found.get("dropped"))
         findings = list(found.get("findings", []))
+        # Things to click smaller than 24 x 24 px, crowded (TARGETS_JS); a stand-in page without the step skips it.
+        if getattr(self.opts, "targets", True) and hasattr(page, "targets_check"):
+            try:
+                findings += page.targets_check(getattr(self.opts, "cap", 80))
+            except (CDPError, TimeoutError) as e:
+                res["targets_error"] = f"{type(e).__name__}: {e}"
+        # The keyboard: once per page load, in the state it opens on, on a screen with a keyboard (FOCUS_JS).
+        if (getattr(self.opts, "focus", True) and hasattr(page, "focus_check") and act is None
+                and not SIZES[load.size][2]):
+            t1 = time.monotonic()
+            try:
+                findings += page.focus_check(getattr(self.opts, "focus_presses", 30))
+            except (CDPError, TimeoutError) as e:
+                res["focus_error"] = f"{type(e).__name__}: {e}"
+            res["focus_ms"] = round((time.monotonic() - t1) * 1000)
+            page.top()
         if getattr(self.opts, "cursor", True):  # the pointer: the mouse over each kind of thing (CURSOR_JS)
             t1 = time.monotonic()
             try:
@@ -2211,6 +2413,11 @@ def parse_args(argv=None):
     ap.add_argument("--cap", type=int, default=80, help="most findings of one kind per page state")
     ap.add_argument("--no-cursor", dest="cursor", action="store_false", help="leave out the pointer (the cursor and "
                     "hover findings: the mouse over each kind of button, field and row)")
+    ap.add_argument("--no-targets", dest="targets", action="store_false", help="leave out the target size step (things "
+                    "to click or tap under 24 x 24 px with another target within reach, WCAG 2.2)")
+    ap.add_argument("--no-focus", dest="focus", action="store_false", help="leave out the keyboard step (Tab and "
+                    "Shift+Tab through each page load on a computer; anything focused under the top bar)")
+    ap.add_argument("--focus-presses", type=int, default=30, help="Tab presses each way in the keyboard step")
     ap.add_argument("--cursor-cap", type=int, default=150, help="most things the mouse points at per page state "
                     "(default 150, greyed-out ones first)")
     ap.add_argument("--cursor-per", type=int, default=2, help="things of one kind the mouse points at per page state "

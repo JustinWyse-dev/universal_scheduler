@@ -346,3 +346,31 @@ def test_staff_hours_with_nobody_in_my_programs_points_to_my_programs(monkeypatc
     assert "Nobody on the shared calendars works in Moab Rafting" in _texts(at)
     assert "My programs" in _texts(at)
     assert not [b for b in at.button if b.label == "Clear filters"]  # it would change nothing
+
+
+# ---------------------------------------------------------------------------
+# Wave 22 (L5): the lesson coverage sheet's link, and the four kinds of empty
+# ---------------------------------------------------------------------------
+def test_ski_lessons_help_links_the_lesson_coverage_sheet_or_says_who_to_ask(monkeypatch):
+    do = help.HELP["ski-instructor"].do
+    assert help.COVERAGE_STEP in do
+    monkeypatch.setitem(C.SHEET_LINKS, "ski_coverage", "")
+    said = " ".join(help.linked_steps(do))
+    assert "lesson coverage sheet: ask your program manager for the link." in said and "](" not in said
+    monkeypatch.setitem(C.SHEET_LINKS, "ski_coverage", "https://example.org/coverage")
+    said = " ".join(help.linked_steps(do))
+    assert "[the lesson coverage sheet](https://example.org/coverage)" in said
+    other = help.HELP["conflicts"].do
+    assert help.linked_steps(other) == other  # every other step stays as written
+
+
+@pytest.mark.parametrize("kind", [help.YET, help.DATES, help.FILTERS, help.SOURCE])
+def test_each_kind_of_empty_says_what_to_do(monkeypatch, kind):
+    drawn: list[str] = []
+    monkeypatch.setattr(help.st, "markdown", lambda body, **kw: drawn.append(body))
+    help.empty("Nothing to show.", kind=kind)
+    [box] = drawn
+    assert f"data-kind='{kind}'" in box and help.EMPTY_TODO[kind] in box.replace("&#x27;", "'")
+    assert ("warning" in box) == (kind == help.SOURCE)  # a source Roundup couldn't read has the warning mark
+    assert help.empty_words(kind, "Pick another week.") == "Pick another week."  # the page's own words win
+    assert len(set(help.EMPTY_TODO.values())) == 4 and all(w.endswith(".") for w in help.EMPTY_TODO.values())

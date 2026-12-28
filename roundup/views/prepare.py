@@ -811,8 +811,8 @@ def _request_lists(ctx: ui.Context) -> None:
     for n, r in enumerate(sent.to_dict("records")):
         assign.show_done(f"cr-s-{n}")  # one just marked: said where its row was
         stamp = when.get(int(r["id"]))
-        tail = ("Requested · " + (f"Sent {ui.fmt_stamp(stamp)} · " if stamp else "")
-                + f"Asked by {r['requested_by_role'] or ''}")
+        # The badge says "Requested" (ui.status_badge): the line under it says when it went and who asked.
+        tail = (f"Sent {ui.fmt_stamp(stamp)} · " if stamp else "Sent · ") + f"Asked by {r['requested_by_role'] or ''}"
         acts = ui.decision_row(_request_html(r, tail), ui.wkey("cr-s-row", r["id"], n))
         if not may:
             continue

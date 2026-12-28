@@ -25,7 +25,7 @@ import pandas as pd
 from . import config as C
 from . import people, planning, resday, rules, todo, words as said
 
-HALF = "\u25d0"   # ◐: on hold, requested or a draft (with a striped edge where it is drawn), never a color alone
+HALF = "\u25d0"   # ◐: on hold (with a striped edge where it is drawn), never a color alone; a hold's mark alone
 INFO = "\u24d8"   # ⓘ: a check
 STATUSES = ("hold", "request", "draft")  # C.PENDING_STATUSES without "estimate" (estimates only when asked)
 # TO CONFIRM with Group reservations: how far ahead the list looks, what counts as soon, and how long a hold may
@@ -173,10 +173,16 @@ def _changed_words(n: int) -> str:
     return "last changed today" if n == 0 else "last changed yesterday" if n == 1 else f"last changed {n} days ago"
 
 
+def mark(status: str) -> str:
+    """A pending booking's own mark (config.STATUSES): ◐ on hold, ⧗ requested, ✎ a draft, ≈ an estimate. Each is
+    its status's alone (Wave 22): ◐ is never a request's or a draft's."""
+    return C.STATUSES.get(status, C.STATUSES["hold"])["icon"]
+
+
 def words(row: dict, today: date | None = None) -> str:
-    """'◐ On hold 12 days · starts in 10 days', '◐ On hold · starts tomorrow' (age unknown), '◐ Requested 3 days ·
-    starts today', '◐ Draft · starts in 5 days', '◐ On hold · last changed 12 days ago · starts in 10 days' (an age
-    read from the last change says so), 'Estimate · starts in 20 days'."""
+    """'◐ On hold 12 days · starts in 10 days', '◐ On hold · starts tomorrow' (age unknown), '⧗ Requested 3 days ·
+    starts today', '✎ Draft · starts in 5 days', '◐ On hold · last changed 12 days ago · starts in 10 days' (an age
+    read from the last change says so), 'Estimate · starts in 20 days'. Each leads with its status's mark (mark)."""
     status = row.get("status", "hold")
     word = WORD.get(status, "On hold")
     if today is None:
@@ -191,7 +197,7 @@ def words(row: dict, today: date | None = None) -> str:
             parts = [f"{word} since today" if held == 0 else f"{word} {_plural(held, 'day')}"]
         else:
             parts.append(_changed_words(held))
-    return f"{HALF} " + " · ".join([*parts, starts])
+    return f"{mark(status)} " + " · ".join([*parts, starts])
 
 
 def _kinds(statuses: list[str]) -> str:

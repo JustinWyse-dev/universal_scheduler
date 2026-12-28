@@ -38,8 +38,9 @@ _WORDS = {key: (one, many) for key, one, many in overview.PART_WORDS}
 # Calendar's does.
 CHIP_WORDS = {**_WORDS, "conflicts": ("with a conflict", "with a conflict")}
 # Each chip's look (the --st-<name>-* colors, .rb-st-<name>): (name, edge, border style), as the Calendar's chips.
+# Dashed is a conflict's alone (Wave 22): staffing unknown has a solid grey edge.
 LOOK = {"no_instructor": ("no_instructor", "border", "solid"), "need_people": ("needs", "border", "solid"),
-        "conflicts": ("conflict", "border", "dashed"), "staffing_unknown": ("unknown", "border", "dashed"),
+        "conflicts": ("conflict", "border", "dashed"), "staffing_unknown": ("unknown", "border", "solid"),
         "ready": ("ready", "border", "solid")}
 # Each mark stays with its words (no-break spaces inside a part; the line wraps only after a "·").
 KEY_LINE = " · ".join(part.replace(" ", ui.NBSP) for part in (

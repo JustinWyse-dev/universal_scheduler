@@ -275,3 +275,24 @@ def test_the_narrow_picker_shows_names_alone(monkeypatch):
     assert my.narrow_labels(labels) == labels
     monkeypatch.setattr(ui, "is_phone", lambda: True)
     assert my.narrow_labels(labels) == {"a": labels["a"], "b": labels["b"], "c": "Sky L."}
+
+
+def test_a_staff_members_home_says_time_off_and_the_supervisor_halves_in_words(mine, monkeypatch):
+    """Wave 22 lead (the leader's walk): a staff member's own Home read the ski sheet's "Alpine Powder OFF" and
+    "supervisor AM/PM" where My schedule said "Time off" and "Supervisor, morning and afternoon"."""
+    sid = next(s for s, n in zip(mine.staff["staff_id"], mine.staff["name"]) if n == "Alpine Powder")
+    at = open_as(monkeypatch, "home", STAFF, {"day": "2026-12-14"}, view_person=sid)
+    assert errors(at) == []
+    labels = [plain(b.label) for b in at.main.button if str(b.key or "").startswith("evb-")]
+    assert any("Time off" in label for label in labels), labels
+    assert not [label for label in labels if " OFF" in label or "supervisor AM" in label], labels
+    assert my.supervisor_words("Ski & Snowboard shift · supervisor AM/PM · Alpine P.") == (
+        "Ski & Snowboard shift · Supervisor, morning and afternoon · Alpine P.")
+    assert my.supervisor_words("Lift supervisor AMP check") == "Lift supervisor AMP check"
+    # To do says them too, and a code Roundup doesn't know never leads a row ("PC ALL - Winter Club gear check").
+    from roundup import todo
+    assert todo._named({"title": "Ski & Snowboard shift · supervisor AM/PM"}) == (
+        "Ski & Snowboard shift · Supervisor, morning and afternoon")
+    assert todo._named({"title": "PC ALL - Winter Club gear check"}) == "Winter Club gear check"
+    rows = [plain(m.value) for m in at.main.markdown if "rb-todo" in str(m.value)]
+    assert not [r for r in rows if "supervisor AM" in r or "PC ALL" in r], rows

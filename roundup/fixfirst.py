@@ -24,7 +24,7 @@ from datetime import date
 
 import pandas as pd
 
-from . import avail, counts, readiness, rules, todo
+from . import avail, counts, readiness, rules, todo, words
 from . import needs as needs_mod
 
 PROGRAM, LODGE = "program", "lodge"  # whose problems: a program's (or the role's own), or Lodge & operations'
@@ -74,8 +74,9 @@ class Item:
 
 
 def _title(ev: dict) -> str:
-    """The booking's title as Home's pictures name it (readiness.named_title: "Archery · Morning Group")."""
-    return str(readiness.named_title(ev) or ev.get("title") or "")
+    """The booking's title as Home's pictures name it (words.title: "Archery · Morning Group", "Bus 05 · ..."; a code
+    Roundup doesn't know is dropped, "PC ALL - Winter Club" -> "Winter Club", as the headline under it says it)."""
+    return str(words.title(ev) or ev.get("title") or "")
 
 
 def head_words(ev: dict) -> str:
@@ -86,13 +87,14 @@ def head_words(ev: dict) -> str:
     return f"{_title(ev)}, {rules.fmt_time(pd.Timestamp(ev['start']))}"
 
 
-def headline(h: dict, by_id: dict) -> str:
+def headline(h: dict, by_id: dict, *, names: dict | None = None, resources=None) -> str:
     """What to do about a conflict, its bookings named in words, never a code: clash.headline (the Conflicts page's
     own words: rules.headline, a block over its limit by its last booking), with each booking's title said as Home's
-    pictures say it (readiness.named_title: 'Find cover for “Archery · Morning Group”: ...')."""
+    pictures say it (readiness.named_title: 'Find cover for “Archery · Morning Group”: ...'). `names` (clash.staff_names)
+    names a person by first name and initial, a volunteer "Someone"; `resources` a vehicle by its name ("Bus 05")."""
     from . import clash
     try:
-        text = str(clash.headline(h, by_id))
+        text = str(clash.headline(h, by_id, names=names, resources=resources))
     except Exception:  # noqa: BLE001 - a hit clash can't read: the rules' own words
         text = str(rules.headline(h, by_id))
     for i in h.get("event_ids") or ():
@@ -196,7 +198,7 @@ def _closure(ev: dict | None) -> bool:
 
 
 def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: date, now=None,
-          checks: list[dict] | None = None) -> list[Item]:
+          checks: list[dict] | None = None, *, names: dict | None = None, resources=None) -> list[Item]:
     """The day's things to fix, numbered from 1 (pure).
 
     - cover: shifts someone can't make, each {"event_id", "staff_id", "who"} ("Pat E.", "Someone"; never a reason).
@@ -206,6 +208,7 @@ def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: d
     - checks: Lodge & operations' checks (CHECK_RULES hits with severity "check"): right after the conflicts,
       numbered with them, each with its own ⓘ. A turnover holds until that day's check-in; two holds while a booking
       in them hasn't ended.
+    - names, resources: how a conflict's headline names people and vehicles (headline, clash.staff_names).
     Only the day shown and nothing that has ended (`now`); each booking once, under its first kind; kinds in ORDER,
     then by start."""
     by_id = events if isinstance(events, dict) else (
@@ -240,7 +243,8 @@ def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: d
             continue
         ids = tuple(dict.fromkeys([str(live[0]["event_id"]), *(str(e["event_id"]) for e in live[1:])]))
         found.append((ORDER.index(CONFLICT), pd.Timestamp(live[0]["start"]),
-                      Item(0, CONFLICT, ids, head_words(live[0]), _stop(headline(h, by_id)), MARKS[CONFLICT],
+                      Item(0, CONFLICT, ids, head_words(live[0]),
+                           _stop(headline(h, by_id, names=names, resources=resources)), MARKS[CONFLICT],
                            hit=dict(h), start=pd.Timestamp(live[0]["start"]))))
     for h in checks or ():
         if _day_of(h.get("date")) != day or h.get("rule_id") not in CHECK_RULES:
@@ -355,8 +359,9 @@ def items(ctx, day: date, *, scope: str = PROGRAM, program: str | None = None, n
           events: pd.DataFrame | None = None) -> list[Item]:
     """The day's Fix first for this role: one program's (`program`), the role's own, or Lodge & operations'
     (`scope` LODGE: its rules' hits only). `events`: the bookings the page reads (one program's, by default)."""
-    from . import ui
+    from . import clash, ui
     now = now or todo.now_for(ctx.snap.mode, ctx.default_day)
+    said = {"names": clash.staff_names(ctx.snap.staff), "resources": ctx.snap.resources}  # how headlines name them
     events = _scope_events(ctx, program) if events is None else events
     day_live = rules.active(ctx.fold_ski(ui.on_day(events, day)))
     by_id = {e["event_id"]: e for e in day_live.to_dict("records")} if not day_live.empty else {}
@@ -374,7 +379,7 @@ def items(ctx, day: date, *, scope: str = PROGRAM, program: str | None = None, n
             for i in h.get("event_ids") or ():
                 if i not in by_id and i in ctx.by_id:
                     by_id[i] = ctx.by_id[i]
-        return order([], [], hits, by_id, day, now, checks=checks)
+        return order([], [], hits, by_id, day, now, checks=checks, **said)
     found = needs_mod.open_needs(day_live, day, day, needs_for=ctx.needs_of) if not day_live.empty else pd.DataFrame()
     needs = found.to_dict("records") if not found.empty else []
     cover = []
@@ -385,4 +390,4 @@ def items(ctx, day: date, *, scope: str = PROGRAM, program: str | None = None, n
             if eid in by_id:
                 cover.append({"event_id": eid, "staff_id": str(r["staff_id"]),
                               "who": todo._who(ctx, str(r["staff_id"]), vols)})
-    return order(cover, needs, hits, by_id, day, now)
+    return order(cover, needs, hits, by_id, day, now, **said)

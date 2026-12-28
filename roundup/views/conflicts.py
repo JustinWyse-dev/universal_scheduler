@@ -53,6 +53,9 @@ WARN, INFO, OK = "⚠︎", "ⓘ", "✔︎"
 IN_HAND_WORDS = "In hand"
 IN_HAND = f"{icons.icon('person')}{IN_HAND_WORDS}"
 NOTES = "Everyone who uses Roundup sees notes. Never write health or personal reasons."
+# The notes' hints: "I'm on it" on a hit and "Why (optional)" on a rule; shorter on a phone (ui.hint).
+ON_IT_HINTS = ("For example: asking the pool for cover", "Asking the pool for cover", "Asking for cover")
+WHY_HINTS = ("For example: agreed at the Dec scheduling meeting", "Agreed at the Dec meeting", "Team decision")
 # Holds and requests moved to Groups & holds (Program schedules, the Groups & Military calendar, its Holds tab): the
 # roles that follow holds get one quiet line linking there.
 HOLDS_LINK = "Holds and requests are on Program schedules, Groups & Military, Holds."
@@ -104,6 +107,11 @@ h3.rb-cp-title { line-height:1.3 !important; margin:.1rem 0 .35rem 0 !important;
 .rb-cp-meta .rb-cr-late { color:var(--rb-heading); font-weight:700; }
 .rb-cp-why { color:var(--rb-muted); font-size:.85rem; margin:.1rem 0 .3rem 0; }
 .st-key-conf_kinds_box [data-testid="stButtonGroup"] > div { row-gap:.3rem; }
+/* A kind's words wrap between words inside its chip where the row is narrower than they are (a phone with larger,
+   readable text), never cut with "..."; the chip grows to hold them, as Home's chips do on a phone. */
+.st-key-conf_kinds_box [data-testid="stButtonGroup"] button { max-width:100%; height:auto !important; }
+.st-key-conf_kinds_box [data-testid="stButtonGroup"] button p { white-space:normal; overflow:visible;
+  text-overflow:clip; }
 /* The dates and Print take their room from the start: Streamlit draws a segmented control a moment after the rest,
    and the title's row then wrapped again under the reader's eye (Wave 22). Sizes in rem follow the text size. */
 .st-key-conf_range:not(:has([data-testid="stButtonGroup"])) { min-width:min(20rem, 100%); min-height:2.5rem; }
@@ -201,12 +209,9 @@ def _programs(v: dict, ctx: ui.Context) -> str:
 
 
 def _names(ctx: ui.Context) -> dict:
-    """Staff id -> name of the people a clash may name: volunteers are left out, so they're never named."""
-    staff = ctx.snap.staff
-    if staff is None or staff.empty:
-        return {}
-    keep = staff[staff["role"] != "volunteer"] if "role" in staff.columns else staff
-    return dict(zip(keep["staff_id"].astype(str), keep["name"].astype(str)))
+    """Staff id -> name of the people a clash may name: volunteers are left out, so they're never named
+    (clash.staff_names)."""
+    return clash.staff_names(ctx.snap.staff)
 
 
 def _next_unstarted(v: dict, ctx: ui.Context, today: date, now: datetime) -> tuple[datetime, bool]:
@@ -500,8 +505,8 @@ def _kinds_row(items: list[dict]) -> str | None:
         st.session_state[KINDS_KEY] = None
     if not counts:
         return None
-    def label(k: str) -> str:
-        return f"{clash.KIND_WORDS[k]} {counts.get(k, 0)}"
+    def label(k: str) -> str:  # the count kept with its last word: a narrow row never leaves "5" alone on a line
+        return f"{clash.KIND_WORDS[k]}{ui.NBSP}{counts.get(k, 0)}"
 
     with st.container(key="conf_kinds_box"):
         st.html(kinds_room([label(k) for k in counts], ui.is_phone(), ui.text_scale()))
@@ -1136,7 +1141,7 @@ def _actions(v: dict, ctx: ui.Context, h: str, pos: int = 0, base: str = "") -> 
     with st.container(horizontal=True, gap="small", key=f"ccact-{base}"):
         if open_ and state != "in_hand" and raw != fixes.WAITING and rulesettings.may_take_on(role, rid, sev, **scope):
             with st.popover("I'm on it", icon=":material/pan_tool:"):
-                _note(f"ioi-note-{base}", noted, "For example: asking the pool for cover")
+                _note(f"ioi-note-{base}", noted, ui.hint(*ON_IT_HINTS))
                 st.button("Save", key=f"ioi-save-{base}", type="primary", on_click=_review,
                           args=(ctx.store, role, v, scope, "in_hand", h, pos, noted, base))
         if reasons:
@@ -1676,8 +1681,7 @@ def _rule_body(ctx: ui.Context, r, entry: dict | None, state: dict, editable: bo
         _setting_input(r.id, key, state["settings"].get(key, default), default, editable)
     if not editable:
         return
-    st.text_input("Why (optional)", key=f"rs-{r.id}-note", max_chars=NOTE_MAX,
-                  placeholder="For example: agreed at the Dec scheduling meeting")
+    st.text_input("Why (optional)", key=f"rs-{r.id}-note", max_chars=NOTE_MAX, placeholder=ui.hint(*WHY_HINTS))
     st.caption(NOTES + " Every change is kept in the change log.")
 
 

@@ -66,11 +66,11 @@ button.rb-dp-lab:focus-visible, button.rb-dp-bar:focus-visible { outline:2px sol
 .rb-dp-grid .rb-st { align-items:baseline; }
 .rb-dp-meta { display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .4rem; max-width:100%; }
 .rb-dp-track { border-bottom:1px solid var(--rb-grid); z-index:0; }
-.rb-dp-usual { background:var(--rb-today); border-top:1px dashed var(--rb-border); border-bottom:1px dashed var(--rb-border);
+.rb-dp-usual { background:var(--rb-today); border-top:1px solid var(--rb-border); border-bottom:1px solid var(--rb-border);
   align-self:stretch; margin:.3rem 0; z-index:1; }
 .rb-dp-off { background:repeating-linear-gradient(135deg, var(--rb-grid) 0 .3rem, transparent .3rem .6rem);
   border:1px solid var(--rb-muted); border-radius:4px; align-self:stretch; margin:.3rem 0; z-index:2; }
-.rb-dp-off.rb-dp-asked { border-style:dashed; }
+.rb-dp-off.rb-dp-asked { border-style:dotted; }
 .rb-dp-bar { display:flex; align-items:center; justify-content:center; align-self:center; min-height:1.4rem;
   margin:.15rem 0; padding:0; border:1px solid var(--bar); border-left:4px solid var(--bar); border-radius:4px;
   background:var(--fill); color:var(--text); font:inherit; font-size:.75rem; line-height:1; cursor:pointer; z-index:3;
@@ -85,7 +85,7 @@ button.rb-dp-lab:focus-visible, button.rb-dp-bar:focus-visible { outline:2px sol
 .rb-dp-bar.rb-st-needs { background:var(--st-needs-fill); color:var(--st-needs-text); border-color:var(--st-needs-border); }
 .rb-dp-bar.rb-dp-conflict { outline:2px dashed var(--st-conflict-border); outline-offset:1px; }
 .rb-dp-bar.rb-dp-draft { border-style:dotted; }
-.rb-dp-bar.rb-dp-cant { background:transparent; color:var(--rb-muted); border:2px dashed var(--rb-muted); }
+.rb-dp-bar.rb-dp-cant { background:transparent; color:var(--rb-muted); border:2px solid var(--rb-muted); }
 .rb-dp-this { align-self:center; min-height:1.4rem; margin:.15rem 0; border:2px dotted var(--rb-heading); border-radius:4px;
   background:var(--rb-today); z-index:3; }
 .rb-dp-band { border-left:2px dotted var(--rb-heading); border-right:2px dotted var(--rb-heading); pointer-events:none;

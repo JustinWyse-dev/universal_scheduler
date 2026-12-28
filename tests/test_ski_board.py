@@ -316,3 +316,32 @@ def test_on_a_computer_the_tv_link_shows(monkeypatch):
     monkeypatch.setattr(ui, "is_phone", lambda: False)
     at = _ski(monkeypatch, tab="day")
     assert [b for b in at.get("link_button") if "board=ski-tv" in str(b.proto.url)]
+
+
+# ---------------------------------------------------------------------------
+# L10: each lesson on the Day board says its type in words, as Ski lessons does
+# ---------------------------------------------------------------------------
+def test_the_day_board_says_each_lessons_type_in_words_as_ski_lessons_does(sample_snapshot):
+    ctx = _ctx(sample_snapshot)
+    by_section: dict[str, tuple[dict, dict]] = {}
+    for r in skidays.lesson_rows(sample_snapshot.ski_rows).to_dict("records"):
+        ev = ctx.by_id.get(str(r["event_id"]))
+        if ev is not None and ev["event_type"] == "individual lesson" and ev["status"] != "cancelled":
+            by_section.setdefault(str(r.get("section") or "").casefold(), (r, ev))
+    assert "single" in by_section  # the sample's sheet has private lessons
+    for section, (r, ev) in by_section.items():
+        label = programs.ski_label(ev, ctx)
+        cell = _plain(programs._ski_cell(ev, ctx, set()))
+        assert label.startswith(skidays.lesson_words(r, ev.get("booked"))) and label in cell, (section, label)
+        assert not re.search(r"\b(Single|Priority Booking)\b", cell), cell  # the sheet's section names stay off it
+    assert programs.ski_label(by_section["single"][1], ctx).startswith("Private lesson · ")
+    # The Need an instructor list above the board says each lesson the same way.
+    found = programs.ski_to_find(ctx, NEED_DAY)
+    assert found
+    for x in found:
+        assert programs.ski_label(ctx.by_id[x["event_id"]], ctx) in x["words"], x["words"]
+    # Anything not on the sheet keeps its own title.
+    assert programs.ski_label({"event_id": "not-on-the-sheet", "title": "CE training"}, ctx) == "CE training"
+    assert skidays.lesson_label({"section": "Session"}, "Session lesson", 3) == "Group lesson · 3 participants"
+    assert skidays.lesson_label({"section": "Single", "initials": "R.B."}) == "Private lesson · R.B."
+    assert skidays.lesson_label({}, "Ski lesson · N.H.") == "Ski lesson · N.H."  # a sheet from before Wave 4

@@ -120,7 +120,7 @@ CSS = """
 .rb-td-off { display:flex; align-items:center; min-width:0; overflow:hidden; align-self:stretch; margin:.2rem 0;
   padding:0 .3em; border:1px solid var(--rb-muted); border-radius:4px; z-index:2; color:var(--rb-ink);
   background:color-mix(in srgb, var(--rb-muted) 24%, var(--rb-card)); font-size:.75rem; line-height:1.25; }
-.rb-td-off.rb-td-asked { border-style:dashed; }
+.rb-td-off.rb-td-asked { border-style:dotted; }
 .rb-dp-bar.rb-td-bar { justify-content:flex-start; gap:.25em; padding:.1rem .25em; line-height:1.25; min-height:1.4rem;
   font-weight:600; container:rb-td-bar / inline-size; }
 .rb-td-w { display:block; flex:1 1 auto; min-width:0; overflow:hidden; text-align:left; container-type:inline-size; }

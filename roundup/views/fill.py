@@ -2,9 +2,9 @@
 first, and their day before you commit.
 
 Every door to fill a booking opens it: Details' buttons, worded by what the booking needs ("Find an instructor",
-"Find someone to take Wren G.'s place", "Find another room", "Find a horse", "Assign someone or something" when
-nothing is missing: ui._booking_actions), an Assign beside a name in Details' Free then table, Conflicts' Fix it,
-Home's To do and Fix first "Find someone" for one booking, Open needs' Assign and Assignments' ?event= address. They
+"Find someone to take Wren G.'s place", "Find another room", "Find a horse"; none when nothing is missing, but a
+lodge stay's "Assign a room": ui._booking_actions), an Assign beside a name in Details' Free then table, Conflicts'
+Fix it, Home's To do and Fix first "Find someone" for one booking, Open needs' Assign and Assignments' ?event= address. They
 open it through assign._open_assign, or open_fill, which also says where it came from (`back`: "todo" when To do
 opened it, the only time the done line offers "Back to To do"); ui.show_details is the one router, so Details and
 this pop-up never open on the same run (Streamlit refuses two at once).

@@ -631,9 +631,13 @@ def card_steps(ev: dict, ctx: ui.Context, view: str) -> list[str]:
         flags = flags[:len(marks)].replace(" ", ui.NBSP) + ui.NBSP + flags[len(marks):].lstrip(" " + ui.NBSP)
     # A time, a name or a date never splits, and no line starts with "·" (ui.keep_together); the lines break only
     # at the plain spaces left, as lines_at counts them.
-    flags, title, who, when, marks = (ui.keep_together(x) for x in (flags, title, who, when, marks))
+    # A card with no status of its own (a van trip, a room booking) has no marks to fall back on: its floor is the first
+    # part of its title ("Bus 02" of "Bus 02 · Sample Adult Day Program pickup"), so a narrow card never cuts a word.
+    head = re.split(r"\s·\s", title)[0] if title and not flags else ""
+    flags, title, who, when, marks, head = (ui.keep_together(x) for x in (flags, title, who, when, marks, head))
     lines = lambda *xs: LINE_BREAK.join(x for x in xs if x)  # noqa: E731
-    found = [lines(flags, title, who, when), lines(flags, title, when), lines(flags, title), flags or title, marks]
+    found = [lines(flags, title, who, when), lines(flags, title, when), lines(flags, title), flags or title,
+             marks if flags else head]
     return [s for s in dict.fromkeys(x for x in found if x)]
 
 
@@ -1635,6 +1639,8 @@ def _mini_clicked(key: str) -> None:
 
 PLACEHOLDERS = {"cal_staff": "Everyone", "cal_loc": "Every place", "cal_status": "Every kind",
                 "cal_prog": "All programs"}
+# The search box's hint; on a phone with larger text a shorter one, since the longer was cut in the Filters panel.
+SEARCH_HINT, SEARCH_HINT_SHORT = "Search titles, groups, places", "Search bookings"
 
 
 def _more_filters(events: pd.DataFrame, ctx: ui.Context, folded: bool = True, wide: bool = False) -> pd.DataFrame:
@@ -2203,6 +2209,7 @@ def drag_whys(fc_events: list[dict], ctx: ui.Context) -> dict[str, tuple[str, st
             for i in h.get("event_ids") or ():
                 hits.setdefault(str(i), []).append(h)
     out = {}
+    names = None
     for fc in fc_events:
         if not fc.get("editable"):
             continue
@@ -2210,7 +2217,9 @@ def drag_whys(fc_events: list[dict], ctx: ui.Context) -> dict[str, tuple[str, st
         found = [h for i in (eid, *ctx.twin_pairs.get(eid, ())) for h in hits.get(str(i), ())]
         if found:
             h = min(found, key=lambda x: x["severity"] != "conflict")  # a conflict before a check
-            out[eid] = (clash.headline(h, ctx.by_id), str(h.get("rule_id") or ""))
+            names = clash.staff_names(ctx.snap.staff) if names is None else names  # never a volunteer's name
+            out[eid] = (clash.headline(h, ctx.by_id, names=names, resources=ctx.snap.resources),
+                        str(h.get("rule_id") or ""))
     return out
 
 
@@ -2451,7 +2460,8 @@ def render(ctx: ui.Context) -> None:
     # Folded on a computer, the panel is as wide as the page: lay it out in rows, not one long column.
     wide = not side and not phone
     search_box, day_box = rail.columns([3, 1], vertical_alignment="bottom") if wide else (rail, rail)
-    query = search_box.text_input("Search", key="cal_q", placeholder="Search titles, groups, places",
+    hint = ui.hint(SEARCH_HINT, SEARCH_HINT, SEARCH_HINT_SHORT)  # shorter on a phone with larger text
+    query = search_box.text_input("Search", key="cal_q", placeholder=hint,
                                   label_visibility="collapsed", icon=":material/search:").strip()
 
     pad = timedelta(days=7)

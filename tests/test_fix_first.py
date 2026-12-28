@@ -99,6 +99,15 @@ def test_the_words_for_each_need():
     assert fixfirst.head_words(ev("Sample banner", all_day=True)) == "Sample banner, all day"
 
 
+def test_a_head_names_its_booking_as_home_does_never_with_a_code_roundup_doesnt_know():
+    """Vehicles & rooms' To fix this week read "PC ALL - Winter Club, 3:30 PM" over "Move “Winter Club” to another
+    room": the head names the booking as Home and the headline do (words.title), so both say "Winter Club"."""
+    club = ev("PC ALL - Winter Club", start=f"{WED} 15:30", end=f"{WED} 17:00", code="")  # an unknown code: none kept
+    assert fixfirst.head_words(club) == "Winter Club, 3:30 PM"
+    trip = ev("B05- Sample School pickup", start=f"{WED} 07:30", end=f"{WED} 08:30", event_type="vehicle")
+    assert fixfirst.head_words(trip) == "Bus 05 · Sample School pickup, 7:30 AM"
+
+
 @pytest.fixture
 def no_session(monkeypatch):
     monkeypatch.setattr(ui, "dismissed", lambda: set())

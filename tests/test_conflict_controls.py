@@ -1085,7 +1085,7 @@ def test_the_kinds_count_what_they_list_and_the_bottom_line_counts_all(monkeypat
     options = list(at.pills(key=conflicts.KINDS_KEY).options)
     assert options
     for option in options[:3]:
-        words, n = re.match(r"^(.*) (\d+)$", str(option)).groups()
+        words, n = re.match(r"^(.*)\u00a0(\d+)$", str(option)).groups()
         pick_kind(at, next(k for k, w in clash.KINDS if w == words))
         assert errors(at) == []
         assert list_title(at) == f"{words} ({n})"  # the pill counts what picking it lists

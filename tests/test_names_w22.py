@@ -163,6 +163,28 @@ def test_a_headline_names_people_and_vehicles_and_never_a_volunteer():
     assert clash.clash_of(bus, by_id, names).lanes[0].label == "Bus 05"
 
 
+def test_homes_hover_says_a_conflict_as_conflicts_does_never_a_code():
+    """L1: Home's Timeline hover (ui.status_words through ui._conflict_words) said rules.headline's raw words ("Find
+    cover for 'AR - Morning Group'"). It says the conflict as Conflicts does (clash.headline): the booking in words,
+    the person by first name and initial, and a volunteer never by name."""
+    from types import SimpleNamespace
+    df = events(ev("AR - Morning Group", start="2026-12-09 09:00", end="2026-12-09 10:00", staff=["pat"],
+                   event_id="a", code="AR"),
+                ev("Pat · Time off", start="2026-12-09 00:00", end="2026-12-10 00:00", staff=["pat"],
+                   event_type="time off", all_day=True, event_id="off", code=""))
+    df["program_code"] = ["AR", ""]
+    staff = pd.DataFrame([{"staff_id": "pat", "name": "Pat Example", "role": "instructor"}])
+    hit = {"key": "w22-l1", "rule_id": "staff_double_booked", "subject": "Pat Example", "event_ids": ["a", "off"],
+           "message": "", "recommendation": "", "date": date(2026, 12, 9), "severity": "conflict"}
+    ctx = SimpleNamespace(scoped_violations=pd.DataFrame([hit]),
+                          snap=SimpleNamespace(events=df, staff=staff, resources=None))
+    said = ui._conflict_words(["a"], ctx)
+    assert said == f"{ui.CONFLICT_SIGN} Conflict: Find cover for “Archery · Morning Group”: Pat E. has time off then"
+    assert not _codes(said) and "AR - " not in said
+    staff.loc[0, "role"] = "volunteer"  # a volunteer is "Someone", never named
+    assert ui._conflict_words(["a"], ctx).endswith(": Someone has time off then")
+
+
 # ---------------------------------------------------------------------------
 # d, g. Conflicts as Leadership: names in every row, the pane, the ways and Print; In hand's own mark
 # ---------------------------------------------------------------------------

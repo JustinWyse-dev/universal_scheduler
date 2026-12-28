@@ -143,6 +143,32 @@ def test_d_details_asks_the_volunteer_team_in_what_to_do_before_the_facts(monkey
     assert _labels(_block(box, "rb_dt_vol_ask_")) == [rstore.ASK_TEAM]  # in What to do, in the store's own words
 
 
+# L4. The volunteer ask once, and no "Assign someone or something" ----------------------------------------------------
+def _every_label(node) -> list[str]:
+    """Every button's and page link's label under `node`, as often as drawn."""
+    return [m.group(1) for bit in _in_order(node) for m in [re.search(r'label: "([^"]*)"', bit)] if m]
+
+
+def test_l4_details_asks_the_volunteer_team_once_and_draws_no_generic_assign(monkeypatch):
+    ctx = _planned(PM)
+    target = _volunteer_booking(ctx)
+    at = open_as(monkeypatch, "home", PM, **_details(target["event_id"]))
+    assert errors(at) == []
+    [box] = _dialogs(at)
+    labels = _every_label(box)
+    assert labels.count(rstore.ASK_TEAM) == 1, labels  # What to do's, never a second in the button row
+    assert "Assign someone or something" not in labels, labels
+    # A lodge stay that needs nothing keeps "Assign a room".
+    stay = next((e for e in ctx.snap.events.sort_values("start").to_dict("records")
+                 if e["event_type"] == "lodge stay" and pd.Timestamp(e["start"]).date() >= TODAY
+                 and fill.fillable(ctx, e) and not fill.needs_here(ctx, e)), None)
+    if stay is not None:
+        at = open_as(monkeypatch, "home", PM, **_details(stay["event_id"]))
+        assert errors(at) == []
+        [box] = _dialogs(at)
+        assert "Assign a room" in _every_label(box)
+
+
 # e. Footers that stay on screen --------------------------------------------------------------------------------
 def test_e_details_offer_and_ask_keep_their_buttons_in_a_footer(monkeypatch):
     target = _volunteer_booking(_planned(PM))

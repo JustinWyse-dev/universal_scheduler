@@ -225,6 +225,15 @@ def lesson_words(row: dict, booked=None) -> str:
     return TYPE_WORDS.get(kind.casefold(), kind) if kind and kind.casefold() != "nan" else "Lesson"
 
 
+def lesson_label(row: dict, title="", booked=None) -> str:
+    """A sheet lesson's type in words, then the participant's initials: "Private lesson · R.B.", "Group lesson · 3
+    participants" (lesson_words; the type and the initials from the sheet, or from the title on a sheet from before
+    Wave 4). What the ski Day board says of each lesson, as Ski lessons does."""
+    title = str(title or "")
+    kind = lesson_words({**row, "lesson_type": lesson_type_of(row, title)}, booked)
+    return " · ".join(b for b in (kind, _initials(row, title)) if b)
+
+
 def resort_of(row: dict, notes: str) -> str:
     """The sheet's resort code ('' is the home mountain); a sheet from before Wave 4 says "At Deer Valley" in the
     lesson's notes instead."""

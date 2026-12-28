@@ -454,3 +454,34 @@ def test_the_next_14_days_keep_every_program_a_row_in_two_weeks_each_day_its_wor
     assert "\u2715</span>\u00a02<" in second and "Dec 16" not in second.split("<tbody>")[0]
     # The blank mark is never the key line's own separator.
     assert center.NOTHING != "\u00b7" and f"{center.NOTHING} nothing needs anyone." in center_home.KEY_LINE
+
+
+# ---------------------------------------------------------------------------
+# L9: Home settles. Each part a click redraws is one holding box (rb_hold_), which keeps its room while it is drawn
+# again (ui._theme_marker), so what's under it never jumps up and back down.
+# ---------------------------------------------------------------------------
+def _keyed(node, key: str):
+    """The container keyed `key` (its id holds the key) under `node`, or None."""
+    for child in getattr(node, "children", {}).values():
+        if key in str(getattr(getattr(child, "proto", None), "id", "")):
+            return child
+        found = _keyed(child, key)
+        if found is not None:
+            return found
+    return None
+
+
+def test_l9_the_scoreboard_the_chips_the_day_and_the_rail_are_each_one_holding_box(monkeypatch):
+    from roundup.views import center_home
+    boxes = (center_home.SCOREBOARD, chips.BOX, home.DAY_BOX, home_rail.RAIL_BOX)
+    assert all(key.startswith("rb_hold_") for key in boxes), boxes
+    lead = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})  # Whole center
+    assert errors(lead) == []
+    for key in boxes:
+        assert _keyed(lead.main, key) is not None, key
+    pm = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])  # one program
+    assert errors(pm) == []
+    rail = _keyed(pm.main, home_rail.RAIL_BOX)
+    assert rail is not None and _keyed(rail, "home_ff_home") is not None  # Fix first is in the rail's box
+    for key in (chips.BOX, home.DAY_BOX):
+        assert _keyed(pm.main, key) is not None, key

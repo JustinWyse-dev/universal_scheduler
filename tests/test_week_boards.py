@@ -319,7 +319,8 @@ def test_a_day_header_sums_the_day_up_and_marks_today():
 
 def test_a_closed_day_says_so_and_never_counts_the_closure_as_a_booking(monkeypatch):
     """Closed is closed (cp3a #1): Sun Dec 20's header read "1 booking" for "CLOSED - Building maintenance". It says
-    the closure in words (resday.closed_words), and its card names it in words too, never "CLOSED -"."""
+    the closure in words (resday.closed_words) on its head, and the closure gets no card of its own under it (Wave 22
+    lead: the card only said it again, in the program's color), never "CLOSED -" either."""
     at = run_page(monkeypatch, "programs", role="Program manager", query={"cal": "rec", "day": "2026-12-20"})
     assert errors(at) == []
     heads = [" ".join(html.unescape(re.sub(r"<[^>]+>", " ", m.value)).replace("\u00a0", " ").split())
@@ -328,6 +329,21 @@ def test_a_closed_day_says_so_and_never_counts_the_closure_as_a_booking(monkeypa
     assert "Closed" in sunday and "booking" not in sunday, sunday
     cards = [b.label for b in at.button if (b.key or "").startswith("evb-rec-")]
     assert not [c for c in cards if "CLOSED -" in c], cards
+    assert not [c for c in cards if "building maintenance" in c.lower()], cards
+
+
+def test_a_closure_said_on_the_head_has_no_card_but_a_rooms_closure_keeps_its_own():
+    day = date(2026, 12, 20)
+    rows = pd.DataFrame([
+        {"event_id": "c1", "event_type": "closure", "rooms": [], "start": pd.Timestamp("2026-12-20 00:00"),
+         "end": pd.Timestamp("2026-12-21 00:00"), "title": "CLOSED - Building maintenance"},
+        {"event_id": "c2", "event_type": "closure", "rooms": ["MPR2"], "start": pd.Timestamp("2026-12-20 00:00"),
+         "end": pd.Timestamp("2026-12-21 00:00"), "title": "CLOSED - MPR2: floor refinishing"},
+        {"event_id": "b1", "event_type": "program", "rooms": ["MPR3"], "start": pd.Timestamp("2026-12-20 09:00"),
+         "end": pd.Timestamp("2026-12-20 10:00"), "title": "AR - Morning Group"}])
+    kept = programs.said_on_head(rows, day, "Closed: Building maintenance")
+    assert list(kept["event_id"]) == ["c2", "b1"]
+    assert list(programs.said_on_head(rows, day, "")["event_id"]) == ["c1", "c2", "b1"]  # a day that isn't closed
 
 
 def test_the_week_has_seven_days_across_beside_the_menu_at_1366():

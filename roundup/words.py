@@ -79,7 +79,7 @@ def leads_with_words(ev) -> bool:
 
 
 # A title led by a code Roundup doesn't know: one to three short capital words, one of them at most three letters,
-# then a dash ("PC ALL - Winter Club", "RD - MC Full Day"; the TV boards' rule, tv._CODE_LEAD). "SOAR - Day 2" and
+# then a dash ("PC ALL - Winter Club", "RD - MC Full Day"; the TV boards read it too, tv.no_code). "SOAR - Day 2" and
 # "HOLD - Sample School" (four letters each) and "SOAR · J.S." (no dash) never match.
 _CODE_LEAD = re.compile(r"^(?P<code>[A-Z][A-Z0-9]{0,3}(?:\s+[A-Z][A-Z0-9]{0,3}){0,2})\s*[-–]\s+(?P<rest>\S.*)$")
 # What a code is, in NAC's own words, once the owner names it: read before a code is dropped, so
@@ -218,6 +218,17 @@ def title(ev, resources=None) -> str:
     if name == code:
         return raw
     return f"{name} · {rest}" if rest else name
+
+
+# The ski sheet's supervisor halves ("Ski & Snowboard shift · supervisor AM/PM"), said in words.
+_SUPERVISOR = re.compile(r"\bsupervisor (AM/PM|AM|PM)(?=$|\s·)")
+_HALVES = {"AM/PM": "morning and afternoon", "AM": "morning", "PM": "afternoon"}
+
+
+def supervisor(text) -> str:
+    """The ski sheet's supervisor halves said, wherever a person's own row or To do names them: "supervisor AM/PM"
+    reads "Supervisor, morning and afternoon" (My schedule, a staff member's Home, To do). Anything else stays."""
+    return _SUPERVISOR.sub(lambda m: f"Supervisor, {_HALVES[m.group(1)]}", str(text))
 
 
 # ---------------------------------------------------------------------------

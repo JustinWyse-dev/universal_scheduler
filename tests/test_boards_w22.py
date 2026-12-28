@@ -51,6 +51,30 @@ def _boards(at) -> list[str]:
     return [m.value for m in at.markdown if "rb-board" in m.value]
 
 
+def _block_keys(node, out: list[str] | None = None) -> list[str]:
+    out = [] if out is None else out
+    for i in sorted(getattr(node, "children", {}) or {}):
+        child = node.children[i]
+        if hasattr(child, "children"):
+            out.append(str(getattr(child, "key", "") or ""))
+            _block_keys(child, out)
+    return out
+
+
+@pytest.mark.parametrize("phone", [True, False])
+def test_the_needs_attention_strip_leaves_program_schedules_on_a_phone(monkeypatch, phone):
+    """L2: on a phone the week's chips and the one-line strip count the same problems, so the Needs attention strip
+    (70 px at 375, 105 with extra-large text) stays off Program schedules and the first card is on the first screen;
+    a computer keeps it, and so do Assignments on a phone."""
+    monkeypatch.setattr(ui, "is_phone", lambda: phone)
+    at = run_page(monkeypatch, "programs", role="Program manager", query={"cal": "rec", "day": TUE})
+    assert errors(at) == []
+    assert ("rb_strip_box" in _block_keys(at.main)) is (not phone)
+    at = run_page(monkeypatch, "assign", role="Program manager", query={"day": TUE})
+    assert errors(at) == []
+    assert "rb_strip_box" in _block_keys(at.main)
+
+
 # ---------------------------------------------------------------------------
 # a. A phone: the chips in one Filters pop-over, the strip one line
 # ---------------------------------------------------------------------------

@@ -355,7 +355,8 @@ def test_a_volunteer_who_cant_make_it_is_never_named_to_the_volunteer_team():
     assert lesson["staff"] == ["sky-larch"] and planning.UNCOVERED_TAG not in lesson["tags"]
     assert ("volunteers", 1, "1 more volunteer needed") in needs.needs_of(lesson.to_dict())
     ask = next(t for t in todo.items(ctx, now=NOW) if t.key.startswith("declined-"))
-    assert ask.title == "Find another volunteer for HR - Sample Lesson"
+    # To do says titles as Home does (words.title): a code Roundup doesn't know ("HR") is left out.
+    assert ask.title == "Find another volunteer for Sample Lesson"
     assert ask.detail == "A volunteer can't make it" and "Wren" not in ask.detail  # nor the note
     assert (ask.page, ask.params) == ("needs", {"tab": "volunteers"})
 
@@ -436,7 +437,7 @@ def test_leadership_finds_someone_in_every_program_as_a_program_manager_does():
                     department="Equestrian", event_type="session", event_id="ride"))
     db.confirm_shift(STAFF, "sky-larch", "sky-larch", "ride", store.DECLINED)
     found = todo.items(context(db, LEAD, evs=evs, staff=crew), now=NOW)
-    assert titles(found) == ["Find someone else for HR - Sample Ride", "Find an instructor for Archery · Open Group"]
+    assert titles(found) == ["Find someone else for Sample Ride", "Find an instructor for Archery · Open Group"]
     for t in found:
         assert (t.action, t.page, t.label) == ("assign", "assign", "Find someone"), t.title
     assert found[1].params == {"event": "open"} and found[0].detail == "Sky L. can't make it"

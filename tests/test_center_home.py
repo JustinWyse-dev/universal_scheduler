@@ -82,6 +82,10 @@ def test_the_scoreboard_lists_each_program_worst_first_and_each_count_opens_its_
     order = [b.key.removeprefix("home-sb-").removesuffix("-name") for b in names]
     counts = [ni.get(f"home-sb-{s}-no_instructor", 0) for s in order]
     assert counts == sorted(counts, reverse=True)
+    # Each count's mark stays with its number (a tablet's narrow column put "✓" over "7"; Wave 22).
+    marked = [b.label for b in at.button if re.fullmatch(r"home-sb-[a-z0-9-]+-(no_instructor|need_people|conflicts|"
+                                                          r"staffing_unknown|ready)", str(b.key or ""))]
+    assert marked and all(re.fullmatch(rf"\S+{ui.NBSP}\d+", label) for label in marked), marked
     # A count's click puts its ids in Details' state.
     count = next(b for b in at.button if str(b.key or "").startswith("home-sb-") and b.key.endswith("-lessons"))
     count.click().run()
@@ -166,3 +170,18 @@ def test_late_in_the_day_a_phones_card_says_what_ended_short_staffed_in_words(mo
     assert errors(at) == []
     assert any("ended short-staffed" in t and "rb-sb-zero" in t for t in texts(at))
     assert not [b for b in at.button if str(b.key or "").endswith(f"-{overview.ENDED}")]
+
+
+def test_the_14_days_keep_a_weeks_days_in_view_in_a_narrow_box():
+    """At 768 px with extra-large text the table's last day scrolled out of its box (the lead's layout check): a
+    program's name wraps after a slash, and in a narrow box the name column gives up its share of the width."""
+    from datetime import date, timedelta
+    first = date(2026, 12, 14)
+    days = [first + timedelta(days=i) for i in range(7)]
+    f = {"days": days, "rows": [{"program": "Camps/Community/Education",
+                                 "cells": [{"day": d, "marks": [], "ids": [], "counts": {}} for d in days]}]}
+    page = center_home.table_html(f, first)
+    assert "Camps/<wbr>Community/<wbr>Education" in page
+    css = center_home.CSS
+    assert ".rb-c14 { container-type:inline-size; }" in css
+    assert re.search(r"@container \(max-width: [\d.]+rem\) \{ table\.rb-c14-t tbody th \{ width:auto; \} \}", css)

@@ -252,7 +252,8 @@ def test_volunteer_spots_go_to_the_volunteers_free_then_and_fill_one_by_one():
     assert list(free["name"]) == ["Rue Aster", "Wren Vale"]  # volunteers only, by name
     db.offer_shift(VT, "lesson", "volunteers", list(free["staff_id"]), spots=2)
     [t] = picks(db, VOL, "wren-vale")
-    assert t.title == "Pick up HR - Sample Lesson" and t.detail.endswith("· needs a volunteer")
+    # To do says the title as Home does (words.title): "HR" is a code Roundup doesn't know, so it is left out.
+    assert t.title == "Pick up Sample Lesson" and t.detail.endswith("· needs a volunteer")
     # Once it's answered, the row keeps its time and place: picking it up settles what it needed.
     assert t.settled and t.detail == f"{t.settled} · needs a volunteer"
     assert db.take_offer(VOL, "wren-vale", t.offer_id) == store.TAKE_OK
@@ -387,11 +388,11 @@ def test_a_shift_offered_again_shows_the_new_offer_not_the_old_one():
     db.offer_shift(VT, "lesson", "volunteers", ["wren-vale", "rue-aster"], spots=1)
     assert db.take_offer(VOL, "rue-aster", offer_id(db, "rue-aster", "lesson")) == store.TAKE_OK
     [gone] = picks(db, VOL, "wren-vale")
-    assert gone.title == "Taken: HR - Sample Lesson"
+    assert gone.title == "Taken: Sample Lesson"  # the title as Home says it (words.title)
     # One spot is still open, so the volunteer team asks Wren again: the new offer shows, not the old one.
     db.offer_shift(VT, "lesson", "volunteers", ["wren-vale"])
     [again] = picks(db, VOL, "wren-vale")
-    assert again.title == "Pick up HR - Sample Lesson" and again.offer_id == offer_id(db, "wren-vale", "lesson")
+    assert again.title == "Pick up Sample Lesson" and again.offer_id == offer_id(db, "wren-vale", "lesson")
 
 
 @pytest.fixture

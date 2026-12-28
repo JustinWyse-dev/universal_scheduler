@@ -134,6 +134,9 @@ def test_how_soon_counts_add_up_to_the_list(run):
     counts = dict(re.findall(r"(Today|Tomorrow|In 2 to 7 days|Later) (\d+)", line.group(1)))
     assert list(counts) == list(seats.SOON)
     assert sum(int(n) for n in counts.values()) == len(_cards(tab)) > 0
+    # Each part stays whole on a phone: never "In 2 to 7" at a line's end with "days 0" under it.
+    raw = next(m.value for m in tab.markdown if "rb-needs-soon" in m.value)
+    assert ui.NBSP.join(("In", "2", "to", "7", "days", "")) in raw
 
 
 # ---------------------------------------------------------------------------

@@ -77,8 +77,8 @@ ul.rb-skii-cards { list-style: none; margin: .2rem 0 .8rem 0; padding: 0; displa
 ul.rb-skii-cards > li.rb-card { margin: 0; padding: .6rem .8rem; display: flex; flex-direction: column; gap: .15rem;
   min-width: 0; border-left: 6px solid var(--rb-border); }
 ul.rb-skii-cards > li.rb-skii-none { border-left-color: var(--st-no_instructor-border); }
-ul.rb-skii-cards > li.rb-skii-off { border-left-style: dashed; border-left-color: var(--rb-muted); background: none; }
-.rb-skii-own { margin: .1rem 0 .55rem 0; padding: .45rem .75rem; border: 1px dashed var(--rb-muted);
+ul.rb-skii-cards > li.rb-skii-off { border-left-color: var(--rb-muted); background: none; }
+.rb-skii-own { margin: .1rem 0 .55rem 0; padding: .45rem .75rem; border: 1px solid var(--rb-muted);
   border-radius: 8px; color: var(--rb-ink); }
 .rb-skii-time { font-weight: 700; }
 .rb-skii-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
@@ -87,7 +87,7 @@ ul.rb-skii-cards > li.rb-skii-off { border-left-style: dashed; border-left-color
 .st-key-rb_skii_days { border: 1px solid var(--rb-border); border-left: 6px solid var(--st-no_instructor-border);
   border-radius: 8px; padding: .45rem .75rem; gap: .1rem; margin: .2rem 0 .6rem 0; }
 .st-key-rb_skii_days .rb-skii-days-head { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem;
-  color: var(--rb-muted); padding-bottom: .45rem; }
+  color: var(--rb-muted); padding-bottom: .3rem; margin-bottom: 1rem; }
 .st-key-rb_skii_days button { min-height: 2.75rem; justify-content: flex-start; text-align: left;
   padding: .3rem .1rem; }
 .st-key-rb_skii_days button p { white-space: normal; text-align: left; margin: 0; color: var(--rb-heading); }
@@ -357,7 +357,7 @@ def render(ctx: ui.Context) -> None:
     st.html(CSS)
     rows = ctx.snap.ski_rows
     if rows is None or rows.empty:
-        page_help.empty(NO_SHEET, "Once the ski sheet is imported, its lessons show here.")
+        page_help.empty(NO_SHEET, "Once the ski sheet is imported, its lessons show here.", kind=page_help.YET)
         return
     said = f"From the ski sheet{_as_of(ctx, 'ski')}. The sheet is the source: Roundup only reads it."
     st.markdown(f"<p class='rb-skii-src'>{_esc(said)}</p>", unsafe_allow_html=True)

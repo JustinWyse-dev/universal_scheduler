@@ -25,6 +25,7 @@ import streamlit as st
 
 from .. import config as C
 from .. import groupsplan, holds as holds_mod, icons, rules, todo, ui
+from .. import words as words_mod
 from . import home
 
 PAGE = home.PAGE
@@ -32,7 +33,7 @@ COUNT_BOX = "rb_hold_groups_counts"
 COUNT_KEY = "groups-count-"
 HOLDS_BOX = "rb_hold_groups_holds"
 WARN = "\u26a0\ufe0e"
-HALF = "\u25d0"  # ◐: on hold, requested or an estimate (with a striped edge), never a color alone
+HALF = "\u25d0"  # ◐: on hold (with a striped edge), never a color alone; a request or an estimate has its own mark
 HELD = {"hold": "On hold", "request": "Requested", "estimate": "Estimate only"}
 COLUMNS = ("Group", "People", "Today", "Rooms and stay", "Status")  # "Today" names the day shown (columns())
 
@@ -57,10 +58,11 @@ CSS = """
 .rb-gh-st { display:inline-flex; align-items:baseline; gap:.3rem; padding:.05rem .45rem; border-radius:6px;
   border:2px solid var(--rb-border); color:var(--rb-ink); font-weight:600; }
 .rb-gh-st.rb-gh-ok { border-color:var(--st-ready-border); }
-/* On hold, requested or an estimate: a striped edge (dashed means a conflict, D2b), the words and ◐ inside. */
-.rb-gh-st.rb-gh-held { border:2px solid transparent;
-  background:linear-gradient(var(--rb-card), var(--rb-card)) padding-box,
-    repeating-linear-gradient(135deg, var(--rb-muted) 0 3px, transparent 3px 6px) border-box; }
+/* On hold or requested: striped inside a solid edge, its own mark and words inside (stripes on the edge itself read
+   as a conflict's broken line, D2b); a draft or an estimate: a dotted edge, as everywhere. */
+.rb-gh-st.rb-gh-held { border:2px solid var(--rb-muted);
+  background:repeating-linear-gradient(135deg, var(--rb-surface) 0 4px, var(--rb-card) 4px 8px); }
+.rb-gh-st.rb-gh-held.rb-gh-est { background:none; border-style:dotted; }
 .rb-gh-line { display:block; }
 button.rb-gh-go { background:none; border:0; margin:.2rem 0 0 0; padding:0; font:inherit; color:var(--rb-link);
   text-decoration:underline; text-underline-offset:.15em; cursor:pointer; display:block; }
@@ -89,8 +91,9 @@ def program_of(ev) -> str:
 
 
 def group_of(ev) -> str:
-    """Whose booking it is: its group's name, else its named title."""
-    return str(ev.get("group_name") or "").strip() or named(ev)
+    """Whose booking it is: its group's name (a code Roundup doesn't know left out, words.no_code: "PC ALL - Winter
+    Club" reads "Winter Club", as the Today column says it), else its named title."""
+    return words_mod.no_code(str(ev.get("group_name") or "").strip()) or named(ev)
 
 
 def _people(evs: list[dict]) -> str:
@@ -132,7 +135,7 @@ def _stay_parts(stay, plan) -> tuple[str, str]:
     except Exception:  # noqa: BLE001 - a stay the wording can't read keeps today's words
         return "", ""
     plain = html.unescape(re.sub(r"<[^>]+>", " ", str(got or ""))).replace(ui.NBSP, " ")
-    plain = re.sub(r"^\s*(?:◐\s*)?(?:On hold|Requested)\s*[·:-]?\s*", "", " ".join(plain.split()))
+    plain = re.sub(r"^\s*(?:[◐⧗]\s*)?(?:On hold|Requested)\s*[·:-]?\s*", "", " ".join(plain.split()))
     parts = [x.strip() for x in plain.split("·") if x.strip()]
     if not parts or parts[0].lower() in ("program stay", "guest", "guests", "lodge stay"):
         return "", ""
@@ -219,12 +222,14 @@ def status_html(row: dict, today: date, heading: str) -> str:
     if row["status"] == "confirmed":
         return "<span class='rb-gh-st rb-gh-ok'>Confirmed</span>"
     held = row.get("held")
+    mark = holds_mod.mark(row["status"])  # ◐ on hold, ⧗ requested, ≈ an estimate: each its own
     if row["status"] != "estimate" and held is not None:
-        said = holds_mod.words(hold_row(held, today), today).removeprefix(HALF).strip()
+        said = holds_mod.words(hold_row(held, today), today).removeprefix(mark).strip()
     else:
         tail = "" if row["status"] == "estimate" else f" · {starts_words(row['first'], today)}"
         said = HELD[row["status"]] + tail
-    return (f"<span class='rb-gh-st rb-gh-held'><span aria-hidden='true'>{HALF}</span>"
+    dot = " rb-gh-est" if row["status"] in ("estimate", "draft") else ""
+    return (f"<span class='rb-gh-st rb-gh-held{dot}'><span aria-hidden='true'>{mark}</span>"
             f"{html.escape(ui.keep_together(said))}</span>"
             f"<button type='button' class='rb-gh-go'{ui.open_attr(row['ids'], heading)}>Follow up</button>")
 
@@ -346,9 +351,11 @@ def _holds(ctx: ui.Context, held: pd.DataFrame) -> None:
             key = "groups-hold-" + ui.wkey(ev["event_id"])
             with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"rb_{key}"):
                 row = hold_row(ev, today)
-                said = holds_mod.words(row, today).removeprefix(HALF).strip()
-                st.markdown(f"<p class='rb-gh-hold'><span class='rb-gh-st rb-gh-held'><span aria-hidden='true'>"
-                            f"{HALF}</span>{html.escape(ui.keep_together(said))}</span>"
+                mark = holds_mod.mark(row["status"])
+                said = holds_mod.words(row, today).removeprefix(mark).strip()
+                dot = " rb-gh-est" if row["status"] in ("estimate", "draft") else ""
+                st.markdown(f"<p class='rb-gh-hold'><span class='rb-gh-st rb-gh-held{dot}'><span aria-hidden='true'>"
+                            f"{mark}</span>{html.escape(ui.keep_together(said))}</span>"
                             f"<span class='rb-gh-what'>{html.escape(ui.keep_together(hold_what(ev)))}</span>"
                             f"<span class='rb-gh-step'>{html.escape(row['next_step'])}.</span></p>",
                             unsafe_allow_html=True, width="stretch")

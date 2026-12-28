@@ -304,14 +304,15 @@ def _nobody(ctx: ui.Context, wk, filtered: bool) -> None:
     """Nobody to list: the page's own filters, or My programs (which these filters can't undo)."""
     if filtered:
         page_help.empty(f"Nobody matches these filters in {_week_words(wk)}.",
-                        "Clear the Program and Role filters to see everyone.")
+                        "Clear the Program and Role filters to see everyone.", kind=page_help.FILTERS)
         st.button("Clear filters", key="staff_clear", on_click=_clear_filters, icon=":material/filter_alt_off:")
     elif ctx.view.programs:
         page_help.empty(f"Nobody on the shared calendars works in {ui.programs_phrase(ctx.view.programs)} in "
                         f"{_week_words(wk)}.",
                         "Pick other programs under My programs in the sidebar, or clear it to see every program.")
     else:
-        page_help.empty(f"Nobody is on the shared calendars in {_week_words(wk)}.", "Pick another week.")
+        page_help.empty(f"Nobody is on the shared calendars in {_week_words(wk)}.", "Pick another week.",
+                        kind=page_help.DATES)
 
 
 def _role_words(role: str) -> str:
@@ -326,7 +327,8 @@ def _hours_page(ctx: ui.Context, weeks: list | None = None) -> None:
     if not weeks:
         first, last = ui.covered_dates(ctx)
         page_help.empty(f"Nobody is on the shared calendars from {page_help.dates(first, last)}.",
-                        "The calendars may not have been read yet: About the data shows when each one was.")
+                        "The calendars may not have been read yet: About the data shows when each one was.",
+                        kind=page_help.YET)
         if "health" in ui.PAGES:
             st.page_link(ui.PAGES["health"], label="About the data", icon=":material/info:")
         return

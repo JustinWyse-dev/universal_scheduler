@@ -493,18 +493,11 @@ def _booked(ev: dict):
     return int(found.group(1)) if found else None
 
 
-# A code leading a title, before " - ": one to three tokens of capitals, each at most four long and one at most three
-# ("PC ALL - Winter Club"). A single word such as "SOAR" stays: it may be a program's own name.
-_CODE_LEAD = re.compile(r"^(?P<code>[A-Z][A-Z0-9]{0,3}(?:\s+[A-Z][A-Z0-9]{0,3}){0,2})\s*[-–]\s+(?P<rest>\S.*)$")
-
-
 def no_code(title: str) -> str:
     """`title` without a code Roundup doesn't know leading it: "PC ALL - Winter Club" -> "Winter Club". A title
-    with no such code stays as it is."""
-    found = _CODE_LEAD.match(str(title or ""))
-    if not found or not any(len(t) <= 3 for t in found.group("code").split()):
-        return str(title or "")
-    return found.group("rest").strip()
+    with no such code stays as it is. One rule for every page (words.no_code: a code the owner named reads in
+    words, and kind codes, vehicle ids and program codes stay)."""
+    return words.no_code(title)
 
 
 def program_word(cal: str) -> str:

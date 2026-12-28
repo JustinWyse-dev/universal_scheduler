@@ -562,3 +562,127 @@ def test_at_extra_large_text_the_view_as_box_keeps_its_longest_choice_whole():
     assert ".st-key-view_role" in access.XLARGE_SIDE_CSS and "stSidebar" in access.XLARGE_SIDE_CSS
     for other in ("default", "large"):
         assert access.XLARGE_SIDE_CSS not in access.css(Settings(text=other))
+
+
+# ---------------------------------------------------------------------------
+# WCAG 2.2 (Wave 22, lead item L6): focus not obscured, target size, and the toolbar's Today button
+# ---------------------------------------------------------------------------
+def test_a_control_brought_into_view_by_the_keyboard_stops_below_the_top_bar():
+    """The bar is fixed over the page: whatever Tab brings into view scrolls to just under it (scroll-padding on the
+    page's scroller and the document), never under it (WCAG 2.2, 2.4.11)."""
+    from roundup import ui
+    css = re.sub(r"/\*.*?\*/", "", ui._frame_css(), flags=re.S)
+    rule = re.search(r'html, \[data-testid="stMain"\]\s*\{\{?\s*scroll-padding-top:\s*calc\(var\(--rb-bar\)[^}]*\}', css)
+    assert rule, "scroll-padding-top under the top bar"
+
+
+def test_the_toolbars_today_button_is_as_tall_as_its_arrows_on_a_phone():
+    """Today and the arrows are one kind of button (st.button) in Home's and Open needs' toolbars, so on a touch
+    screen the one 44 px rule (TARGETS_CSS on .stButton button) makes them one height: nothing sets Today's alone."""
+    import inspect
+
+    from roundup.views import home, needs
+    assert ".stButton button" in access.TARGETS_CSS and f"min-height: {access.TARGET_PX}px" in access.TARGETS_CSS
+    assert access.TARGET_PX >= 44
+    assert f"@media (pointer: coarse) {{ {access.TARGETS_CSS} }}" in access.RESPONSIVE_CSS
+    for src, keys in ((inspect.getsource(home._toolbar), ("home_today", "home_prev", "home_next")),
+                      (inspect.getsource(needs), ("needs_today", "needs_prev", "needs_next"))):
+        for key in keys:
+            assert re.search(r'st\.button\([^)]*key="' + key + '"', src), key
+    from roundup import ui
+    every = ui._frame_css() + access.RESPONSIVE_CSS + access.TARGETS_CSS
+    assert not re.search(r"st-key-(home|needs)_today[^{]*\{[^}]*(height|padding)", every)
+
+
+def test_streamlits_help_mark_and_a_radios_choices_are_24_px_targets(monkeypatch):
+    """Streamlit draws the "?" help mark beside a label as a 16 px button, right beside the label it explains: its
+    target grows to 24 px and its margins give the room back, so nothing beside it moves. A radio's choices, one
+    above the other, are each 24 px tall at least (the full layout check found both, WCAG 2.2 target size)."""
+    from .test_polish_shared_look import _rules, _sent
+    looks = {s.strip(): b for s, b, _ in _rules(_sent(monkeypatch))}
+    mark = looks['[data-testid="stTooltipHoverTarget"] > button:not([data-testid])']
+    assert all(part in mark for part in ("min-width:24px", "min-height:24px", "margin:-4px")), mark
+    assert "min-height:24px" in looks['[data-testid="stRadio"] label:has(input[type="radio"])']
+
+
+def test_the_layout_check_tabs_through_each_page_and_measures_each_target():
+    """tests/layout_check.py fails on a focused thing under the top bar and on a crowded target under 24 x 24 px."""
+    import sys
+    sys.path.insert(0, str(C.ROOT / "tests"))
+    import layout_check as lc
+    assert lc.SEVERITY["focus"] == lc.SEVERITY["target"] == lc.LEVELS["high"]
+    assert {"focus", "target"} <= set(lc.KINDS)
+    opts = lc.parse_args([])
+    assert (opts.targets, opts.focus, opts.focus_presses) == (True, True, 30)
+    assert lc.parse_args(["--no-targets", "--no-focus"]).targets is False
+    assert lc.parse_args(["--no-focus"]).focus is False
+    js = lc.TARGETS_JS
+    for part in ("MIN = 24", "inline(", "touches(", "el.disabled", "closest('label')", "data-lc"):
+        assert part in js, part
+    for part in ('header[data-testid="stHeader"]', "activeElement", '[data-testid="stDialog"]', "hidden"):
+        assert part in lc.FOCUS_JS, part
+    assert "Shift" in lc.Page.focus_check.__doc__ and "Tab" in lc.Page.focus_check.__doc__
+
+
+def test_the_keyboard_step_runs_once_per_page_load_on_a_computer_and_target_size_in_every_state():
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, str(C.ROOT / "tests"))
+    import layout_check as lc
+
+    def finding(kind):
+        return {"kind": kind, "sev": lc.SEVERITY[kind], "text": "Today", "key": "st-key-home_today", "path": [],
+                "cls": "", "tag": "button", "ref": "t1", "rel": {"dx": 0, "dy": 0, "w": 20, "h": 20},
+                "box": {"x": 0, "y": 0, "w": 20, "h": 20}}
+
+    class Page:
+        def __init__(self):
+            self.tabbed = self.measured = 0
+
+        def top(self):
+            pass
+
+        def detect(self):
+            return {"findings": [], "ms": 1}
+
+        def targets_check(self, cap):
+            self.measured += 1
+            return [finding("target")]
+
+        def focus_check(self, presses):
+            self.tabbed += 1
+            return [finding("focus")]
+
+    opts = SimpleNamespace(cursor=False, shots="none", state_timeout=40, cap=80, focus_presses=30)
+    for size, act, tabbed in (("1366", None, 1), ("1366", {"name": "tab: Week"}, 0), ("375", None, 0)):
+        run, page = lc.Run(None, opts, [], None, []), Page()
+        load = lc.Load("manager", "home", size, "default")
+        res = run.visit(page, load, "http://127.0.0.1:9730/?as=manager", "default", act, {"ms": 10}, 0)
+        assert (page.measured, page.tabbed) == (1, tabbed), (size, act)
+        kinds = sorted(f["kind"] for f in res["findings"])
+        assert kinds == (["focus", "target"] if tabbed else ["target"])
+        assert all(f["severity"] == "high" for f in res["findings"])
+
+
+def test_a_long_hint_is_shorter_on_a_phone_and_shortest_there_with_larger_text(monkeypatch):
+    """A text box's hint never wraps (it is cut at the box's edge, or runs under its "0/200"): ui.hint gives the full
+    one on a computer, a shorter one on a phone and the shortest on a phone with larger text, and every long hint
+    goes through it (Find, the Calendar's search, Equipment, the review and rule notes)."""
+    from roundup import ui
+    from roundup.views import assign, calendar_view, conflicts, search
+    phone, scale = [False], [1.0]
+    monkeypatch.setattr(ui, "is_phone", lambda: phone[0])
+    monkeypatch.setattr(ui, "text_scale", lambda: scale[0])
+    assert ui.hint("The full words here", "Shorter words", "Short") == "The full words here"
+    phone[0] = True
+    assert ui.hint("The full words here", "Shorter words", "Short") == "Shorter words"
+    scale[0] = 1.25
+    assert ui.hint("The full words here", "Shorter words", "Short") == "Short"
+    assert ui.hint("The full words here", "Shorter words") == "Shorter words"
+    for full, on_phone, larger in (assign.EQUIPMENT_HINTS, conflicts.ON_IT_HINTS, conflicts.WHY_HINTS,
+                                   (search.PLACEHOLDER, search.PHONE_PLACEHOLDER, search.SHORT_PLACEHOLDER),
+                                   (calendar_view.SEARCH_HINT, calendar_view.SEARCH_HINT,
+                                    calendar_view.SEARCH_HINT_SHORT)):
+        assert len(larger) <= 21 and len(on_phone) <= 31 and len(full) >= len(on_phone) > len(larger), full
+    for mod in (assign, calendar_view, conflicts, search):  # never a long hint written straight into a text box
+        assert 'placeholder="For example' not in Path(mod.__file__).read_text(encoding="utf-8"), mod.__name__

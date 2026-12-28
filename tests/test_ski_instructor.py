@@ -530,9 +530,10 @@ def test_a_resort_reads_by_its_name_never_its_code(monkeypatch, tmp_path, role):
 
 
 def test_their_own_card_on_time_off_is_muted_and_says_who_finds_cover():
-    """On a lesson the person My days is for is on while on time off: the card is muted (a dashed edge) and says a
-    program manager finds cover, in place of counting them; nobody else's time off is named, and nothing asks to
-    confirm. A colleague's own time off on the same card is still only counted."""
+    """On a lesson the person My days is for is on while on time off: the card is muted (a grey edge; dashed is a
+    conflict's alone, Wave 22) and says a program manager finds cover, in place of counting them; nobody else's
+    time off is named, and nothing asks to confirm. A colleague's own time off on the same card is still only
+    counted."""
     row = {"event_id": "ski:x", "start": pd.Timestamp("2026-12-08 13:00"), "end": pd.Timestamp("2026-12-08 15:00"),
            "lesson_type": "Ski", "section": "Single", "resort": "", "initials": "Q.R.",
            "staff": ["pat-ember", "sky-larch"], "instructor": "Pat Ember, Sky Larch", skidays.NEED: ""}
@@ -545,4 +546,5 @@ def test_their_own_card_on_time_off_is_muted_and_says_who_finds_cover():
     assert "rb-skii-off" not in theirs and "1 instructor on time off" in plain(theirs)
     assert page.card_html(row, {"away": ["pat-ember"]}) == page.card_html(row, {"away": ["pat-ember"]}, me="")
     css = re.sub(r"\s+", " ", page.CSS)
-    assert "li.rb-skii-off { border-left-style: dashed;" in css and ".rb-skii-own {" in css
+    assert "li.rb-skii-off { border-left-color: var(--rb-muted);" in css and ".rb-skii-own {" in css
+    assert "dashed" not in css

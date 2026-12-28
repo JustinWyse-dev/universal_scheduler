@@ -192,7 +192,8 @@ def _lodge_items(ctx: ui.Context, day: date) -> list[fixfirst.Item]:
             if i not in by_id and i in ctx.by_id:
                 by_id[i] = ctx.by_id[i]
         h["event_ids"] = tuple(ctx.kept_ids(h.get("event_ids") or ()))
-    return fixfirst.order([], [], hits, by_id, day, _now(ctx), checks=checks)
+    return fixfirst.order([], [], hits, by_id, day, _now(ctx), checks=checks, names=clash.staff_names(ctx.snap.staff),
+                          resources=ctx.snap.resources)
 
 
 def week_items(ctx: ui.Context) -> list[tuple[date, fixfirst.Item]]:
@@ -329,7 +330,7 @@ def _is_it_free(ctx: ui.Context, day: date) -> None:
     ui.section("Is it free?")
     choices = places.targets(ctx.snap.resources, rooms_first=_rooms_first(ctx))
     if not choices:
-        page_help.empty("Roundup knows no vehicle or room yet.")
+        page_help.empty("Roundup knows no vehicle or room yet.", kind=page_help.YET)
         return
     lo, hi = ui.covered_dates(ctx)
     if "res_free_day" not in st.session_state or not lo <= st.session_state["res_free_day"] <= hi:

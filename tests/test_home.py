@@ -534,6 +534,9 @@ def test_someone_who_cant_make_a_shift_still_sees_it_on_home_and_can_take_it_bac
     assert errors(at) == []
     [card] = [b for b in at.button if "You said you can't make it" in b.label]
     assert str(card.key).startswith("evb-")
+    # Its title in words, as the rows beside it say theirs ("Cycling · Sample Community Club"), never a code.
+    named = words.title(sample_snapshot.events.set_index("event_id").loc[eid].to_dict(), sample_snapshot.resources)
+    assert named in html.unescape(card.label.replace("\\", "")).replace("\u00a0", " ")
     [back] = [b for b in at.button if b.label == "I can make it after all"]
     back.click().run()
     assert errors(at) == []

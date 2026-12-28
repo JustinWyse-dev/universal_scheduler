@@ -355,8 +355,9 @@ DAY_CSS = (
 
 def named(ev) -> str:
     """A booking's title in words: the program's name for its code where Roundup knows it (readiness.named_title:
-    "Archery · Morning Group"), else the title as it is."""
-    return str(readiness.named_title(ev))
+    "Archery · Morning Group"), else the title as it is; the ski sheet's supervisor halves said, as My schedule says
+    them ("Supervisor, morning and afternoon", my_schedule.supervisor_words)."""
+    return my_schedule.supervisor_words(readiness.named_title(ev))
 
 
 def _week_css(shown: int) -> str:

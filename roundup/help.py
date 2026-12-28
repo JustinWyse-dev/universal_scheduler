@@ -98,7 +98,7 @@ HELP: dict[str, Help] = {
         "Which ski lessons still need an instructor, which shifts are open to pick up, and who teaches each lesson.",
         ("Check the days that need an instructor at the top. Your own time off shows above the day, and a lesson "
          "during it is greyed out: your program manager finds cover.",
-         "To pick up a shift, add your name on the lesson coverage sheet.",
+         "To pick up a shift, add your name on the lesson coverage sheet.",  # COVERAGE_STEP: linked_steps links it
          "Pick a day to see its lessons, or turn on My days to see only yours."),
         "The ski sheet and the lesson coverage sheet, as of their last import. Roundup only reads them: changes are "
         "made on the sheets."),
@@ -246,12 +246,25 @@ def color_key() -> None:
 # ---------------------------------------------------------------------------
 # Help beside the title
 # ---------------------------------------------------------------------------
+COVERAGE_STEP = "To pick up a shift, add your name on the lesson coverage sheet."
+
+
+def linked_steps(do: tuple[str, ...]) -> tuple[str, ...]:
+    """Things to do as Help says them (Markdown): where a step names the lesson coverage sheet (COVERAGE_STEP), the
+    sheet's link when Roundup has one (C.SHEET_LINKS['ski_coverage'], set on the machine that runs it), else who to
+    ask for it. Every other step stays as written."""
+    url = str(C.SHEET_LINKS.get("ski_coverage") or "").strip()
+    sheet = (f"To pick up a shift, add your name on [the lesson coverage sheet]({url})." if url else
+             "To pick up a shift, add your name on the lesson coverage sheet: ask your program manager for the link.")
+    return tuple(sheet if s == COVERAGE_STEP else s for s in do)
+
+
 def panel(page: str) -> None:
     """What the Help pop-over holds: the page's three lines, then the color key."""
     h = HELP.get(page)
     if h is not None:
         st.markdown(f"**{h.answers}**")
-        st.markdown("What to do here:\n" + "\n".join(f"- {step}" for step in h.do))
+        st.markdown("What to do here:\n" + "\n".join(f"- {step}" for step in linked_steps(h.do)))
         st.caption(f"Where it comes from: {h.source}")
     st.markdown("**What the marks mean**")
     color_key()
@@ -343,10 +356,30 @@ def dates(first: date, last: date) -> str:
     return a if first == last else f"{a} to {b}"
 
 
-def empty(what: str, todo: str = "", cat: str = "") -> None:
-    """An empty list in words. `cat` names a barn cat spot (barncat.SPOTS) whose cat sits under the words."""
+# The four kinds of empty (Wave 22), each with what to do when the page gives no words of its own: nothing yet,
+# nothing on these dates, nothing matches the filters, and a source Roundup couldn't read.
+YET, DATES, FILTERS, SOURCE = "yet", "dates", "filters", "source"
+EMPTY_TODO = {YET: "This fills in on its own once there is something to show.",
+              DATES: "Pick other dates.",
+              FILTERS: "Clear the filters to see everything.",
+              SOURCE: "Roundup couldn't read it this time. Ask the Roundup administrator: About the data says when "
+                      "each source was last read."}
+
+
+def empty_words(kind: str, todo: str = "") -> str:
+    """What to do under an empty list: the page's own words, else its kind's (EMPTY_TODO)."""
+    return todo or EMPTY_TODO.get(kind, "")
+
+
+def empty(what: str, todo: str = "", cat: str = "", kind: str = "") -> None:
+    """An empty list in words: what is empty (for which dates), then what to do, the page's own words or its kind's
+    (EMPTY_TODO: YET, DATES, FILTERS or SOURCE; a source Roundup couldn't read has the warning mark). `cat` names a
+    barn cat spot (barncat.SPOTS) whose cat sits under the words."""
+    todo = empty_words(kind, todo)
     body = f"<strong>{html.escape(what)}</strong>" + (f"<br>{html.escape(todo)}" if todo else "")
-    st.markdown(f"<div class='rb-empty-state' role='note'>{icons.icon('info')}{body}{barncat.spot(cat)}</div>",
+    mark = icons.icon("warning" if kind == SOURCE else "info")
+    tag = f" data-kind='{html.escape(kind, quote=True)}'" if kind in EMPTY_TODO else ""
+    st.markdown(f"<div class='rb-empty-state' role='note'{tag}>{mark}{body}{barncat.spot(cat)}</div>",
                 unsafe_allow_html=True)
 
 

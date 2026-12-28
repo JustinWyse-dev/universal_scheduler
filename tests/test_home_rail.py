@@ -129,6 +129,10 @@ def test_to_approve_counts_what_the_menu_counts_and_review_opens_team_availabili
     n = avail.to_approve(avail.waiting_for(_planned(LEAD), NOW))
     assert n > 0  # the sample has time off and availability waiting
     assert f"To approve ({n})" in _rail(at)
+    # The kinds line keeps each count with its words: never "· 1" at a line's end and "change to hours" under it.
+    [line] = [str(m.value) for m in at.markdown if "rb-ff-next" in str(m.value) and "rb-pl-head" not in str(m.value)]
+    counts = re.findall(r"\b\d+(.)\S", re.sub(r"<[^>]+>", "", line))
+    assert counts and set(counts) == {ui.NBSP}, line
     at.button(key="home_appr_review").click().run()
     assert switched == [{"tab": "approve"}]
 

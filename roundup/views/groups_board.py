@@ -45,11 +45,12 @@ CSS = """
 .rb-hd .rb-hd-when { display:block; font-weight:400; color:var(--rb-muted); }
 .rb-hd .rb-hd-line { display:block; }
 .rb-hd .rb-hd-step { color:var(--rb-ink); }
+/* On hold or requested: striped inside a solid edge, as everywhere (stripes on the edge itself read as a
+   conflict's broken line); a draft or an estimate: a dotted edge. */
 .rb-hd-st { display:inline-block; padding:.05rem .45rem; border-radius:6px; color:var(--rb-ink); font-weight:600;
-  border:2px solid transparent;
-  background:linear-gradient(var(--rb-card), var(--rb-card)) padding-box,
-    repeating-linear-gradient(135deg, var(--rb-muted) 0 3px, transparent 3px 6px) border-box; }
-.rb-hd-st.rb-hd-est { background:none; border:2px solid var(--rb-border); }
+  border:2px solid var(--rb-muted);
+  background:repeating-linear-gradient(135deg, var(--rb-surface) 0 4px, var(--rb-card) 4px 8px); }
+.rb-hd-st.rb-hd-est { background:none; border-style:dotted; }
 button.rb-hd-go { background:none; border:1px solid var(--rb-border); border-radius:6px; padding:.2rem .6rem;
   font:inherit; color:var(--rb-link); cursor:pointer; white-space:nowrap; }
 button.rb-hd-go:hover { background:var(--rb-surface); }
@@ -113,7 +114,7 @@ def table_html(found: list[dict]) -> str:
     Details."""
     body = []
     for r in found:
-        est = r["status"] == "estimate"
+        est = r["status"] in ("estimate", "draft")  # dotted, as a draft and an estimate are everywhere
         said = r["words"]
         chip = (f"<span class='rb-hd-st{' rb-hd-est' if est else ''}'>{html.escape(ui.keep_together(said))}</span>")
         heading = f"{r['title']} · {r['day']:%a %b} {r['day'].day}"

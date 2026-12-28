@@ -8,8 +8,9 @@ Every page shows an event's readiness the same way (roundup/readiness.py decides
   today, the page you're on and something due are marked in navy. The one other orange is the brand's thin rule
   under the top bar, as on NAC's website. tests/test_branding.py checks every rule of the page's CSS.
 - Ready: quiet. The page's own card color with a thin green accent, so problems stand out.
-- Staffing unknown: neutral, a dashed outline. Never green unless the data proves it.
-- Cancelled: grey, struck through.
+- Staffing unknown: neutral, a quiet solid grey edge ("?"). Never green unless the data proves it. Dashed is a
+  conflict's alone (Wave 22).
+- Cancelled: grey ("–"); a cancelled booking's own words may be struck through on a board.
 
 Color is never the only cue: each status also has an icon and a word (readiness.Status).
 Red isn't an NAC brand color; the owner approved it on Dec 16, 2026 for "No instructor" only.

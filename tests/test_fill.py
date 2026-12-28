@@ -163,7 +163,9 @@ def test_details_offer_a_button_per_need_worded_by_it_that_opens_the_pop_up_on_i
     assert "Best" in _text(picked)
 
 
-def test_nothing_missing_is_one_button_and_never_on_time_off_or_a_meeting(monkeypatch):
+def test_nothing_missing_draws_no_fill_button_and_never_on_time_off_or_a_meeting(monkeypatch):
+    """A booking that needs nothing gets no "Assign someone or something" (Wave 22, L4): Change this booking changes
+    who is on it. A lodge stay keeps "Assign a room"."""
     ctx = _planned()
     evs = ctx.snap.events
     ok = next(e for e in evs.sort_values("start").to_dict("records")
@@ -173,7 +175,9 @@ def test_nothing_missing_is_one_button_and_never_on_time_off_or_a_meeting(monkey
                  _rb_dialog={"ids": [ok["event_id"]], "page": "calendar", "heading": ""})
     assert errors(at) == []
     [box] = _dialogs(at)
-    assert box.button(key=ui.wkey("fill", "dlg", ok["event_id"], "any")).label == "Assign someone or something"
+    labels = [b.label for b in box.button]
+    assert "Assign someone or something" not in labels, labels
+    assert not [b for b in box.button if b.key == ui.wkey("fill", "dlg", ok["event_id"], "any")]
     for kind in ("time off", "meeting"):
         assert not fill.fillable(ctx, {**ok, "event_type": kind}), kind
     assert not fill.fillable(ctx, {**ok, "status": "estimate"}) and not fill.fillable(ctx, {**ok, "status": "cancelled"})

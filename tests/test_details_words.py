@@ -309,7 +309,7 @@ def test_the_change_log_says_only_what_is_true_about_names():
     from roundup.views import changes_view
     said = changes_view.NOTE
     assert said == ("Volunteers are never named here, and no reason for time off is kept. The words are the ones "
-                    "saved with each change.")
+                    "saved with each change, each booking named as Home names it.")
     assert "never the person's name" not in said and "can't say who" not in said
     assert not any(w in said.lower() for w in ("demo", "draft", "login"))
 

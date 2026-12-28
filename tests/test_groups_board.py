@@ -63,17 +63,17 @@ def test_words_say_how_long_it_has_stood_then_how_soon_it_starts():
            notes=f"Date Scheduled: {(TODAY - timedelta(days=1)):%b %d, %Y}"),
     )[::-1]
     assert holds.words(held) == "\u25d0 On hold 12 days · starts in 10 days"
-    assert holds.words(asked) == "\u25d0 Requested 1 day · starts tomorrow"
+    assert holds.words(asked) == "\u29d7 Requested 1 day · starts tomorrow"  # each status its own mark (L3)
     assert held["since_from"] == "scheduled" and held["days_held"] == 12
     # Age unknown; today; a draft; an estimate.
     [plain] = _rows(ev("AR - Scout Troop", start=f"{_day(1)} 09:00", end=f"{_day(1)} 10:00", status="hold"))
     assert holds.words(plain) == "\u25d0 On hold · starts tomorrow"
     [now] = _rows(ev("AR - Scout Troop", start=f"{_day(0)} 15:00", end=f"{_day(0)} 16:00", status="request",
                      notes=f"Date Scheduled: {(TODAY - timedelta(days=3)):%m/%d/%Y}"))
-    assert holds.words(now) == "\u25d0 Requested 3 days · starts today"
+    assert holds.words(now) == "\u29d7 Requested 3 days · starts today"
     [draft] = _rows(ev("AR - Scout Troop", start=f"{_day(5)} 09:00", end=f"{_day(5)} 10:00", status="draft",
                        source="portal"))
-    assert holds.words(draft) == "\u25d0 Draft · starts in 5 days"
+    assert holds.words(draft) == "\u270e Draft · starts in 5 days"
     est = holds.rows(events(ev("AR - Scout Troop", start=f"{_day(20)} 00:00", end=f"{_day(21)} 00:00",
                                   all_day=True, status="estimate", source="group_estimates")), TODAY, estimates=True)
     assert [holds.words(r) for r in est] == ["Estimate · starts in 20 days"]

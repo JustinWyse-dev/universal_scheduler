@@ -46,7 +46,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 
 from . import avail, catalog, counts, groupsplan, offers, overview, people, planning, readiness, rules, rulesettings
-from . import skisync
+from . import skisync, words
 from . import away as away_mod
 from . import config as C
 from . import needs as needs_mod
@@ -155,9 +155,11 @@ def _first(n: int, words: str) -> str:
 
 
 def _named(ev) -> str:
-    """A booking's title with its program said in words, never its code ("AR - Morning Group" -> "Archery · Morning
-    Group", readiness.named_title), as Home's pictures say it."""
-    return readiness.named_title(ev)
+    """A booking's title with its codes said in words, never a code ("AR - Morning Group" -> "Archery · Morning
+    Group", "PC ALL - Winter Club gear check" -> "Winter Club gear check", "GF - ..." -> "Group facilitator shift ·
+    ...": words.title), as Home's pictures say it, and the ski sheet's supervisor halves said ("Supervisor, morning
+    and afternoon", words.supervisor), as a staff member's Home says them."""
+    return words.supervisor(words.title(ev))
 
 
 def _event_line(ev) -> str:

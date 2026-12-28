@@ -424,6 +424,9 @@ def test_times_dates_and_names_keep_together():
         f"Room double-booked (3){NB}· Weekly hours (1){NB}· 6 more kinds"
     assert k("Ski & Snowboard") == f"Ski{NB}&{NB}Snowboard" and k("Ski &amp; Snowboard") == f"Ski{NB}&amp;{NB}Snowboard"
     assert k("Thu Dec 17, 9:30 AM") == f"Thu{NB}Dec{NB}17, 9:30{NB}AM"
+    # Hours stay with their h: seen in Conflicts' Ways to fix it as "has 16.8" / "h this week" (Wave 22).
+    assert k("has 16.8 h this week") == f"has 16.8{NB}h this week" and k("8\u00be h") == f"8\u00be{NB}h"
+    assert k("2 hikes") == "2 hikes"
     # The words still wrap between those; a date with a slash, a short pair and initials alone are left as they are.
     for kept in ("Sat 12/19", "AM/PM", "R&D", "K.G.", "a 2 AMP fuse", "Decided by: Program manager"):
         assert k(kept) == kept, kept

@@ -141,3 +141,18 @@ def test_the_shared_conflict_note_only_when_two_rows_count_one():
     assert center.shared([{"conflict_keys": ["a"]}, {"conflict_keys": ["a", "b"]}])
     assert not center.shared([{"conflict_keys": ["a"]}, {"conflict_keys": ["b"]}, {}])
     assert not center.shared([])
+
+
+def test_a_program_with_many_problems_stays_a_row_and_only_the_rest_fold_into_everything_else():
+    """G07 (Wave 22, lead item L8): the five programs with most problems are always rows, however many problems
+    each has; only programs past the fifth are summed into Everything else, and nothing is folded behind a Show."""
+    from roundup.views import center_home
+    days = _days(7)
+    by_day = {d: [] for d in days}
+    for n, name in enumerate(["P1", "P2", "P3", "P4", "P5", "P6", "P7"]):
+        by_day[days[0]].append(line(name, lessons=30, no_instructor=30 - n, conflicts=12))
+    f = center.fourteen(by_day)
+    assert [r["program"] for r in f["rows"]] == ["P1", "P2", "P3", "P4", "P5", center.OTHERS]
+    page = center_home.table_html(f, DAY)
+    assert all(f"<th scope='row'>{p}</th>" in page for p in ("P1", "P2", "P3", "P4", "P5", center.OTHERS))
+    assert "Show" not in page and "P6" not in page and "P7" not in page
