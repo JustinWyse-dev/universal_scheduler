@@ -143,7 +143,8 @@ def test_the_time_grid_gives_each_day_with_problems_a_chip_that_lists_them(monke
     assert fix and all(e["allDay"] and e["title"].endswith(" to fix") for e in fix)
     assert all(e["rank"] < 0 for e in fix)  # first in the day's all-day row, under the line that counts them
     by_key(at.button_group, "cal_view_w").set_value("Agenda").run()
-    assert errors(at) == [] and not any(str(e["id"]).startswith("day-") for e in main_calendar(at)["events"])
+    # Agenda too (Wave 22): each day's "N to fix" row, first in its day.
+    assert errors(at) == [] and any(str(e["id"]).startswith("day-") for e in main_calendar(at)["events"])
 
 
 def test_the_side_panel_says_what_the_small_months_underline_means(monkeypatch):

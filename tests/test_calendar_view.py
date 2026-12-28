@@ -293,7 +293,10 @@ def test_each_day_with_problems_gets_a_chip_that_opens_them(view, monkeypatch):
     monkeypatch.setattr(cv.st, "rerun", lambda: None)
     cv._handle_click({"callback": "eventClick", "eventClick": {"event": {"id": chips[0]["id"]}}}, blocks)
     assert opened == [(["b", "c"], "Tue Dec 15 · 2 to fix")]
-    assert cv.fix_chips("Agenda", recs, ctx, False, ui.LIGHT) == ([], {})  # a list already shows every event
+    # Agenda gets them too, each the first row of its day (Wave 22): the same list as in Day and Week.
+    agenda, agenda_blocks = cv.fix_chips("Agenda", recs, ctx, False, ui.LIGHT)
+    assert [c["title"] for c in agenda] == [c["title"] for c in chips] and set(agenda_blocks) == set(blocks)
+    assert all(c.get("first") == 1 for c in agenda)
 
 
 # ---------------------------------------------------------------------------
