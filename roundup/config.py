@@ -60,6 +60,8 @@ DATA_MODE = os.environ.get("DATA_MODE", "auto").strip().lower()
 # Refresh window for /refresh-data.
 REFRESH_DAYS_BACK = 7
 REFRESH_DAYS_AHEAD = 28
+# Sales looks months ahead (Wave 23), so the refresh pulls Salesforce offerings and group bookings this far.
+REFRESH_SALES_DAYS_AHEAD = 183  # TO CONFIRM: about six months, Sales' longest horizon
 
 # Individual lesson subjects often contain the participant's name
 # ("IC - First Last"). When True the app shows initials instead.
@@ -386,6 +388,9 @@ SKI_COVERAGE_APPROVED_FILLS = ("FFD9EAD3", "FFB6D7A8", "FF00FF00")
 # record.
 CHECKIN_KEEP_DAYS = 2  # TO CONFIRM: today and yesterday; older rows are deleted
 CHECKIN_REFRESH_SECONDS = 30  # TO CONFIRM: how often a board with check-in reads the other desks' taps
+# The live ski board (Wave 23): a cell turns amber this many minutes before its start while nobody is checked in, and red
+# at the start.
+CHECKIN_SOON_MINUTES = 5  # TO CONFIRM with the ski team
 # TO CONFIRM: the fill(s) (ARGB, as SKI_FILLS) the front desk highlights arrivals with on the sheet; read as no fill.
 SKI_DESK_FILLS: tuple[str, ...] = ()
 # The check-offs, the lesson coverage sheet and Salesforce's ski bookings (the daily log report), imported with
@@ -907,6 +912,12 @@ SALES_STAGE_STEPS = {
 # from two weeks before to this many days after today's date, one year ago.
 SALES_LEAD_SEASON_DAYS = 60
 SALES_LEAD_YEARS = 2            # how far back past group bookings go
+# Wave 23: Sales looks 1, 3 or 6 months ahead and opens on 3; class seats keep a short window of their own, "Soon"
+# within SALES_SOON_DAYS.
+SALES_HORIZON_MONTHS = (1, 3, 6)  # TO CONFIRM with the group reservations and marketing teams
+SALES_DEFAULT_MONTHS = 3  # TO CONFIRM
+SALES_CLASS_SEAT_DAYS = 28  # TO CONFIRM: scheduled classes fill close to the date
+SALES_SOON_DAYS = 7  # TO CONFIRM
 
 # ---------------------------------------------------------------------------
 # "View as" (simulated roles, not real permissions)
