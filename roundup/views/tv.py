@@ -4,9 +4,12 @@ ski_board). `?board=tv`: every program (or `&programs=equestrian,rec`), for the 
 board)": every program, or the ones picked under My programs.
 
 Built for a 1920x1080 screen read from 4-5 m: body text at least 32px, no menus, nothing to click. It
-pages through the day on a timer (C.TV_PAGE_SECONDS), each page holding as many lessons as fit: a lesson with
-volunteers, horses or a long name under it is drawn taller and counts for more (tv.weight), so no row ever runs
-onto the next and nothing on it is cut off. With reduce motion on (the app setting,
+pages through the day on a timer (C.TV_PAGE_SECONDS), C.TV_MAX_PAGES pages at most, the last one's last line
+summing up the rest ("This afternoon: 13 more lessons", tv.left_words). Every lesson row is two lines tall
+(tv.weight is 1): two instructors, then "+1 more"; four initials, then "+2 more"; a long name a step smaller; words
+in place of a dash where nobody is listed (Row.staffing). The ski board groups its lessons by start and meeting
+place, a heading and a line each (tv.lineup_pages). Nothing on a row is cut off. The top bar's own clock is hidden
+on a board page: the board has its own. With reduce motion on (the app setting,
 `&motion=reduce` in the address, or the device's own setting) it steps from page to page instead of
 scrolling. It is live and always shows now: today in Utah, on the server's Utah clock (a day in the address,
 `?day=`, never moves it), and once today's last lesson is over the next day with lessons, labelled
@@ -42,6 +45,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from urllib.parse import urlsplit
 
 import streamlit as st
 
@@ -122,9 +126,26 @@ def _fresh(when: datetime | None, now: datetime | None) -> bool:
 
 
 def span(r: tv.Row) -> int:
-    """How many half-rows of the page the row takes: its weight (tv.weight) doubled, so a row with more lines
-    is drawn taller instead of running onto the next one."""
+    """How many half-rows of the page the row takes: two, every row (tv.weight is 1), so every row on the wall is
+    the same height."""
     return max(2, round(2 * tv.weight(r)))
+
+
+def _staffing(r: tv.Row) -> str:
+    """Where the instructors go when none is listed, in words (tv.Row.staffing): "✕ Needs an instructor" in the red
+    of a missing instructor, "? Staffing unknown" with readiness's mark, "School group, own staff" plainly; '' when
+    there is nothing to say, so the cell stays blank (never a dash)."""
+    if r.needs:
+        return (f"<span class='tv-noinst'><span aria-hidden='true'>✕ </span>"
+                f"{_e(r.staffing or tv.NEEDS_INSTRUCTOR)}</span>")
+    if r.staffing == tv.STAFFING_UNKNOWN:
+        return f"<span class='tv-staffing'><span aria-hidden='true'>? </span>{_e(r.staffing)}</span>"
+    return f"<span class='tv-staffing'>{_e(r.staffing)}</span>" if r.staffing else ""
+
+
+def _names(r: tv.Row) -> str:
+    """The instructors, two at most then how many more (tv.people_words), each name kept on one line."""
+    return ui.keep_together(_e(tv.people_words(r.instructors)))
 
 
 def _row(r: tv.Row, changed: datetime | None = None, now: datetime | None = None) -> str:
@@ -136,10 +157,7 @@ def _row(r: tv.Row, changed: datetime | None = None, now: datetime | None = None
            "now": "<span class='tv-tag'>Under way</span>"}.get(r.state, "")
     if changed:
         tag += f"<span class='tv-tag tv-upd'><span aria-hidden='true'>↻ </span>{UPDATED}</span>"
-    if r.needs:
-        inst = "<span class='tv-noinst'><span aria-hidden='true'>✕ </span>No instructor</span>"
-    else:
-        inst = _e(", ".join(r.instructors) or "—")
+    inst = _names(r) if r.instructors and not r.needs else _staffing(r)
     # Volunteers, horses and what it's still short, on one line under the instructors.
     under = [_e(x) for x in tv.extras(r)]
     if r.short:
@@ -152,12 +170,55 @@ def _row(r: tv.Row, changed: datetime | None = None, now: datetime | None = None
              else f"<span class='tv-home'>{_e(r.where)}</span>")
     # The program and the state on a small line above the lesson, so the lesson's name gets the whole line.
     eyebrow = f"<div class='tv-eyebrow'>{_program(r)}{tag}</div>" if (r.program or tag) else ""
+    name = f"<div class='tv-name{' tv-long' if tv.long_name(r) else ''}'>{_e(r.lesson)}</div>"
     return (f"<div class='{' '.join(cls)}' role='row' style='grid-row:span {span(r)}'>"
             f"<div class='tv-c tv-time' role='cell'><b>{_e(_clock(r.start))}</b><small>to {_e(_clock(r.end))}</small></div>"
-            f"<div class='tv-c tv-lesson' role='cell'>{eyebrow}<div class='tv-name'>{_e(r.lesson)}</div></div>"
+            f"<div class='tv-c tv-lesson' role='cell'>{eyebrow}{name}</div>"
             f"<div class='tv-c tv-inst' role='cell'>{inst}</div>"
-            f"<div class='tv-c tv-who' role='cell'>{_e(r.who) or '—'}</div>"
+            f"<div class='tv-c tv-who' role='cell'>{ui.keep_together(_e(tv.who_words(r.who)))}</div>"
             f"<div class='tv-c tv-where' role='cell'>{where}</div></div>")
+
+
+def _day_word(board: tv.Board, now: datetime | None) -> str:
+    """For tv.left_words: "today", "tomorrow" (the board has moved on to tomorrow), or the day's name."""
+    if not board.ahead:
+        return "today"
+    return "tomorrow" if now is not None and (board.day - now.date()).days == 1 else f"{board.day:%A}"
+
+
+def _line(r: tv.Row, changed: datetime | None = None, now: datetime | None = None) -> str:
+    """A lesson on the ski board's lineup, one line under its group's heading: its section-level type, who teaches
+    it (two at most, then how many more) or "✕ Needs an instructor", and the rider's initials. The time and the
+    place are the heading's. "Just updated" as on a row."""
+    cls = (["tv-row", "tv-line", f"is-{r.state}"] + (["needs"] if r.needs else []) + (["is-upd"] if changed else [])
+           + (["is-fresh"] if _fresh(changed, now) else []))
+    upd = (f" <span class='tv-tag tv-upd'><span aria-hidden='true'>↻ </span>{UPDATED}</span>" if changed else "")
+    inst = _names(r) if r.instructors and not r.needs else _staffing(r)
+    return (f"<div class='{' '.join(cls)}' role='row' style='grid-row:span {tv.LINE_UNITS}'>"
+            f"<div class='tv-c tv-lesson' role='cell'>{_e(r.lesson)}{upd}</div>"
+            f"<div class='tv-c tv-inst' role='cell'>{inst}</div>"
+            f"<div class='tv-c tv-who' role='cell'>{ui.keep_together(_e(tv.who_words(r.who)))}</div></div>")
+
+
+def heading_words(g: tv.Group) -> str:
+    """A lineup group's heading in words: '9:00 AM · Canyons', '9:30 AM · McGrath Mountain Center' (the home
+    mountain by its name)."""
+    return f"{_clock(g.start)} · {g.where}"
+
+
+def _group(g: tv.Group, seen: dict, now: datetime | None) -> str:
+    """A lineup group: its heading ("9:00 AM · Canyons", an Offsite box after a resort, its state: "Under way",
+    "Starting soon"), then a line a lesson. Lessons nobody teaches yet are in the No instructor look."""
+    tag = {"next": "<span class='tv-tag tv-tag-next'>Starting soon</span>",
+           "now": "<span class='tv-tag'>Under way</span>"}.get(g.state, "")
+    off = "<span class='tv-offsite'>Offsite</span>" if g.offsite else ""
+    place = "" if g.where.strip().lower() in ("", "offsite") else f" · {_e(g.where)}"
+    words = f"<b>{_e(_clock(g.start))}</b>{place}"
+    cls = ["tv-group", f"is-{g.state}"] + (["needs"] if g.needs else [])
+    head = (f"<div class='{' '.join(cls)}' role='row' style='grid-row:span {tv.HEAD_UNITS}'>"
+            f"<div class='tv-c' role='rowheader'>{ui.keep_together(words)}{' ' + off if off else ''}"
+            f"{' ' + tag if tag else ''}</div></div>")
+    return head + "".join(_line(r, seen.get(r.event_id), now) for r in g.rows)
 
 
 def _named(r: tv.Row) -> str:
@@ -184,14 +245,16 @@ DAYS_HEAD = "Days that need an instructor"
 
 def _days_band(days: list, shown: int) -> str:
     """The ski board's red band, on top: "✕ Days that need an instructor" beside one line a day (skidays.line_words),
-    the soonest `shown`, then "+ N more days" (tv.day_parts). Nothing without a day."""
+    the soonest `shown` (C.SKI_TV_RED_LINES at most), and "+ N more days" under the heading (tv.day_parts), so the
+    band is no taller than its days. Nothing without a day."""
     if not days:
         return ""
-    more = " class='tv-more'"
-    items = "".join(f"<li{more if p.startswith('+ ') else ''}>{_e(ui.keep_counts(p))}</li>"
-                    for p in tv.day_parts(days, shown))
+    parts = tv.day_parts(days, shown)
+    more = [p for p in parts if p.startswith("+ ")]
+    items = "".join(f"<li>{_e(ui.keep_counts(p))}</li>" for p in parts if not p.startswith("+ "))
+    tail = f"<p class='tv-more'>{_e(more[0])}</p>" if more else ""
     return (f"<section class='tv-days' aria-label='{DAYS_HEAD}'><h2><span aria-hidden='true'>✕ </span>"
-            f"{DAYS_HEAD}</h2><ul>{items}</ul></section>")
+            f"{DAYS_HEAD}</h2><ul>{items}</ul>{tail}</section>")
 
 
 def _wait_band(waitlist: list) -> str:
@@ -201,7 +264,8 @@ def _wait_band(waitlist: list) -> str:
     if not waitlist:
         return ""
     parts = "&nbsp;· ".join(f"<span>{_e(p)}</span>" for p in tv.waitlist_parts(waitlist))
-    return f"<section class='tv-wait' aria-label='Days with lessons requested'>{parts}</section>"
+    return (f"<section class='tv-wait' aria-label='Days with lessons requested'><b>{_e(tv.WAIT_LABEL)}</b> "
+            f"{parts}</section>")
 
 
 def _when(start, now: datetime | None, part: str = "") -> str:
@@ -436,7 +500,7 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
 
     The ski board (`board.ski`, tv.ski_board) has two bands of its own in place of the "no instructor" one: the days
     that need an instructor (red, on top) and the days with lessons requested (a quieter line under it). Each takes
-    rows by its lines (tv.band_rows), and a page keeps C.SKI_TV_MIN_ROWS rows for lessons (tv.ski_bands: the waitlist
+    what its lines take (tv.band_units), and a page keeps C.SKI_TV_MIN_ROWS rows for lessons (tv.ski_bands: the waitlist
     line goes first, then the red band shortens a day at a time)."""
     now = now or data.mountain_now()
     stale = ""
@@ -453,26 +517,40 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
         shown, wait_on = tv.ski_bands(board.days, board.waitlist, fixed)
         needs = _days_band(board.days, shown)
         wait = _wait_band(board.waitlist) if wait_on else ""
-        taken = (fixed + tv.band_rows(tv.red_lines(board.days, shown))
-                 + (tv.band_rows(tv.wait_lines(board.waitlist)) if wait else 0))
+        # The lineup's lines are short: its bands take what their lines take, to the sixteenth of a row (tv.band_units).
+        taken = fixed + (tv.band_units(tv.red_lines(board.days, shown))
+                         + (tv.band_units(tv.wait_lines(board.waitlist)) if wait else 0)) / tv.ROW_UNITS
     else:
         needs, wait = _needs_band(board.needs), ""
         taken = fixed + (1 if needs else 0)
     cap = max(1, per_page or (C.TV_ROWS_PER_PAGE - taken))
-    screens = tv.pages(board.rows, cap)
-    n = len(screens)
-    # A page is a grid of half-rows: a plain row takes two, a row with more lines more (span), and a page's rows
-    # weigh at most `cap` together (tv.pages), so they fill it without running onto each other.
-    per = max([2 * cap] + [span(r) for r in board.rows])
-    head = "".join(f"<div class='tv-c' role='columnheader'>{c}</div>" for c in COLUMNS)
     seen = changes.rows if changes else {}
+    if board.ski:
+        # The ski board's lineup: a page is a grid of sixteenths of a row; a group's heading and each one-line lesson
+        # take tv.HEAD_UNITS and tv.LINE_UNITS (tv.lineup_pages), so 12 lessons in 4 groups fit one page.
+        screens = tv.lineup_pages(board.rows, cap)
+        per, rest_span = round(tv.ROW_UNITS * cap), tv.LINE_UNITS
+        drawn = ["".join(_group(g, seen, now) for g in screen) for screen in screens]
+        head = ""
+    else:
+        # Every row two lines tall: a page is a grid of half-rows, each row takes two (span), C.TV_MAX_PAGES at most.
+        screens = tv.pages(board.rows, cap)
+        per, rest_span = 2 * cap, 2
+        drawn = ["".join(_row(r, seen.get(r.event_id), now) for r in rows) for rows in screens]
+        head = ("<div class='tv-head' role='row'>"
+                + "".join(f"<div class='tv-c' role='columnheader'>{c}</div>" for c in COLUMNS) + "</div>")
+    n = len(screens)
+    # What didn't fit on the last page, summed up on its last line ("This afternoon: 13 more lessons").
+    unshown = tv.left_words(tv.rest(board.rows, screens), _day_word(board, now))
+    if unshown:
+        drawn[-1] += (f"<div class='tv-rest' role='row' style='grid-row:span {rest_span}'>"
+                      f"<div class='tv-c' role='cell'>{ui.keep_together(_e(unshown))}</div></div>")
     if board.rows:
         body = "".join(
-            f"<section class='tv-page' role='rowgroup' aria-label='Page {i + 1} of {n}'>"
-            + "".join(_row(r, seen.get(r.event_id), now) for r in rows) + "</section>"
-            for i, rows in enumerate(screens))
-        table = (f"<div class='tv-table' role='table' aria-label=\"Today's lessons\">"
-                 f"<div class='tv-head' role='row'>{head}</div>"
+            f"<section class='tv-page{' tv-lineup' if board.ski else ''}' role='rowgroup' "
+            f"aria-label='Page {i + 1} of {n}'>{part}</section>"
+            for i, part in enumerate(drawn))
+        table = (f"<div class='tv-table' role='table' aria-label=\"Today's lessons\">{head}"
                  f"<div class='tv-viewport'><div class='tv-track'>{body}</div></div></div>")
     else:
         table = _empty(board, "the ski sheet" if source == "Ski sheet" else "the schedule", now, loaded_to)
@@ -574,13 +652,15 @@ def page_css(kiosk: bool) -> str:
     that nobody at a wall can close, while the board itself says "Not refreshed since 4:25 PM" under the clock,
     and the box goes once the board is back. These styles carry ui.CALM: where the top bar stays (the Display
     role), no barn cat runs along it while the board refreshes, only the thin, still line other pages show with
-    less motion."""
+    less motion. Either way the top bar's clock (#rb-brand .rb-now) is hidden: one clock on the screen, the board's."""
     hide = ("header[data-testid='stHeader'], [data-testid='stSidebar'], [data-testid='stSidebarCollapsedControl'], "
             "[data-testid='stExpandSidebarButton'], [data-testid='stDecoration'], [data-testid='stStatusWidget'], "
             "[data-testid='stToolbar'], [data-testid='stDialog'], .rb-skip, ") if kiosk else ""
     top = "0px" if kiosk else "calc(var(--rb-bar, 68px) + 0.5rem)"
     return f"""<style class="{ui.CALM}">
 {hide}[data-testid="stTopNavSection"], [data-testid="stNavSectionHeader"] {{ display: none !important; }}
+/* One clock: the board's own. The top bar's time and weather (brand.now_html) stay off a board page. */
+#rb-brand .rb-now {{ display: none !important; }}
 /* A wall doesn't flicker: no "loading" note and no dimming while the board refreshes itself. */
 .stApp [data-testid="stSpinner"] {{ display: none !important; }}
 .stApp [data-stale="true"], .stApp .stale-element {{ opacity: 1 !important; transition: none !important; }}
@@ -590,8 +670,9 @@ def page_css(kiosk: bool) -> str:
 .block-container, [data-testid="stMainBlockContainer"] {{ padding: {top} 0 0 0 !important; max-width: none !important; }}
 [data-testid="stMainBlockContainer"] > div {{ gap: 0 !important; }}
 .tv-wrap {{ container-type: inline-size; width: 100%; }}
-/* Text scales with the board's own width (cqw) and the screen's height: 33px on a 1920x1080 TV. */
-.tv {{ --fs: clamp(16px, min(1.75cqw, 3.1vh), 72px); --navy: {C.NAVY}; --deep: #00213A; --ink: #FFFFFF;
+/* Text scales with the board's own width (cqw) and height (the screen's, less the top bar where it stays): 33px on
+   a 1920x1080 TV, and the same proportions under the top bar in "View as: Display". */
+.tv {{ --fs: clamp(16px, min(1.75cqw, calc((100vh - {top}) * .031)), 72px); --navy: {C.NAVY}; --deep: #00213A; --ink: #FFFFFF;
   --muted: #C9D6E3; --line: rgba(255,255,255,.22); --accent: {C.ORANGE}; --green: {C.GREEN};
   --red: {RED};
   font-size: var(--fs); color: var(--ink); background: var(--deep); height: calc(100vh - {top});
@@ -646,8 +727,10 @@ def page_css(kiosk: bool) -> str:
   display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .1em 1.2em; align-items: baseline; }}
 .tv-days h2 {{ font-size: 1em; margin: 0; padding: 0; color: #FFFFFF; font-weight: 800; white-space: nowrap;
   line-height: 1.15; }}
-.tv-days ul {{ margin: 0; padding: 0; list-style: none; font-size: 1em; font-weight: 600; line-height: 1.2; }}
-.tv-days .tv-more {{ font-weight: 400; }}
+.tv-days ul {{ margin: 0; padding: 0; list-style: none; font-size: 1em; font-weight: 600; line-height: 1.2;
+  grid-column: 2; grid-row: 1 / span 3; }}
+/* "+ 8 more days" under the heading, so it takes no line of the band's own. */
+.tv-days .tv-more {{ grid-column: 1; grid-row: 2; margin: 0; font-size: 1em; font-weight: 400; line-height: 1.2; }}
 /* Under it, quieter: the days with lessons requested, a day never split across two lines. */
 .tv-wait {{ background: var(--navy); color: #FFFFFF; padding: .3em 1em; border-left: .45em solid var(--muted);
   font-size: .8em; line-height: 1.2; }}
@@ -697,7 +780,7 @@ def page_css(kiosk: bool) -> str:
 .tv-reduce .is-fresh {{ animation: none !important; }}
 @media (prefers-reduced-motion: reduce) {{ .tv .is-fresh {{ animation: none !important; }} }}
 .tv-table {{ flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 1em; }}
-.tv-head, .tv-row {{ display: grid; grid-template-columns: 13% 31% 27% 9% 20%; align-items: center; }}
+.tv-head, .tv-row {{ display: grid; grid-template-columns: 12% 30% 26% 14% 18%; align-items: center; }}
 .tv-head {{ font-size: .62em; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
   border-bottom: 2px solid var(--line); padding: .55em 0 .35em; }}
 .tv-c {{ padding: 0 .4em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }}
@@ -708,8 +791,8 @@ def page_css(kiosk: bool) -> str:
 .tv-track {{ height: 100%; transition: transform .9s cubic-bezier(.3,.7,.3,1); }}
 .tv-reduce .tv-track {{ transition: none; }}
 @media (prefers-reduced-motion: reduce) {{ .tv-track {{ transition: none; }} }}
-/* A page is a grid of half-rows; each row spans as many as its weight asks (views: span(), tv.weight), and a row
-   never draws past its own box onto the next. */
+/* A page is a grid of half-rows (each lesson row spans two, span()), or on the ski board's lineup of sixteenths of a
+   row (tv.lineup_pages); a row never draws past its own box onto the next. */
 .tv-page {{ height: 100%; display: grid; grid-template-rows: repeat(var(--tv-units), minmax(0, 1fr)); }}
 /* A plain row is two lines (the program over the lesson, or a time over its end): set a little tighter than
    the board's text, so they keep some air above and below inside the row. */
@@ -718,15 +801,35 @@ def page_css(kiosk: bool) -> str:
 .tv-row small {{ display: block; font-size: .62em; color: var(--muted); margin-top: .1em; }}
 .tv-time b {{ font-variant-numeric: tabular-nums; white-space: nowrap; }}
 .tv-lesson {{ font-weight: 600; }}
-/* The lesson's name on up to two lines (tv.weight gives a long one the room). */
+/* The lesson's name; a long one a step smaller (tv.long_name), so every row stays two lines tall. */
 .tv-name {{ display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   padding-bottom: .15em; margin-bottom: -.15em; }}
+.tv-name.tv-long {{ font-size: .8em; line-height: 1.05; }}
+/* Where no instructor is listed, the staffing in words ("School group, own staff", "? Staffing unknown"). */
+.tv-staffing {{ color: var(--muted); font-weight: 600; }}
+.tv-row.is-next .tv-staffing, .tv-row.needs .tv-staffing {{ color: #3D4450; }}
+/* The last page's last line: what didn't fit ("This afternoon: 13 more lessons"), quiet, in words. */
+.tv-rest {{ display: flex; align-items: center; border-top: 2px dashed var(--line); color: var(--muted);
+  font-size: .8em; font-weight: 700; overflow: hidden; }}
+.tv-rest .tv-c {{ overflow: visible; white-space: normal; }}
+/* The ski board's lineup, as a ski school's lineup board: a heading per start and meeting place ("9:00 AM ·
+   Canyons"), then a line a lesson (its type, who teaches it, the rider's initials). */
+.tv-group {{ display: flex; align-items: flex-end; font-size: .72em; font-weight: 800; color: #FFFFFF;
+  letter-spacing: .02em; border-bottom: 2px solid var(--muted); overflow: hidden; }}
+.tv-group .tv-c {{ padding: 0 .55em .12em; overflow: visible; white-space: normal; line-height: 1.1; }}
+.tv-group .tv-tag {{ margin-left: .6em; }}
+.tv-group .tv-offsite {{ margin: 0 0 0 .4em; }}
+.tv-group.needs {{ background: var(--red); border-bottom-color: var(--red); }}
+.tv-row.tv-line {{ grid-template-columns: 34% 44% 22%; font-size: .95em; line-height: 1.1; }}
+.tv-row.tv-line .tv-c {{ padding-top: .05em; padding-bottom: .05em; white-space: nowrap; }}
+.tv-row.tv-line .tv-lesson {{ font-weight: 600; }}
+.tv-row.tv-line .tv-who {{ font-size: 1em; }}
 /* Above the lesson: its program (in words, with its calendar's color as a dot) and its state. */
 .tv-eyebrow {{ display: flex; align-items: center; gap: .7em; font-size: .6em; line-height: 1.1;
   margin-bottom: .1em; white-space: nowrap; }}
 .tv-eyebrow .tv-tag {{ margin-left: 0; font-size: .92em; line-height: 1; padding: .08em .45em; }}
-.tv-prog {{ display: inline-flex; align-items: center; gap: .4em; font-weight: 700; text-transform: uppercase;
-  letter-spacing: .08em; color: var(--muted); }}
+.tv-prog {{ display: inline-flex; align-items: center; gap: .4em; font-weight: 700; letter-spacing: .02em;
+  color: var(--muted); }}
 .tv-prog i {{ width: .85em; height: .85em; border-radius: 50%; display: inline-block;
   box-shadow: 0 0 0 2px rgba(255,255,255,.55); }}
 .tv-row.is-next .tv-prog {{ color: #3D4450; }}
@@ -746,7 +849,7 @@ def page_css(kiosk: bool) -> str:
 .tv-row.needs {{ border-left-color: var(--red); background: #FDE8E7; color: #3B0A06; }}
 .tv-row.needs small, .tv-row.needs .tv-home, .tv-row.needs .tv-prog {{ color: #5C1F1A; }}
 .tv-noinst {{ display: inline-block; background: var(--red); color: #FFFFFF; font-weight: 800; padding: .05em .45em;
-  border-radius: .25em; text-transform: uppercase; letter-spacing: .03em; }}
+  border-radius: .25em; white-space: nowrap; }}
 .tv-home {{ color: var(--muted); }}
 .tv-offsite {{ display: inline-block; font-size: .75em; font-weight: 700; padding: .1em .4em; margin-right: .3em;
   border: 2px solid currentColor; border-radius: .3em; text-transform: uppercase; vertical-align: middle;
@@ -788,9 +891,15 @@ def page_css(kiosk: bool) -> str:
   .tv-time {{ grid-area: time; align-self: start; }} .tv-lesson {{ grid-area: lesson; }} .tv-inst {{ grid-area: inst; }}
   .tv-who {{ grid-area: who; }} .tv-where {{ grid-area: where; }}
   .tv-who, .tv-where {{ font-size: 1em; }}
+  /* The instructors' cell as wide as what it says ("✕ Needs an instructor" stays whole), whom it is for beside it. */
+  .tv-row.tv-line {{ grid-template-columns: auto minmax(0, 1fr); column-gap: .8em; grid-template-areas: "lesson lesson"
+    "inst who"; padding: .3em 0; }}
+  .tv-row.tv-line .tv-c {{ white-space: normal; }}
+  .tv-group {{ padding: .6em 0 .1em; }}
   .tv-pager {{ display: none; }}
   .tv-shifts, .tv-shifts ul, .tv-days {{ grid-template-columns: minmax(0, 1fr); }}
   .tv-days h2 {{ white-space: normal; }}
+  .tv-days ul, .tv-days .tv-more {{ grid-column: 1; grid-row: auto; }}
   .tv-shifts li, .tv-name {{ display: block; overflow: visible; }}
   .tv-shifts-head p {{ white-space: normal; }}
 }}
@@ -1035,3 +1144,54 @@ def render(mode: str, kiosk: bool, departments: list[str] | None = None, ski: bo
     st.html(page_css(kiosk))
     scope = scope_note(st.query_params.get("programs", ""), departments) if kiosk and not ski else ""
     _live_board(mode, _reduce(), tuple(departments) if departments else None, ski, kiosk, scope)
+
+# ---------------------------------------------------------------------------
+# Setting up a screen ("View as: Display (TV board)")
+# ---------------------------------------------------------------------------
+LOBBY_BUTTON, SKI_BUTTON = "Open the lobby board", "Open the ski board"
+CHOOSER_TIP = "Open it in the TV's browser and press F11 for full screen."
+CHOOSER_KEY = "tv_chooser_programs"
+
+
+def app_address() -> str:
+    """Roundup's own address, with no page and nothing after it ("https://roundup.example.org/"): from
+    st.context.url when Streamlit gives it, else the host the page was opened at and Streamlit's base path (the rule
+    `home_address` follows, without "/home", http on this computer and https elsewhere). '' when neither is known."""
+    path = "/".join(p for p in str(st.get_option("server.baseUrlPath") or "").split("/") if p)
+    tail = f"/{path}/" if path else "/"
+    try:
+        url = str(st.context.url or "")
+    except Exception:  # noqa: BLE001 - an older Streamlit, or a test
+        url = ""
+    parts = urlsplit(url)
+    if parts.scheme in ("http", "https") and parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}{tail}"
+    host = _host().strip()
+    if not host:
+        return ""
+    name = host.split("]")[0] + "]" if host.startswith("[") else host.split(":")[0]
+    return f"{'http' if _local(name) else 'https'}://{host}{tail}"  # a link needs its scheme; this computer's is http
+
+
+def board_addresses(base: str, programs: list[str] | None = None) -> tuple[str, str]:
+    """(the lobby board's address, the ski board's): `base` (`app_address`) with ?board=tv, and &programs= for only
+    some programs (their address names, ui.PROGRAM_SLUGS), and ?board=ski-tv."""
+    lobby = f"{base}?board=tv" + (f"&programs={','.join(programs)}" if programs else "")
+    return lobby, f"{base}?board=ski-tv"
+
+
+def chooser(ctx) -> None:
+    """For "View as: Display (TV board)", under View as: buttons that open each board in a tab of its own ("Open the
+    lobby board", "Open the ski board"), an optional "Only these programs" for the lobby board, both addresses to
+    copy, and how to show it full screen on the TV. Draws into the container it is called in; writes nothing."""
+    slugs = [s for s in ui.PROGRAM_SLUGS if C.CALENDARS.get(s, {}).get("group") == "Programs"]
+    picked = st.multiselect("Only these programs", slugs, format_func=lambda s: ui.PROGRAM_SLUGS[s],
+                            key=CHOOSER_KEY, placeholder="Every program", select_all=False)
+    lobby, ski = board_addresses(app_address(), picked)
+    st.link_button(LOBBY_BUTTON, lobby, width="stretch")
+    st.link_button(SKI_BUTTON, ski, width="stretch")
+    st.caption("The lobby board's address:")
+    st.code(lobby, language=None, wrap_lines=True)
+    st.caption("The ski board's address:")
+    st.code(ski, language=None, wrap_lines=True)
+    st.caption(CHOOSER_TIP)

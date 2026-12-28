@@ -19,6 +19,11 @@ from .conftest import SAT, ev, events, person, resources_df, staff_df
 DAY = date.fromisoformat(SAT)
 
 
+def ui_text(page: str) -> str:
+    """The board's words, with no-break spaces as plain ones (names and times are kept on one line)."""
+    return page.replace("\u00a0", " ").replace("\u2060", "")
+
+
 def _ski(title, start, end, **kw):
     kw.setdefault("event_type", "individual lesson")
     return ev(title, start=f"{SAT} {start}", end=f"{SAT} {end}", source="ski_schedule", department="Ski & Snowboard",
@@ -76,9 +81,9 @@ def test_lessons_drop_off_once_over_and_the_next_day_is_named():
 
 def test_pages_and_states():
     rows = tv.build(_day(), _crew(), DAY, datetime.fromisoformat(f"{SAT} 08:00")).rows
-    # The first lesson has a volunteer under its instructor: a line more, so it weighs 1.5 and has a page alone.
-    assert [tv.weight(r) for r in rows] == [1.5, 1, 1, 1, 1]
-    assert [len(p) for p in tv.pages(rows, 2)] == [1, 2, 2]
+    # Every row is two lines tall on the wall (a volunteer under the first one's instructor too): each weighs 1.
+    assert [tv.weight(r) for r in rows] == [1, 1, 1, 1, 1]
+    assert [len(p) for p in tv.pages(rows, 2)] == [2, 2, 1]
     assert [len(p) for p in tv.pages(rows[1:], 2)] == [2, 2]
     assert tv.pages([], 9) == [[]]
     t = pd.Timestamp
@@ -95,9 +100,9 @@ def test_board_html_shows_only_what_the_wall_may_show():
     b = tv.build(_day(), _crew(), DAY, datetime.fromisoformat(f"{SAT} 08:30"))
     page = tv_view.board_html(b, as_of="Sat Dec 12, 7:00 AM", per_page=3)
     text = re.sub(r"<script>.*?</script>", "", page, flags=re.S)
-    for word in ("Ana Avalanche", "Ben Bluebird", "A.B.", "E.E.", "No instructor", "On call", "Flo Flurry",
+    for word in ("Ana A.", "Ben B.", "A.B.", "E.E.", "Needs an instructor", "On call", "Flo Flurry",
                  "Offsite", "Canyons", "Starting soon", "Page 1 of 2"):
-        assert word in text, word
+        assert word in ui_text(text), word
     # Never notes, support needs, volunteers' names or a participant's name
     for word in ("sit-ski", "Requested", "Vic Volunteer", "Erin", "Example", "NOT STAFFED"):
         assert word not in text, word
@@ -234,29 +239,23 @@ def _plain(**kw) -> tv.Row:
     return replace(row, **kw)
 
 
-def test_a_page_of_lessons_with_volunteers_and_horses_holds_fewer_rows():
-    """Each page had TV_ROWS_PER_PAGE equal rows, so a lesson with volunteers, horses and what it's short under its
-    instructor ran onto the lessons above and below it. A row now weighs 1, plus .5 for each line more; a page holds
-    rows weighing at most TV_ROWS_PER_PAGE (still the cap), and each row is drawn as tall as its weight."""
+def test_every_row_is_the_same_height_and_a_busy_one_says_it_in_fewer_words():
+    """Rows of every height read slowly from across the room. Every lesson row is now two lines tall (tv.weight is
+    1): a page holds TV_ROWS_PER_PAGE of them, each spanning two half-rows, and a busy one fits by saying less: a
+    long name a step smaller, two instructors and how many more, two horses and how many more."""
     plain = _plain()
-    busy = _plain(event_id="b", volunteers=2, horses=["Biscuit", "Clover"], short="Needs 1 more staff")
+    busy = _plain(event_id="b", volunteers=2, horses=["Biscuit", "Clover", "Dusty"], short="Needs 1 more staff")
     named = _plain(event_id="n", lesson="Priority Booking Ski & Snowboard Single Lesson")
     crowd = _plain(event_id="c", instructors=["Ana Avalanche", "Ben Bluebird", "Flo Flurry"])
-    assert tv.weight(plain) == 1 and tv.weight(named) == 1.5  # a long name takes a second line (and stops there)
-    assert tv.weight(_plain(volunteers=1)) == 1.5 and tv.weight(crowd) == 1.5
-    assert tv.weight(busy) == 2  # the line under the instructor is long enough to take two
+    assert {tv.weight(r) for r in (plain, busy, named, crowd)} == {1}
     cap = C.TV_ROWS_PER_PAGE
     assert [len(p) for p in tv.pages([plain] * 20, cap)] == [cap, cap, 2]
-    heavy = tv.pages([busy] * 20, cap)
-    assert len(heavy[0]) < cap and all(sum(tv.weight(r) for r in p) <= cap for p in heavy)
-    assert sum(len(p) for p in heavy) == 20
-    mixed = tv.pages([plain, busy, named, plain] * 4, cap)
-    assert all(sum(tv.weight(r) for r in p) <= cap for p in mixed)
-    # Drawn: a page is a grid of half-rows (twice the cap) and each row spans twice its weight.
-    page = tv_view.board_html(tv.Board(DAY, [plain, busy, named], []), as_of="", per_page=cap)
+    page = tv_view.board_html(tv.Board(DAY, [plain, busy, named, crowd], []), as_of="", per_page=cap)
     assert f"--tv-units:{2 * cap}" in page
-    spans = re.findall(r"role='row' style='grid-row:span (\d+)'", page)
-    assert spans == ["2", "4", "3"]
+    assert re.findall(r"role='row' style='grid-row:span (\d+)'", page) == ["2", "2", "2", "2"]
+    assert "<div class='tv-name tv-long'>Priority Booking" in page and "<div class='tv-name'>Ski lesson" in page
+    said = ui_text(page)
+    assert "Ana A., Ben B. +1 more" in said and "Horses: Biscuit, Clover +1 more" in said
 
 
 def test_what_is_under_the_instructor_is_one_line():
@@ -370,15 +369,12 @@ def test_offsite_says_so_once_and_a_light_row_keeps_its_line():
     assert re.search(r"\.tv-row\.is-next, \.tv-row\.needs \{\{? ?border-bottom-color: rgba\(0,33,58,\.2\)", css)
 
 
-def test_who_and_where_get_the_room_they_need():
-    """Where (in smaller type) may take two lines in a plain row ("McGrath Mountain Center" on a narrow board);
-    a longer one, or a long "who", makes its row taller instead of being cut off at the row's edge."""
-    assert tv.weight(_plain(where="McGrath Mountain Center")) == 1
-    assert tv.weight(_plain(where="Somewhere far away", offsite=True)) == 1
-    far = "A partner's lodge up the canyon, past the reservoir and the old mill"
-    assert tv.weight(_plain(where=far, offsite=True)) > 1
-    assert tv.weight(_plain(who="Staff training")) == 1
-    assert tv.weight(_plain(who="Two families and their guests from out of town")) > 1
+def test_who_fits_its_two_lines():
+    """Whom a row is for, in smaller type in a column of its own: a head count or up to four riders' initials, then
+    how many more, so a row is never taller than the rest."""
+    assert tv.who_words("8 people") == "8 people" and tv.who_words("A.B. & C.D.") == "A.B. & C.D."
+    assert tv.who_words("A.B. & C.D. & E.F. & G.H. & I.J. & K.L.") == "A.B. & C.D. & E.F. & G.H. +2 more"
+    assert tv.weight(_plain(who="Staff training", where="McGrath Mountain Center")) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -1467,7 +1463,7 @@ def test_the_lobby_board_says_programs_and_kinds_in_words(monkeypatch, tmp_path)
     assert "GF shift" not in shown
     codes = sorted({*C.PROGRAMS, *C.SKI_RESORTS}, key=len, reverse=True)
     assert re.findall(r"(?<![\w-])(" + "|".join(codes) + r")(?![\w-])", shown) == [], shown
-    assert tv.PICTURE == 4
+    assert tv.PICTURE == 5
 
 
 def test_a_lesson_s_title_and_place_read_in_words_on_the_lobby_board():

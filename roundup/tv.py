@@ -22,8 +22,10 @@ ski team's front- and back-of-house shifts still short (`ski_shifts`), counted (
 While the wall is up, `track` compares each refresh with the last: a lesson or shift that changed or is new says
 so, and one that left says why (`Gone`: filled, cancelled, moved or off the schedule), never who changed it.
 
-Pure (no Streamlit): the builders turn the snapshot into a `Board`, `pages()` splits its rows into screens by
-weight (`weight()`: a row with more lines takes more of a screen, so rows never run onto each other). The page
+Pure (no Streamlit): the builders turn the snapshot into a `Board`; `pages()` splits the every-program board's rows
+into screens of rows of one height (`weight()` is 1: a busy row says it in fewer words, `people_words`, `who_words`),
+`lineup_pages()` the ski board's lessons into groups by start and meeting place (`lineup`), each at most
+C.TV_MAX_PAGES screens, the last one's last line summing up the rest (`left_words`). The page
 that draws it is `views/tv.py`; tests are in `tests/test_tv.py`, the ski board's in `tests/test_ski_tv.py`.
 
 Privacy (the board hangs where anyone can read it): instructor names, rider initials, head counts and horse
@@ -38,20 +40,24 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import away, calendars, planning, readiness, skidays, skiseason, skisync, twins, words
+from . import away, calendars, people, planning, readiness, skidays, skiseason, skisync, twins, words
 from . import config as C
 from . import needs as needs_mod
-from .theme import NEEDS, NO_INSTRUCTOR
+from .theme import NEEDS, NO_INSTRUCTOR, UNKNOWN
 
 SOURCE = "ski_schedule"
 LESSON_TYPES = ("individual lesson", "session", "training")
 _INITIALS = re.compile(r"^(?:[A-Z]\.){1,3}(?:\s*&\s*(?:[A-Z]\.){1,3})*$")
 _AT = re.compile(r"\bAt ([A-Z][A-Za-z ]+)")
+# Row.staffing: what the wall says where the instructors go when none is listed (never a dash).
+NEEDS_INSTRUCTOR = "Needs an instructor"
+OWN_STAFF = "School group, own staff"
+STAFFING_UNKNOWN = readiness.WORDS[UNKNOWN]  # "Staffing unknown"
 
 
 @dataclass
@@ -74,6 +80,11 @@ class Row:
     section: str = ""      # the ski board: the sheet's section-level type, "Ski", "Snowboard", "Equipment" or "Session"
     resort: str = ""       # the ski board: its resort's code (C.SKI_RESORTS, "DV"); "" is the home mountain (never
     #                        shown: the wall says `where`, the resort's name, words.resort)
+    # Where the instructors go when none is listed, in words (never a dash): "" (instructors listed, or nothing to
+    # say), "Needs an instructor" (`needs`), "School group, own staff" (a school district booking) or "Staffing
+    # unknown" (readiness can't tell).
+    staffing: str = ""
+    training: bool = False  # a staff training: the wall counts trainings apart from lessons (`left_words`)
 
 
 @dataclass
@@ -179,7 +190,8 @@ def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime, *
         needs = ev["event_type"] == "individual lesson" and (not crew or "NOT STAFFED" in str(ev["notes"]))
         rows.append(Row(ev["event_id"], ev["start"], ev["end"], lesson, who,
                         [names.get(s, s) for s in crew], _volunteers(ev, vols),
-                        where, offsite, needs, state_of(ev["start"], ev["end"], now)))
+                        where, offsite, needs, state_of(ev["start"], ev["end"], now),
+                        staffing=NEEDS_INSTRUCTOR if needs else "", training=ev["event_type"] == "training"))
     on_call = {s for ids in evs.loc[evs["event_type"] == "on call", "staff"] for s in ids}
     flex = {s for ids in evs.loc[evs["event_type"] == "flex", "staff"] for s in ids} - on_call
     left = [r for r in rows if r.state != "done"]
@@ -238,7 +250,8 @@ def ski_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime,
         called = dict(zip(ids, said)) if len(said) == len(ids) else {}
         rows.append(Row(str(les["event_id"]), start, end, lesson, initials(les.get("initials")),
                         [names.get(s) or called.get(s) or "Someone" for s in ids if s not in off], 0, where, offsite,
-                        needs, state_of(start, end, now), section=section, resort=code))
+                        needs, state_of(start, end, now), section=section, resort=code,
+                        staffing=NEEDS_INSTRUCTOR if needs else ""))
     rows.sort(key=lambda r: (not r.needs, r.start, r.lesson, r.who, r.event_id))
     evs = _day_events(events, day)
     on_call = {s for ids in evs.loc[evs["event_type"] == "on call", "staff"] for s in ids} if not evs.empty else set()
@@ -341,11 +354,13 @@ def unmatched_offerings(events: pd.DataFrame, day: date) -> dict[str, tuple[int,
 
 # The ski board's bands, and how much of a page each takes. A band line weighs C.SKI_TV_BAND_LINE_ROWS of a lesson
 # row; a band takes max(1, ceil(lines x that)) rows of a page, and the page keeps C.SKI_TV_MIN_ROWS rows for lessons
-# where it can (`ski_bands`). Characters to a band's line, rounded down from views/tv.py's widths and type sizes, so a
-# long line counts as two: the red band's lines (the board's body size, beside its heading) hold 86 on a 16:9 screen
-# and 70 on the narrowest board that pages (just over 800 px wide, its type at the 16 px floor); the waitlist line,
-# across the board in smaller type, holds over 130, broken only between days.
-DAY_CHARS, WAIT_CHARS = 68, 110
+# where it can (`ski_bands`). Characters to a band's line, from views/tv.py's widths and type sizes, so a long line
+# counts as two: the red band's lines (the board's body size, beside its heading) hold 86 on a 16:9 screen and 70 on
+# the narrowest board that pages (just over 800 px wide, its type at the 16 px floor: "Tue Dec 29 · 3 lessons need an
+# instructor · AM 2, PM 1 · Deer Valley 1" is one line there); the waitlist line, across the board in smaller type,
+# holds over 130 (120 counted), broken only between days. A line the count misses only makes the rows a little
+# shorter (the page's grid shares out what the bands leave), never cut.
+DAY_CHARS, WAIT_CHARS = 70, 120
 
 
 def more_days(n: int) -> str:
@@ -353,10 +368,14 @@ def more_days(n: int) -> str:
     return f"+ {n} more {'day' if n == 1 else 'days'}"
 
 
+# What the waitlist line says first, so its days read as lessons requested, never as lessons on the sheet.
+WAIT_LABEL = "Lessons requested (waitlist):"
+
+
 def waitlist_words(item: tuple[date, int]) -> str:
-    """'Sat Dec 19 · 6 lessons requested'."""
+    """'Sat Dec 19 · 6 lessons' (after WAIT_LABEL on the line)."""
     day, n = item
-    return f"{day:%a %b} {day.day} · {n} {'lesson' if n == 1 else 'lessons'} requested"
+    return f"{day:%a %b} {day.day} · {n} {'lesson' if n == 1 else 'lessons'}"
 
 
 def waitlist_parts(waitlist: list[tuple[date, int]]) -> list[str]:
@@ -379,15 +398,24 @@ def band_rows(lines: int) -> int:
     return max(1, math.ceil(lines * C.SKI_TV_BAND_LINE_ROWS)) if lines > 0 else 0
 
 
+def band_units(lines: int) -> int:
+    """What a band of `lines` lines takes of the ski board's lineup page, in sixteenths of a lesson row (ROW_UNITS):
+    lines x C.SKI_TV_BAND_LINE_ROWS of a row, rounded up, so the lineup's short lines get the room a band doesn't use
+    (band_rows rounds up to whole rows, for the every-program board's two-line rows)."""
+    return math.ceil(lines * C.SKI_TV_BAND_LINE_ROWS * ROW_UNITS) if lines > 0 else 0
+
+
 def red_lines(days: list, shown: int) -> int:
-    """The lines of the red band listing `shown` of `days`: one a day (one too long for a line counts two), and
-    '+ N more days' on one of its own."""
-    return sum(max(1, _lines(text, DAY_CHARS)) for text in day_parts(days, shown))
+    """The lines of the red band listing `shown` of `days`: one a day (one too long for a line counts two). '+ N more
+    days' sits under the band's heading (views/tv.py), so it takes a line of its own only beside a single day's."""
+    shown = max(1, min(shown, len(days))) if days else 0
+    lines = sum(max(1, _lines(skidays.line_words(d), DAY_CHARS)) for d in days[:shown])
+    return max(lines, 2) if len(days) > shown else lines
 
 
 def wait_lines(waitlist: list[tuple[date, int]]) -> int:
-    """The waitlist line's lines: one, or two if it's long."""
-    return _lines(" · ".join(waitlist_parts(waitlist)), WAIT_CHARS) if waitlist else 0
+    """The waitlist line's lines, its label (WAIT_LABEL) included: one, or two if it's long."""
+    return _lines(" ".join([WAIT_LABEL, " · ".join(waitlist_parts(waitlist))]), WAIT_CHARS) if waitlist else 0
 
 
 def ski_bands(days: list, waitlist: list, fixed: int = 0, per_page: int | None = None) -> tuple[int, bool]:
@@ -443,6 +471,27 @@ def _booked(ev: dict):
     return int(found.group(1)) if found else None
 
 
+# A code leading a title, before " - ": one to three tokens of capitals, each at most four long and one at most three
+# ("PC ALL - Winter Club"). A single word such as "SOAR" stays: it may be a program's own name.
+_CODE_LEAD = re.compile(r"^(?P<code>[A-Z][A-Z0-9]{0,3}(?:\s+[A-Z][A-Z0-9]{0,3}){0,2})\s*[-–]\s+(?P<rest>\S.*)$")
+
+
+def no_code(title: str) -> str:
+    """`title` without a code Roundup doesn't know leading it: "PC ALL - Winter Club" -> "Winter Club". A title
+    with no such code stays as it is."""
+    found = _CODE_LEAD.match(str(title or ""))
+    if not found or not any(len(t) <= 3 for t in found.group("code").split()):
+        return str(title or "")
+    return found.group("rest").strip()
+
+
+def program_word(cal: str) -> str:
+    """The program a calendar is, as a word in full on the wall: "Ski & Snowboard", "Recreation", "Moab Rafting"
+    (a program calendar's own name), else its short word ("Groups", "School district"). Never a code."""
+    found = C.CALENDARS.get(cal, C.CALENDARS["other"])
+    return found["label"] if found.get("group") == "Programs" else calendars.tag(cal)
+
+
 def label(ev: dict) -> tuple[str, str]:
     """(what, who) for any program on the wall. Never an organization's or a participant's name: riders
     are initials, groups are a program and a head count. Sheet titles are '<kind> · <initials or a count>';
@@ -461,7 +510,9 @@ def label(ev: dict) -> tuple[str, str]:
         kind = ("school group" if ev.get("source") == "school_district"
                 else "overnight group" if etype == "overnight group" else "group")
         return (f"{prog} · {kind}" if prog else kind.capitalize()), (count or "Group")
-    named = words.title(ev)  # "AR - Morning Group" -> "Archery · Morning Group"; any other title as it is
+    # "AR - Morning Group" -> "Archery · Morning Group"; a code Roundup doesn't know leading the title is left out
+    # ("PC ALL - Winter Club" -> "Winter Club": the program's word above it says whose it is); any other as it is.
+    named = no_code(words.title(ev))
     if etype == "camp":
         return named.replace(" - ", " · "), count
     if etype == "session" and rest:
@@ -518,6 +569,20 @@ def horse_names(resources: pd.DataFrame | None) -> dict[str, str]:
     return {**dict(zip(herd["resource_id"].astype(str), names)), **dict(zip(names, names))}
 
 
+def staffing(ev: dict, status: readiness.Status, crew: list[str]) -> str:
+    """Row.staffing for a booking on the every-program board: '' when someone is listed to teach it, else what is
+    known in words: "Needs an instructor" (readiness says so), "School group, own staff" (a school district booking
+    brings its own) or "Staffing unknown" (readiness can't tell); '' when there is nothing to say (staffing isn't
+    tracked for it), so the cell stays blank rather than show a dash."""
+    if status.key == NO_INSTRUCTOR:
+        return NEEDS_INSTRUCTOR
+    if crew:
+        return ""
+    if ev.get("source") == "school_district":
+        return OWN_STAFF
+    return STAFFING_UNKNOWN if status.key == UNKNOWN and status.label else ""
+
+
 def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime,
               departments: list[str] | None = None, horses: dict[str, str] | None = None) -> Board:
     """Every program's lessons, sessions, groups, camps and trainings on `day` (or only `departments`),
@@ -550,13 +615,14 @@ def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetim
             where = words.resort(where.removeprefix("Offsite · ")) if offsite else where
         cal = calendars.home_calendar(ev)
         gone = set(away.who(ev))  # an instructor on time off isn't teaching it (the row says what it needs)
+        crew = [names.get(s, s) for s in ev["staff"] if s not in vols and s not in gone]
         rows.append(Row(
-            ev["event_id"], ev["start"], ev["end"], what, who,
-            [names.get(s, s) for s in ev["staff"] if s not in vols and s not in gone], _volunteers(ev, vols),
+            ev["event_id"], ev["start"], ev["end"], what, who, crew, _volunteers(ev, vols),
             where, offsite, status.key == NO_INSTRUCTOR, state_of(ev["start"], ev["end"], now),
-            program=calendars.tag(cal), family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"],
+            program=program_word(cal), family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"],
             short=status.label if status.key == NEEDS else "",
-            horses=list(dict.fromkeys(herd[str(h)] for h in ev["equipment"] if str(h) in herd))))
+            horses=list(dict.fromkeys(herd[str(h)] for h in ev["equipment"] if str(h) in herd)),
+            staffing=staffing(ev, status, crew), training=ev["event_type"] == "training"))
     on_call = {s for ids in evs.loc[evs["event_type"] == "on call", "staff"] for s in ids}
     flex = {s for ids in evs.loc[evs["event_type"] == "flex", "staff"] for s in ids} - on_call
     left = [r for r in rows if r.state != "done"]
@@ -675,7 +741,7 @@ def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
         cal = calendars.home_calendar(ev)
         on = readiness.has_instructor(raw[eid], volunteer_ids)
         shifts.append(Shift(eid, ev["start"], ev["end"], what, [(k, need_words(k, int(n), on)) for k, n in wants],
-                            program=calendars.tag(cal),
+                            program=program_word(cal),
                             family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"],
                             offered=bool({str(i) for i in (eid, *hidden)} & offered), has_instructor=on))
     return sorted(shifts, key=lambda s: (s.start, s.what))
@@ -719,7 +785,7 @@ def ski_shifts(ski_volunteers: pd.DataFrame | None, now: datetime, days: int | N
         role = _sheet_text(r["role"]) or "Volunteer"
         out.append(Shift(ski_shift_id(r["date"], r["area"], r["shift"], r["role"]), pd.Timestamp(r["start"]),
                          pd.Timestamp(r["end"]), f"Ski {area}: {role}",
-                         [("volunteers", need_words("volunteers", int(r["spots"])))], program=calendars.tag("ski"),
+                         [("volunteers", need_words("volunteers", int(r["spots"])))], program=program_word("ski"),
                          family=family, part=_sheet_text(r["shift"])))
     return out
 
@@ -777,13 +843,14 @@ class Changes:
 
 def _row_key(r: Row) -> tuple:
     return (tuple(r.instructors), r.volunteers, r.short, r.needs, tuple(r.horses), r.section, r.resort,
-            str(r.start), str(r.end), r.where)
+            str(r.start), str(r.end), r.where, r.staffing)
 
 
 # What a picture `track` keeps is made of. A picture of another kind (kept by a wall left up while Roundup's code was
 # updated) is no picture: the reload after the update marks nothing, rather than every row "Just updated". 4: rows
-# say programs, resorts and titles in words (roundup/words.py), so their text changed.
-PICTURE = 4
+# say programs, resorts and titles in words (roundup/words.py), so their text changed. 5: a row says its staffing in
+# words where no instructor is listed (Row.staffing).
+PICTURE = 5
 
 
 def _shift_key(s: Shift) -> tuple:
@@ -914,25 +981,44 @@ def track(seen: dict | None, board: Board, shifts: list[Shift], events: pd.DataF
 
 def extras(r: Row) -> list[str]:
     """The line under a lesson's instructors, in words: '+ 2 volunteers', 'Horses: Biscuit, Clover' (volunteers
-    counted, only roster horses named). What it is still short (`Row.short`) follows them on the same line, in its
-    own color (views/tv.py)."""
+    counted, only roster horses named, two at most, then '+1 more', so the line stays short). What it is still short
+    (`Row.short`) follows them on the same line, in its own color (views/tv.py)."""
     out = []
     if r.volunteers:
         out.append(f"+ {r.volunteers} volunteer{'s' if r.volunteers != 1 else ''}")
     if r.horses:
-        out.append(f"Horse{'s' if len(r.horses) > 1 else ''}: {', '.join(r.horses)}")
+        out.append(f"Horse{'s' if len(r.horses) > 1 else ''}: {_first(r.horses, 2, ', ')}")
     return out
 
 
-# A row's weight: how much of a page it takes. pages() fills a page with rows weighing at most
-# C.TV_ROWS_PER_PAGE, and views/tv.py makes each row as tall as its weight, so no row's lines ever run onto the next.
-# A plain row weighs 1: the program over the lesson's name, the start over the end, one line of instructors. Each
-# line more adds .5: the lesson's name on a second line, a second line of instructors, and each line of what's
-# under them (volunteers, horses, what it's short: one line, or two when it's long). Who it's for and where are in
-# smaller type, two lines of which fit a plain row; each line past two adds .5 too. Characters to a line, rounded
-# down from views/tv.py's columns and type sizes (the name has 31% of the board, the instructors 27%, who 9% and
-# where 20%, the line under the instructors smaller type), so a row is never given less room than it needs.
-NAME_CHARS, PEOPLE_CHARS, EXTRA_CHARS, WHO_CHARS, WHERE_CHARS = 28, 26, 40, 10, 24
+def _first(items: list[str], shown: int, sep: str) -> str:
+    """The first `shown` of `items` joined by `sep`, then '+2 more' for the rest: never cut, never an ellipsis."""
+    if len(items) <= shown:
+        return sep.join(items)
+    return f"{sep.join(items[:shown])} +{len(items) - shown} more"
+
+
+def people_words(names: list[str], shown: int = 2) -> str:
+    """The instructors on a row, each by first name and last initial ("Arden B."), two at most, then how many more:
+    "Arden B., Wren G. +1 more". So they always fit their line on the wall."""
+    return _first([people.short_name(n) for n in names], shown, ", ")
+
+
+def who_words(who: str, shown: int = 4) -> str:
+    """Whom a row is for: a head count or initials as they are, past four initials the first four and how many
+    more ("A.B. & C.D. & E.F. & G.H. +2 more")."""
+    who = str(who or "").strip()
+    parts = [p for p in re.split(r"\s*&\s*", who) if p] if _INITIALS.match(who) else [who]
+    return _first(parts, shown, " & ") if len(parts) > shown else who
+
+
+# Every lesson row on the every-program board is the same height, two lines on the wall (the program over the
+# lesson's name, the start over the end, the instructors over what is under them), so `weight` is 1 and a page holds
+# C.TV_ROWS_PER_PAGE rows, less what the bands take. What makes a row fit its two lines: two instructors at most
+# (`people_words`), four initials (`who_words`), two horses (`extras`), and a lesson's name past NAME_CHARS a step
+# smaller (views/tv.py: tv-long). Characters to a line, rounded down from views/tv.py's columns and type sizes (the
+# name has 30% of the board, the instructors 26%, who 14% and where 18%, the line under the instructors smaller).
+NAME_CHARS, PEOPLE_CHARS, EXTRA_CHARS, WHO_CHARS, WHERE_CHARS = 28, 26, 40, 18, 24
 
 
 def _lines(text: str, per_line: int) -> int:
@@ -944,32 +1030,154 @@ def extras_text(r: Row) -> str:
     return " · ".join([*extras(r), *([f"! {r.short}"] if r.short else [])])
 
 
+def long_name(r: Row) -> bool:
+    """A lesson's name too long for its line at the board's size: the wall sets it a step smaller."""
+    return len(r.lesson) > NAME_CHARS
+
+
 def weight(r: Row) -> float:
-    """1, plus .5 for each line the row needs beyond a plain row's (see NAME_CHARS)."""
-    name = min(2, max(1, _lines(r.lesson, NAME_CHARS)))  # the name stops at two lines
-    people = 1 if r.needs else max(1, _lines(", ".join(r.instructors), PEOPLE_CHARS))
-    side = max(_lines(r.who, WHO_CHARS), _lines(("Offsite " if r.offsite else "") + r.where, WHERE_CHARS))
-    return 1 + 0.5 * max(name - 1, people - 1 + _lines(extras_text(r), EXTRA_CHARS), side - 2)
+    """How much of a page a lesson row takes: 1, every one (every row is two lines tall on the wall)."""
+    return 1.0
 
 
-def pages(rows: list[Row], per_page: int | None = None) -> list[list[Row]]:
-    """The rows in screens, each holding rows that weigh (weight()) at most `per_page` together
-    (C.TV_ROWS_PER_PAGE): a page of lessons with volunteers and horses under them holds fewer. At least one
-    screen, even when empty."""
-    cap = max(1, per_page or C.TV_ROWS_PER_PAGE)
-    out: list[list[Row]] = []
-    page: list[Row] = []
-    used = 0.0
-    for r in rows:
-        w = weight(r)
-        if page and used + w > cap:
-            out.append(page)
-            page, used = [], 0.0
-        page.append(r)
-        used += w
+def pages(rows: list[Row], per_page: int | None = None, max_pages: int | None = None) -> list[list[Row]]:
+    """The rows in screens of `per_page` rows each (C.TV_ROWS_PER_PAGE), at most `max_pages` of them
+    (C.TV_MAX_PAGES). When the rows need more, the last screen keeps its last line for what is left (`rest`,
+    `left_words`: "This afternoon: 13 more lessons"), so the soonest lead and the wall never pages past three. At
+    least one screen, even when empty."""
+    cap = max(1, int(per_page or C.TV_ROWS_PER_PAGE))
+    most = max(1, int(max_pages or C.TV_MAX_PAGES))
+    out = [rows[i:i + cap] for i in range(0, len(rows), cap)]
+    if len(out) > most:
+        out = out[:most]
+        out[-1] = out[-1][:cap - 1]
+    return out or [[]]
+
+
+def rest(rows: list, screens: list[list]) -> list:
+    """The rows `pages` (or `lineup_pages`) left off the screens: the last ones, in the board's order."""
+    shown = {id(r) for screen in screens for item in screen
+             for r in (item.rows if isinstance(item, Group) else [item])}
+    return [r for r in rows if id(r) not in shown]
+
+
+# Parts of the day, by when a lesson starts: before noon, to 5 PM, after.
+PARTS = (("morning", time(12, 0)), ("afternoon", time(17, 0)), ("evening", time.max))
+
+
+def part_of_day(start) -> str:
+    """'morning', 'afternoon' or 'evening' for a lesson starting at `start`."""
+    at = pd.Timestamp(start).time()
+    return next(name for name, until in PARTS if at < until or until == time.max)
+
+
+def left_words(rows_left: list[Row], when: str = "today") -> str:
+    """The last line of the last page, for the rows that didn't fit: "This afternoon: 13 more lessons" (all in one
+    part of the day), "Later today: 13 more lessons" (several), trainings counted apart ("13 more lessons and 2
+    trainings"). `when`: the day the board shows, "today", "tomorrow" ("Tomorrow afternoon", "Later tomorrow") or
+    another ("That afternoon", "Later that day"). '' with nothing left."""
+    if not rows_left:
+        return ""
+    trainings = sum(1 for r in rows_left if r.training)
+    lessons = len(rows_left) - trainings
+    words_for = {"lesson": "lessons", "training": "trainings"}
+
+    def count(n: int, word: str, more: str = "") -> str:
+        return f"{n} {more}{word if n == 1 else words_for[word]}"
+
+    if lessons:
+        counted = count(lessons, "lesson", "more ") + (f" and {count(trainings, 'training')}" if trainings else "")
+    else:
+        counted = count(trainings, "training", "more ")
+    parts = {part_of_day(r.start) for r in rows_left}
+    if len(parts) == 1:
+        part = parts.pop()
+        lead = {"today": f"This {part}", "tomorrow": f"Tomorrow {part}"}.get(when, f"That {part}")
+    else:
+        lead = {"today": "Later today", "tomorrow": "Later tomorrow"}.get(when, "Later that day")
+    return f"{lead}: {counted}"
+
+
+# ---------------------------------------------------------------------------
+# The ski board's lineup: today's lessons grouped by start and meeting place, as a ski school's lineup board
+# ---------------------------------------------------------------------------
+@dataclass
+class Group:
+    """Lessons that start together at one place ("9:00 AM · Canyons"): a heading, then a one-line row each. `needs`:
+    lessons nobody teaches yet (their own groups, first, in the No instructor look)."""
+    start: pd.Timestamp
+    where: str
+    offsite: bool
+    needs: bool
+    rows: list[Row]
+
+    @property
+    def state(self) -> str:
+        """The soonest state among its lessons: "now" (one is under way), "next", else "later"."""
+        states = {r.state for r in self.rows}
+        return next((s for s in ("now", "next") if s in states), "later")
+
+
+# What a lineup's heading and a one-line row take of a page, in sixteenths of a lesson row (the every-program board's
+# two-line row): a heading 5 (its type is smaller), a lesson's line 6, so a page of C.TV_ROWS_PER_PAGE rows less both
+# bands holds 12 lessons in 4 groups at 1920 x 1080 (92 sixteenths). views/tv.py draws a lineup page as a grid of them.
+ROW_UNITS, HEAD_UNITS, LINE_UNITS = 16, 5, 6
+HEAD_WEIGHT, LINE_WEIGHT = HEAD_UNITS / ROW_UNITS, LINE_UNITS / ROW_UNITS
+
+
+def lineup(rows: list[Row]) -> list[Group]:
+    """The ski board's rows as a lineup: grouped by when they start and where they meet, those nobody teaches yet
+    first (in time order), then the rest in time order, each group's lessons by type and initials. Every row once."""
+    order = sorted(rows, key=lambda r: (not r.needs, r.start, r.offsite, r.where, r.lesson, r.who, r.event_id))
+    groups: dict[tuple, Group] = {}
+    for r in order:
+        key = (r.needs, r.start, r.where)
+        if key not in groups:
+            groups[key] = Group(r.start, r.where, r.offsite, r.needs, [])
+        groups[key].rows.append(r)
+    return list(groups.values())
+
+
+def lineup_pages(rows: list[Row], per_page: float | None = None, max_pages: int | None = None) -> list[list[Group]]:
+    """The lineup in screens holding `per_page` lesson rows' room each (C.TV_ROWS_PER_PAGE), at most `max_pages`
+    (C.TV_MAX_PAGES): each group a heading (HEAD_UNITS) and a line a lesson (LINE_UNITS), never a heading alone at
+    the foot of a page; a group that runs onto the next page says its heading again there. When the lineup needs more
+    screens than that, the last keeps a line for what is left (`rest`, `left_words`). At least one screen."""
+    units = max(HEAD_UNITS + LINE_UNITS, int(round(ROW_UNITS * (per_page or C.TV_ROWS_PER_PAGE))))
+    most = max(1, int(max_pages or C.TV_MAX_PAGES))
+    out: list[list[Group]] = []
+    page: list[Group] = []
+    used = 0
+    for g in lineup(rows):
+        i = 0
+        while i < len(g.rows):
+            if page and used + HEAD_UNITS + LINE_UNITS > units:
+                out.append(page)
+                page, used = [], 0
+            take = max(1, min(len(g.rows) - i, (units - used - HEAD_UNITS) // LINE_UNITS))
+            page.append(replace(g, rows=g.rows[i:i + take]))
+            used += HEAD_UNITS + take * LINE_UNITS
+            i += take
     if page:
         out.append(page)
+    if len(out) > most:
+        out = out[:most]
+        last = out[-1]
+        room = units - LINE_UNITS  # the line that sums up the rest
+        used = sum(HEAD_UNITS + LINE_UNITS * len(g.rows) for g in last)
+        while last and used > room:
+            g = last[-1]
+            g.rows = g.rows[:-1]
+            used -= LINE_UNITS
+            if not g.rows:
+                last.pop()
+                used -= HEAD_UNITS
     return out or [[]]
+
+
+def screen_units(screen: list[Group]) -> int:
+    """How many sixteenths of a row a lineup screen's headings and lines take."""
+    return sum(HEAD_UNITS + LINE_UNITS * len(g.rows) for g in screen)
 
 
 def stale(imported_at: str, now: datetime, mode: str) -> float | None:
