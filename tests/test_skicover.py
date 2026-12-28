@@ -237,7 +237,7 @@ def test_three_lists_each_by_fewest_equipment_lessons_then_lessons_then_name(wor
     assert ids(skicover.people(cover)) == [*ids(cover.same_resort), *ids(cover.resort_change), *ids(cover.call_list)]
     jo = cover.same_resort[-1]
     assert (jo["equipment_lessons"], jo["lessons"], jo["words"]) == (2, 3, "2 equipment lessons · 3 lessons this week")
-    assert cover.resort_change[0]["words"] == "0 equipment lessons · 1 lesson this week"
+    assert cover.resort_change[0]["words"] == "1 lesson this week"  # no "0 equipment lessons" (G22)
     for name in skicover.LISTS:
         for p in getattr(cover, name):
             assert list(p) == [*needs.FREE_COLUMNS, *COVER_EXTRA] == skicover.COVER_COLUMNS  # fixes reads them all
@@ -248,7 +248,8 @@ def test_three_lists_each_by_fewest_equipment_lessons_then_lessons_then_name(wor
 
 def test_week_words_in_real_plurals():
     assert skicover.week_words(1, 4) == "1 equipment lesson · 4 lessons this week"
-    assert skicover.week_words(0, 1) == "0 equipment lessons · 1 lesson this week"
+    assert skicover.week_words(0, 1) == "1 lesson this week"  # never a zero count on a cover card (G22)
+    assert skicover.week_words(0, 0) == "no lessons this week"
 
 
 def test_who_could_cover_leaves_out_the_skipped_whoever_is_on_it_and_who_said_they_cant(world):

@@ -472,7 +472,10 @@ def test_cover_address_opens_the_lists_for_a_booking_that_isnt_on_the_sheet(w, n
     assert ski_cover.NOT_ON_SHEET in text and skicover.DV_WORDS in text
     assert f"In the pop-up: {ski_cover.booking_title(w.ctx, key)} · " in text
     heads = [h[0] for h in _heads(at.markdown)]
-    assert [h for h in heads if h in ski_cover.LIST_WORDS.values()] == list(ski_cover.LIST_WORDS.values())
+    # Only the lists with someone on them: a list with nobody isn't drawn (G22, Wave 22).
+    cover = skicover.cover_lists(ski_cover.spec_of_booking(w.ctx, key), w.events, w.staff, w.ctx.plans, w.ski)
+    want = [ski_cover.LIST_WORDS[n] for n in skicover.LISTS if getattr(cover, n)]
+    assert want and [h for h in heads if h in ski_cover.LIST_WORDS.values()] == want
     # No button puts anyone on a booking the ski sheet doesn't have, or offers it: it's added on the sheet.
     assigns = {ui.wkey("cover", "assign", s) for s in w.staff["staff_id"]}
     assert not [b for b in at.button if b.key in assigns or str(b.key).startswith("offer-")]
@@ -597,7 +600,7 @@ def test_a_call_list_pick_says_they_arent_on_the_grid_and_saves_as_a_draft(w, sk
     text = _plain(" ".join(m.value for m in box.markdown))
     name = w.ctx.staff_name(person)
     assert f"{people.short_name(name)} isn't on that day's grid." in text
-    assert ski_cover.PICK_FIX["ski_aud_09"] in text
+    assert f"{skicover.CALL_FIRST}." in text  # the words beside their name on the Call list (Wave 22)
     key = fill.form_key(ev["event_id"])
     assert not [b for b in box.button if b.key == f"{key}-publish"]
     assert [b for b in box.button if b.key == f"{key}-add"]  # a draft only

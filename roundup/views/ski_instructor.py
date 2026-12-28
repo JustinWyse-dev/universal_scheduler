@@ -1,14 +1,19 @@
 """Ski lessons: a read-only, phone-first page for ski instructors, at /ski-instructor (and ?view=ski-instructor,
 which app.py sends here once the sign-in check has run).
 
-Top to bottom: the days that need an instructor in the posted window (skidays.day_lines and line_words over
-skidays.posted_window: the ski TV board's lines), the lesson coverage sheet's open requests ("Shifts to pick up":
-day, half, resort and section, never a name or a reason; skicover.open_requests), then one day of the ski sheet's
-lessons for everyone, or with My days on only the lessons of the person the page is for, over the posted window.
-A lesson says its time, its type (Ski, Snowboard, Equipment, Session), its resort when offsite, who teaches it and
-the participant's initials: never a discipline, a support need, an appointment number or a volunteer's name. Its
-card opens nothing (Details would show its notes and volunteers). Nothing on the page writes: the ski sheet and the
-lesson coverage sheet are the source, and Roundup only reads them.
+Top to bottom: the viewer's next lesson (`next_lesson`, a card: day and time, its type in words, "Offsite at Deer
+Valley" when offsite, the participants' initials; "No lessons for you in the next 14 days." with none ahead), the
+days that need an instructor in the posted window (skidays.day_lines and line_words over skidays.posted_window: the
+ski TV board's lines), each a button that opens that day below, the lesson coverage sheet's open requests ("Shifts
+to pick up": day, morning or afternoon, resort and the lesson's type in words, never a name or a reason;
+skicover.open_requests), then one day of the ski sheet's lessons for everyone, grouped by when they start and where
+("9:00 AM · Canyons"), or with My days on only the lessons of the person the page is for, over the posted window.
+A lesson says its time, its type in words (skidays.lesson_words: "Private lesson", "Group lesson · 3 participants",
+"Equipment lesson"), its resort when offsite, who else teaches it (never "Teaching:" with your own name) and the
+participant's initials: never a discipline, a support need, an appointment number or a volunteer's name. Its card
+opens nothing (Details would show its notes and volunteers); for a role that assigns, a lesson that needs an
+instructor has "Find someone", a link to the ski Day board on Program schedules for that day. Nothing on the page
+writes: the ski sheet and the lesson coverage sheet are the source, and Roundup only reads them.
 
 Whose My days (`whose`): the person signed in (sign-in on: &me= is ignored then), else the person "View as" shows,
 else &me=<staff id> in the address, in sample mode only. My days is on to start with for the person signed in or the
@@ -18,7 +23,7 @@ Their own time off (`own_time_off`): on a day where the person My days is for is
 on (the away marks: time off on the ski sheet, in Outlook or approved in Roundup), one line on top says so ("You're on
 time off 12:00 PM–3:30 PM: your program manager will find cover for your 1:00 PM lesson.", never a reason), and that
 lesson's card is muted. The page asks nobody to confirm anything. Someone else's time off is only counted. With real data the page says one line and shows no schedule
-until C.SKI_INSTRUCTOR_VIEW_REAL is on. Tests: tests/test_ski_instructor.py.
+until C.SKI_INSTRUCTOR_VIEW_REAL is on. Tests: tests/test_ski_instructor.py, tests/test_ski_find_w22.py.
 """
 from __future__ import annotations
 
@@ -45,6 +50,15 @@ MINE_KEY = "skii_mine"  # My days
 MINE_FOR = "_skii_mine_for"  # whose My days MINE_KEY was set for: a new person starts on mine_first's answer
 COVER_WORDS = "your program manager will find cover"
 HALVES = {"AM": "Morning", "PM": "Afternoon"}
+HALF_WORDS = {"AM": "morning", "PM": "afternoon"}  # a request's half day, in words
+NEXT_HEAD = "Your next lesson"
+FIND = "Find someone"  # a planner's link to the ski Day board for a lesson that needs an instructor
+DAYS_HINT = "Pick a day to see its lessons below."
+
+
+def no_lessons_words() -> str:
+    """'No lessons for you in the next 14 days.' (the posted window's length, C.SKI_POSTED_DAYS)."""
+    return f"No lessons for you in the next {C.SKI_POSTED_DAYS} days."
 
 # Phone first: cards stack in one column on a phone and sit side by side where there is room, each as tall as its
 # words; the picker, My days and the sheet's link are at least 2.75rem (44 px) tall. Words wrap between words only.
@@ -66,6 +80,18 @@ ul.rb-skii-cards > li.rb-skii-off { border-left-style: dashed; border-left-color
 .rb-skii-own { margin: .1rem 0 .55rem 0; padding: .45rem .75rem; border: 1px dashed var(--rb-muted);
   border-radius: 8px; color: var(--rb-ink); }
 .rb-skii-time { font-weight: 700; }
+.rb-skii-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
+.rb-skii-find a { font-weight: 600; color: var(--rb-heading); }
+.rb-skii-group { margin: .55rem 0 .15rem 0; font-weight: 600; color: var(--rb-ink); }
+.st-key-rb_skii_days { border: 1px solid var(--rb-border); border-left: 6px solid var(--st-no_instructor-border);
+  border-radius: 8px; padding: .45rem .75rem; gap: .1rem; margin: .2rem 0 .6rem 0; }
+.st-key-rb_skii_days .rb-skii-days-head { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem;
+  color: var(--rb-muted); margin-bottom: .1rem; }
+.st-key-rb_skii_days button { min-height: 2.75rem; justify-content: flex-start; text-align: left;
+  padding: .3rem .1rem; }
+.st-key-rb_skii_days button p { white-space: normal; text-align: left; margin: 0; color: var(--rb-heading); }
+.st-key-rb_skii_days button:hover p { text-decoration: underline; }
+.st-key-rb_skii_list { min-height: 12rem; }
 .st-key-rb_skii_controls [data-testid="stSelectbox"] { max-width: 24rem; }
 .st-key-rb_skii_controls [data-testid="stSelectbox"] [role="group"] { min-height: 2.75rem; }
 .st-key-rb_skii_controls [data-testid="stCheckbox"] label { min-height: 2.75rem; align-items: center; }
@@ -142,14 +168,6 @@ def _mark() -> str:
             f"{html.escape(readiness.ICONS[NO_INSTRUCTOR])}</span>{html.escape(readiness.WORDS[NO_INSTRUCTOR])}</span>")
 
 
-def days_html(lines: list[skidays.DayLine]) -> str:
-    """One line per day that needs an instructor, each with the red mark: the ski TV board's words."""
-    items = "".join(f"<li>{_mark()}<span>{ui.keep_counts(html.escape(skidays.line_words(line)))}</span></li>"
-                    for line in lines)
-    return (f"<ul class='rb-fixbox rb-fixbox-{NO_INSTRUCTOR} rb-skii-days' "
-            f"aria-label='Days that need an instructor'>{items}</ul>")
-
-
 def offsite(code) -> str:
     """'Offsite at Deer Valley' for a lesson or request at another resort (words.offsite: the resort's name, never
     its code alone); '' at the home mountain."""
@@ -157,11 +175,14 @@ def offsite(code) -> str:
 
 
 def request_words(row: dict) -> str:
-    """'Sat Dec 12 · AM · Single', 'Sun Dec 13 · All day · Offsite at Park City Mountain · Single': day, half,
-    resort, section. Never who asked or why."""
+    """'Sat Dec 12 · morning · private lesson', 'Sun Dec 13 · all day · Park City Mountain · private lesson': day,
+    morning or afternoon, the resort by name when offsite, and the lesson's type in words (skidays.type_words).
+    Never who asked or why."""
     day = row["day"]
-    bits = [f"{day:%a %b} {day.day}", str(row.get("half") or "") or "All day", offsite(row.get("resort")),
-            str(row.get("section") or "")]
+    half = str(row.get("half") or "").strip()
+    kind = skidays.type_words(row.get("section"))
+    bits = [f"{day:%a %b} {day.day}", HALF_WORDS.get(half, half) or "all day", words.resort(row.get("resort")),
+            kind[:1].lower() + kind[1:] if kind in skidays.SECTION_WORDS.values() else kind]
     return " · ".join(b for b in bits if b)
 
 
@@ -178,25 +199,45 @@ def _names(row: dict) -> dict[str, str]:
     return dict(zip(ids, names)) if len(ids) == len(names) else {sid: "Someone" for sid in ids}
 
 
-def card_html(row: dict, ev: dict | None, me: str = "") -> str:
-    """One lesson: its time, its type and resort, who teaches it (or the red mark) and the participant's initials.
-    An instructor on time off is counted, never named. On a lesson `me` (whose My days) is on while on time off, the
-    card is muted and says a program manager finds cover, in place of counting them."""
+def kind_words(row: dict, ev: dict | None = None) -> str:
+    """A lesson's type in words and its resort when offsite: 'Private lesson · Offsite at Deer Valley', 'Group lesson ·
+    3 participants' (the sign-ups on its event, when it has them)."""
+    booked = ev.get("booked") if ev is not None else None
+    return " · ".join(b for b in (skidays.lesson_words(row, booked), offsite(row.get("resort"))) if b)
+
+
+def find_link(day) -> str:
+    """The address of the ski Day board on Program schedules for `day` (?cal=ski&tab=day&day=): where a role that
+    assigns finds someone for a lesson. Ski lessons itself writes nothing."""
+    when = pd.Timestamp(day).date().isoformat()
+    return f"programs?cal=ski&tab=day&day={when}"
+
+
+def card_html(row: dict, ev: dict | None, me: str = "", *, day_words: str = "", find: str = "") -> str:
+    """One lesson: its time (after `day_words`, "Mon Dec 28 · today", when given), its type in words and resort, who
+    teaches it (or the red mark) and the participant's initials. On a lesson `me` (whose page this is) is on, it names
+    who else teaches ("Also teaching: …"), never `me`, and nothing there when only `me` does. An instructor on time
+    off is counted, never named. On a lesson `me` is on while on time off, the card is muted and says a program
+    manager finds cover, in place of counting them. `find`: the address of "Find someone" (find_link), for a role
+    that assigns on a lesson that needs an instructor."""
     gone = set(away.who(ev)) if ev is not None else set()
     names = _names(row)
-    teaching = [name for sid, name in names.items() if sid not in gone]
-    mine_off = bool(me) and me in names and me in gone
+    mine = bool(me) and me in names
+    teaching = [name for sid, name in names.items() if sid not in gone and sid != (me if mine else None)]
+    mine_off = mine and me in gone
     n_away = sum(1 for sid in names if sid in gone and sid != (me if mine_off else None))
     need = str(row.get(skidays.NEED) or "")
     short = need in (skidays.NONE, skidays.DRAFT)
-    kind = str(row.get("lesson_type") or "") or str(row.get("section") or "") or "Lesson"
-    parts = [f"<div class='rb-skii-time'>{_esc(fmt_range(row['start'], row['end']))}</div>",
-             f"<div>{_esc(' · '.join(b for b in (kind, offsite(row.get('resort'))) if b))}</div>"]
+    when = fmt_range(row["start"], row["end"])
+    when = f"{day_words} · {when}" if day_words else when
+    parts = [f"<div class='rb-skii-head'><span class='rb-skii-time'>{_esc(when)}</span>"
+             f"<span>{_esc(kind_words(row, ev))}</span></div>"]
     if short:
         parts.append(f"<div>{_mark()}</div>")
     if teaching:
         draft = " (draft)" if need == skidays.DRAFT else ""
-        parts.append(f"<div>Teaching: {_esc(', '.join(teaching) + draft)}</div>")
+        label = "Also teaching" if mine else "Teaching"
+        parts.append(f"<div>{label}: {_esc(', '.join(teaching) + draft)}</div>")
     if mine_off:
         parts.append(f"<div>{icons.icon('unavailable')}{_esc(f'Time off: {COVER_WORDS}.')}</div>")
     if n_away:
@@ -205,12 +246,17 @@ def card_html(row: dict, ev: dict | None, me: str = "") -> str:
     if initials:
         who = "Participants" if ("&" in initials or "," in initials) else "Participant"
         parts.append(f"<div class='rb-muted'>{who}: {_esc(initials)}</div>")
+    if find and short:
+        parts.append(f"<div class='rb-skii-find'><a href='{html.escape(find, quote=True)}' target='_self'>"
+                     f"{icons.icon('needs')}{html.escape(FIND)}</a></div>")
     marks = (" rb-skii-none" if short else "") + (" rb-skii-off" if mine_off else "")
     return f"<li class='rb-card{marks}'>{''.join(parts)}</li>"
 
 
-def cards_html(rows: pd.DataFrame, by_id: dict, label: str, me: str = "") -> str:
-    cards = "".join(card_html(r, by_id.get(str(r["event_id"])), me) for r in rows.to_dict("records"))
+def cards_html(rows: pd.DataFrame, by_id: dict, label: str, me: str = "", *, find=None) -> str:
+    """The lessons as cards. `find(row)`: the address of a card's "Find someone" ("" for none)."""
+    cards = "".join(card_html(r, by_id.get(str(r["event_id"])), me, find=find(r) if find is not None else "")
+                    for r in rows.to_dict("records"))
     return f"<ul class='rb-skii-cards' aria-label='{html.escape(label, quote=True)}'>{cards}</ul>"
 
 
@@ -319,9 +365,11 @@ def render(ctx: ui.Context) -> None:
     first, last = skidays.posted_window(today)
     lessons = lessons_for(ctx)
     stops = data.where_data_stops(ctx.snap, ["ski"], last)
+    who = whose(ctx)
+    _next(ctx, lessons, who[0], today, first, last)
     _days(lessons, first, last, stops)
     _shifts(ctx, first, last)
-    _lessons(ctx, lessons, today, first, last)
+    _lessons(ctx, lessons, today, first, last, who=who)
 
 
 def span(first: date, last: date) -> str:
@@ -329,11 +377,57 @@ def span(first: date, last: date) -> str:
     return f"{first:%a %b} {first.day} to {last:%a %b} {last.day}"
 
 
+def _now(ctx: ui.Context, today: date) -> pd.Timestamp:
+    """Utah's clock (the start of the sample's own today while the sample shows another day): todo.now_for."""
+    from ..todo import now_for
+    return pd.Timestamp(now_for(ctx.snap.mode, today))
+
+
+def next_lesson(lessons: pd.DataFrame, me: str, now, first: date, last: date) -> dict | None:
+    """`me`'s next lesson in the posted window (one on now counts: it hasn't ended), soonest first; None with none."""
+    rows = _mine(lessons, me, first, last)
+    if rows.empty:
+        return None
+    rows = rows[pd.to_datetime(rows["end"]) > pd.Timestamp(now)]
+    return None if rows.empty else rows.sort_values(["start", "event_id"], kind="stable").iloc[0].to_dict()
+
+
+def _next(ctx: ui.Context, lessons: pd.DataFrame, me: str, today: date, first: date, last: date) -> None:
+    """The viewer's next lesson first, on a phone's first screen: a card with its day and time, its type in words,
+    "Offsite at …" and the initials; "No lessons for you in the next 14 days." with none ahead. Only for a page
+    that is someone's (whose): a planner viewing as themselves has no lessons to show here."""
+    if not me:
+        return
+    ui.section(NEXT_HEAD)
+    found = next_lesson(lessons, me, _now(ctx, today), first, last)
+    if found is None:
+        st.markdown(f"<p>{_esc(no_lessons_words())}</p>", unsafe_allow_html=True)
+        return
+    day = pd.Timestamp(found["day"]).date()
+    card = card_html(found, ctx.by_id.get(str(found["event_id"])), me, day_words=day_label(day, today))
+    st.markdown(f"<ul class='rb-skii-cards rb-skii-next' aria-label='{html.escape(NEXT_HEAD, quote=True)}'>"
+                f"{card}</ul>", unsafe_allow_html=True)
+
+
+def _open_day(day: date) -> None:
+    """A day that needs an instructor, picked (a callback): the Lessons below show that day, everyone's."""
+    st.session_state[DAY_KEY] = day
+    st.session_state[MINE_KEY] = False
+    ui.set_day(day)
+
+
 def _days(lessons: pd.DataFrame, first: date, last: date, stops: str) -> None:
     ui.section("Days that need an instructor")
     lines = skidays.day_lines(lessons, first, last)
     if lines:
-        st.markdown(days_html(lines), unsafe_allow_html=True)
+        with st.container(key="rb_skii_days"):
+            st.markdown(f"<div class='rb-skii-days-head'>{_mark()}<span>{_esc(DAYS_HINT)}</span></div>",
+                        unsafe_allow_html=True)
+            for line in lines:
+                said = skidays.line_words(line)
+                st.button(ui.keep_counts(said), key=f"rb_skii_day_{line.day.isoformat()}", type="tertiary",
+                          icon=icons.md("date"), on_click=_open_day, args=(line.day,),
+                          help=f"Show the lessons on {line.day:%a %b} {line.day.day}")
     else:
         said = (f"Every lesson on the ski sheet from {span(first, last)} has an instructor."
                 if not _in_window(lessons, first, last).empty else f"No lessons on the ski sheet from {span(first, last)}.")
@@ -363,9 +457,10 @@ def _shifts(ctx: ui.Context, first: date, last: date) -> None:
                            help="Opens in a new tab. Roundup only reads the sheet.")
 
 
-def _lessons(ctx: ui.Context, lessons: pd.DataFrame, today: date, first: date, last: date) -> None:
+def _lessons(ctx: ui.Context, lessons: pd.DataFrame, today: date, first: date, last: date, *,
+             who: tuple[str, bool] | None = None) -> None:
     ui.section("Lessons")
-    me, expected = whose(ctx)
+    me, expected = who if who is not None else whose(ctx)
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
     day = shown_day(ui.current_day(ctx), first, last)
     ui.keep_day_in_address(day)
@@ -381,11 +476,21 @@ def _lessons(ctx: ui.Context, lessons: pd.DataFrame, today: date, first: date, l
                 st.session_state[DAY_KEY] = day
             st.selectbox("Day", days, key=DAY_KEY, on_change=_picked, label_visibility="collapsed",
                          format_func=lambda d: day_label(d, today))
+    find = _finder(ctx, today)
     with st.container(key="rb_skii_list"):
         if mine:
-            _my_days(ctx, lessons, me, today, first, last)
+            _my_days(ctx, lessons, me, today, first, last, find=find)
         else:
-            _one_day(ctx, lessons, day, today, me)
+            _one_day(ctx, lessons, day, today, me, find=find)
+
+
+def _finder(ctx: ui.Context, today: date):
+    """For a role that assigns: a lesson's "Find someone" address (find_link) while it is still to come; else None.
+    The link only opens the ski Day board: Ski lessons writes nothing."""
+    if not ctx.can("assignments"):
+        return None
+    now = _now(ctx, today)
+    return lambda row: find_link(row["day"]) if pd.Timestamp(row["end"]) > now else ""
 
 
 def _in_window(lessons: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
@@ -403,7 +508,29 @@ def _mine(lessons: pd.DataFrame, me: str, first: date, last: date) -> pd.DataFra
     return rows[rows["staff"].map(lambda s: me in [str(x) for x in s] if isinstance(s, (list, tuple)) else False)]
 
 
-def _one_day(ctx: ui.Context, lessons: pd.DataFrame, day: date, today: date, me: str = "") -> None:
+def group_words(start, resort) -> str:
+    """'9:00 AM · Canyons' (the resort by name when offsite), '9:00 AM' at the home mountain: a group's heading."""
+    place = words.resort(resort)
+    return " · ".join(b for b in (fmt_time(pd.Timestamp(start)), place) if b)
+
+
+def groups_html(rows: pd.DataFrame, by_id: dict, label: str, me: str = "", *, find=None) -> str:
+    """The lessons grouped by when they start and where (as the ski TV board's lineup groups them): each group's
+    heading ("9:00 AM · Canyons · 2 lessons"), then its cards. One group needs no heading of its own."""
+    keys = list(zip(pd.to_datetime(rows["start"]), rows["resort"].fillna("").astype(str)))
+    order = sorted(dict.fromkeys(keys), key=lambda k: (k[0], words.resort(k[1])))
+    if len(order) <= 1:
+        return cards_html(rows, by_id, label, me, find=find)
+    out = []
+    for start, resort in order:
+        part = rows[[k == (start, resort) for k in keys]]
+        head = f"{group_words(start, resort)} · {ui.plural(len(part), 'lesson')}"
+        out.append(f"<div class='rb-skii-group'>{_esc(ui.keep_counts(head))}</div>"
+                   + cards_html(part, by_id, f"{label}, {group_words(start, resort)}", me, find=find))
+    return "".join(out)
+
+
+def _one_day(ctx: ui.Context, lessons: pd.DataFrame, day: date, today: date, me: str = "", *, find=None) -> None:
     rows = _in_window(lessons, day, day)
     if rows.empty:
         page_help.empty(f"No lessons on the ski sheet on {day:%a %b} {day.day}.",
@@ -411,15 +538,17 @@ def _one_day(ctx: ui.Context, lessons: pd.DataFrame, day: date, today: date, me:
         return
     _own_line(own_time_off(rows, ctx.by_id, ctx.snap.events, ctx.plans, me, day))
     halves = rows["half"].astype(str)
-    for half, words in (*HALVES.items(), ("", "Other times")):
+    for half, words_ in (*HALVES.items(), ("", "Other times")):
         part = rows[halves == half] if half else rows[~halves.isin(list(HALVES))]
         if part.empty:
             continue
-        ui.subsection(ui.keep_together(f"{words} · {ui.plural(len(part), 'lesson')}"))
-        st.markdown(cards_html(part, ctx.by_id, f"{words}, {day_label(day, today)}", me), unsafe_allow_html=True)
+        ui.subsection(ui.keep_together(f"{words_} · {ui.plural(len(part), 'lesson')}"))
+        st.markdown(groups_html(part, ctx.by_id, f"{words_}, {day_label(day, today)}", me, find=find),
+                    unsafe_allow_html=True)
 
 
-def _my_days(ctx: ui.Context, lessons: pd.DataFrame, me: str, today: date, first: date, last: date) -> None:
+def _my_days(ctx: ui.Context, lessons: pd.DataFrame, me: str, today: date, first: date, last: date, *,
+             find=None) -> None:
     rows = _mine(lessons, me, first, last)
     if rows.empty:
         page_help.empty(f"No lessons for you on the ski sheet from {span(first, last)}.",
@@ -428,4 +557,4 @@ def _my_days(ctx: ui.Context, lessons: pd.DataFrame, me: str, today: date, first
     for day, part in rows.groupby(rows["day"].map(lambda d: pd.Timestamp(d).date()), sort=True):
         ui.subsection(ui.keep_together(f"{day_label(day, today)} · {ui.plural(len(part), 'lesson')}"))
         _own_line(own_time_off(part, ctx.by_id, ctx.snap.events, ctx.plans, me, day))
-        st.markdown(cards_html(part, ctx.by_id, day_label(day, today), me), unsafe_allow_html=True)
+        st.markdown(cards_html(part, ctx.by_id, day_label(day, today), me, find=find), unsafe_allow_html=True)

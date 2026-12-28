@@ -11,7 +11,9 @@ lessons.
   "draft" when every instructor on it comes from a draft (planning.drafts_on), else "". A draft swap counts only
   when the instructor it replaces is on time off then: otherwise published plans still have them on it.
 - `day_lines(lessons, first, last)` and `line_words(line)`: one line per day with a lesson that needs an
-  instructor, soonest first ("Thu Dec 31 · 3 lessons need an instructor · AM 2, PM 1 · DV 1").
+  instructor, soonest first ("Thu Dec 31 · 3 lessons need an instructor · AM 2, PM 1 · Deer Valley 1").
+- `type_words(section, booked)` and `lesson_words(row, booked)`: a lesson's type in plain words ("Private lesson",
+  "Group lesson · 3 participants", "Equipment lesson"), for Ski lessons and the ski Day board; never a discipline.
 - `salesforce_start(ev, snap)` and `salesforce_line(ev, snap)`: when Salesforce has a sheet lesson at another time,
   that time ("Salesforce says 12:30 PM."), for Details only. Every page shows the sheet's time (owner, Dec 23,
   2026; sources/ski.lesson_window), and the Audit keeps showing both as a check.
@@ -177,6 +179,50 @@ def lesson_type_of(row: dict, title: str) -> str:
         return kind
     head = title.split(" · ")[0].lower()
     return next((word for key, word in _TYPE_WORDS if key in head), "")
+
+
+# A section of the ski sheet (C.SKI_SECTIONS) in plain words, as the ski team says it (owner, Dec 27, 2026: the
+# defaults of Wave 22's question 1). A session is a group lesson; the rest are a private lesson or an equipment one.
+SECTION_WORDS = {"single": "Private lesson", "priority booking": "Private lesson", "equipment": "Equipment lesson",
+                 "session": "Group lesson"}
+# A sheet lesson with no section says its type (C.SKI_LESSON_TYPES) instead, as the TV board does.
+TYPE_WORDS = {"ski": "Ski lesson", "snowboard": "Snowboard lesson", "equipment": "Equipment lesson",
+              "session": "Group lesson"}
+
+
+def _count(value) -> int | None:
+    """A whole count of 1 or more from a booked column ('3', 3, 3.0), else None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        n = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return int(n) if n == n and n >= 1 and n == int(n) else None
+
+
+def type_words(section, booked=None) -> str:
+    """A ski sheet section in plain words: "Single" and "Priority Booking" read "Private lesson", "Equipment"
+    "Equipment lesson", "Session" "Group lesson · 3 participants" (with the count when the lesson has one, `booked`,
+    else "Group lesson"). Any other section stays as it is; "" for none. Never a discipline or a support need."""
+    text = str(section or "").strip()
+    if not text or text.casefold() == "nan":
+        return ""
+    words = SECTION_WORDS.get(text.casefold())
+    if words is None:
+        return text
+    n = _count(booked) if text.casefold() == "session" else None
+    return f"{words} · {n} participant{'' if n == 1 else 's'}" if n else words
+
+
+def lesson_words(row: dict, booked=None) -> str:
+    """One sheet lesson's type in plain words (a skidays.lessons row, or the sheet's): its section (type_words),
+    else its type ("Ski lesson", "Snowboard lesson"), else "Lesson". What Ski lessons and the ski Day board say."""
+    found = type_words(_text(row, "section"), booked)
+    if found:
+        return found
+    kind = _text(row, "lesson_type")
+    return TYPE_WORDS.get(kind.casefold(), kind) if kind and kind.casefold() != "nan" else "Lesson"
 
 
 def resort_of(row: dict, notes: str) -> str:

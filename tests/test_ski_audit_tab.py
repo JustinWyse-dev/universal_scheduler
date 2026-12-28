@@ -30,8 +30,8 @@ DAY = "2026-12-07"
 FIRST, LAST = date(2026, 12, 7), date(2026, 12, 20)  # the Audit's Next 14 days from Mon Dec 7
 # The Calendar tab shows only once the team's Outlook calendar is connected (programs.ski_calendar_connected): not yet.
 ALL_TABS = ["Audit", "Day", "Week", "Season", "Volunteer shifts", "CE trainings", "Lesson coverage"]
-CONFLICTS = ("AUD-01", "AUD-02", "AUD-04", "AUD-05", "AUD-06", "AUD-07", "AUD-08", "AUD-09")
-CHECKS = ("AUD-03", "AUD-11", "AUD-12")
+CONFLICTS = ("AUD-04", "AUD-05", "AUD-06", "AUD-07", "AUD-08", "AUD-09")
+CHECKS = ("AUD-01", "AUD-02", "AUD-03", "AUD-11", "AUD-12")  # AUD-01 and 02: data checks (owner, Wave 22 question 2)
 
 
 @pytest.fixture(autouse=True)
@@ -226,7 +226,8 @@ def test_a_count_leads_with_its_words_and_a_check_is_never_a_conflict(monkeypatc
         if raw in CHECKS or raw == skiaudit.POSSIBLE_LABEL:
             assert sign == "ⓘ" and "\u26a0" not in o, o
     words = {_raw(o)[0]: o for o in options}
-    assert words["AUD-01"].startswith("\u26a0\ufe0e ") and "Salesforce" in words["AUD-01"]
+    assert words["AUD-01"].startswith("\u24d8 ") and "Salesforce" in words["AUD-01"]  # a quiet check (Wave 22)
+    assert words["AUD-08"].startswith("\u26a0\ufe0e ")
 
 
 def test_the_list_shows_thirty_then_the_rest_and_show_all_clears_a_pick(monkeypatch):
