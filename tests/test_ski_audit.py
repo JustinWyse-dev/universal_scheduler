@@ -250,7 +250,7 @@ def test_the_window_keeps_only_its_days():
 # ---------------------------------------------------------------------------
 def test_aud_01_a_booking_that_belongs_with_no_row_on_the_grid():
     hit = one(run([], [booking()]), "ski_aud_01")
-    assert hit["label"] == "AUD-01" and hit["severity"] == "conflict"
+    assert hit["label"] == "AUD-01" and hit["severity"] == "check"  # a data check (owner, Wave 22 question 2)
     assert hit["fix"].startswith("Add to the day's grid with a checked-off instructor")
     assert hit["sheet_says"] == "Not on the grid" and hit["salesforce_says"].startswith("Registered")
     assert hit["booking_key"].startswith("bk-") and hit["event_id"] == ""
@@ -678,13 +678,12 @@ def test_a_rule_turned_off_takes_the_cant_checks_only_it_needed():
 
 
 def test_severity_comes_from_the_catalog_when_the_audit_runs():
-    assert one(run([row()], []), "ski_aud_02")["severity"] == "conflict"
-    with catalog.using({"ski_aud_02": {"severity": "check"}}):
-        assert one(run([row()], []), "ski_aud_02")["severity"] == "check"
-    assert {r: A.rule_state(r)["severity"] for r in ("ski_aud_03", "ski_aud_11", "ski_aud_12")} == dict.fromkeys(
-        ("ski_aud_03", "ski_aud_11", "ski_aud_12"), "check")
-    assert {A.rule_state(r)["severity"] for r in A.RULES if r not in ("ski_aud_03", "ski_aud_11", "ski_aud_12")} == {
-        "conflict"}
+    assert one(run([row()], []), "ski_aud_02")["severity"] == "check"
+    with catalog.using({"ski_aud_02": {"severity": "conflict"}}):
+        assert one(run([row()], []), "ski_aud_02")["severity"] == "conflict"
+    checks = ("ski_aud_01", "ski_aud_02", "ski_aud_03", "ski_aud_11", "ski_aud_12")  # AUD-01 and 02: Wave 22
+    assert {r: A.rule_state(r)["severity"] for r in checks} == dict.fromkeys(checks, "check")
+    assert {A.rule_state(r)["severity"] for r in A.RULES if r not in checks} == {"conflict"}
 
 
 def test_a_label_is_the_catalogs_when_it_has_one(monkeypatch):

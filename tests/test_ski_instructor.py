@@ -124,10 +124,14 @@ def _blocks(at: AppTest, cls: str) -> str:
     return "".join(m.value for m in at.main.markdown if f"{cls}'" in m.value or f"{cls} " in m.value)
 
 
+def day_buttons(at: AppTest) -> list:
+    """The page's days that need an instructor: a button each, which opens that day (Wave 22)."""
+    return [b for b in at.main.button if str(b.key or "").startswith("rb_skii_day_")]
+
+
 def day_lines(at: AppTest) -> list[str]:
-    """The page's days that need an instructor, each line's words without its mark."""
-    return [plain(x) for x in re.findall(r"No instructor</span><span>(.*?)</span></li>",
-                                         _blocks(at, "rb-skii-days"), flags=re.S)]
+    """The page's days that need an instructor, each line's words (its button's label)."""
+    return [plain(b.label) for b in day_buttons(at)]
 
 
 def requests(at: AppTest) -> list[str]:
@@ -135,8 +139,9 @@ def requests(at: AppTest) -> list[str]:
 
 
 def cards(at: AppTest) -> list[str]:
-    return [plain(x) for x in re.findall(r"<li class='rb-card[^']*'>(.*?)</li>", _blocks(at, "rb-skii-cards"),
-                                         flags=re.S)]
+    """The Lessons' cards (never the next lesson's, on top: Wave 22)."""
+    blocks = "".join(m.value for m in at.main.markdown if "rb-skii-cards" in m.value and "rb-skii-next" not in m.value)
+    return [plain(x) for x in re.findall(r"<li class='rb-card[^']*'>(.*?)</li>", blocks, flags=re.S)]
 
 
 def everything(node) -> str:
@@ -219,8 +224,8 @@ def test_its_days_that_need_an_instructor_are_the_tv_boards(monkeypatch, tmp_pat
     at = open_page(monkeypatch, tmp_path, role="Staff member")
     assert errors(at) == []
     assert day_lines(at) == want
-    block = _blocks(at, "rb-skii-days")
-    assert block.count("rb-st rb-st-no_instructor") == len(want) and "\u2715" in block
+    block = " ".join(m.value for m in at.main.markdown if "rb-skii-days-head" in m.value)
+    assert block.count("rb-st rb-st-no_instructor") == 1 and "\u2715" in block  # the red mark, once over them
     assert "red day" not in " ".join(m.value for m in at.main.markdown).lower()
 
 
@@ -234,11 +239,11 @@ def test_shifts_to_pick_up_are_the_open_requests_with_no_sub(monkeypatch, tmp_pa
     at = open_page(monkeypatch, tmp_path, role="Staff member")
     assert errors(at) == []
     assert requests(at) == [page.request_words(r) for r in want.to_dict("records")] == \
-        ["Sat Dec 12 · AM · Single", "Sat Dec 19 · AM · Single"]
+        ["Sat Dec 12 · morning · private lesson", "Sat Dec 19 · morning · private lesson"]
     said = " ".join(m.value for m in at.main.markdown)
     assert page.PICK_UP in said
     assert [e.proto.url for e in at.main.get("link_button")] == [SHEET_URL]
-    assert not at.main.button  # nothing to press: the sheet is where a shift is picked up
+    assert at.main.button == day_buttons(at)  # nothing else to press: the sheet is where a shift is picked up
     names = set(snap.staff.loc[snap.staff["staff_id"].isin(set(coverage["staff_id"]) | set(coverage["sub_staff_id"])),
                                "name"])
     assert names and not any(part in " ".join(requests(at)) for n in names for part in n.split())
@@ -257,13 +262,13 @@ def test_everyone_by_default_and_my_days_only_mine(monkeypatch, tmp_path):
     shown = cards(at)
     assert len(shown) == len(today) > 5
     names = {re.search(r"Teaching: (.*?) Participant", c).group(1) for c in shown if "Teaching: " in c}
-    assert len(names) > 3 and "Glen Glissade" in names
+    assert len(names) > 3 and not any("Glen Glissade" in c for c in shown)  # never their own name (Wave 22)
     assert at.selectbox(key=page.DAY_KEY).value == MON
     at.toggle(key=page.MINE_KEY).set_value(True).run()
     assert errors(at) == []
     mine = cards(at)
     assert len(mine) == len(teaching(lessons, GLEN, MON, LAST)) > len(today[today["staff"].map(lambda s: GLEN in s)])
-    assert all("Teaching: Glen Glissade" in c for c in mine)
+    assert not any("Glen Glissade" in c for c in mine)  # their own cards name who else teaches, never them
     assert not at.main.selectbox  # My days runs over the posted window: no day to pick
 
 
@@ -281,7 +286,7 @@ def test_with_sign_in_on_me_in_the_address_is_ignored(monkeypatch, tmp_path):
     at.toggle(key=page.MINE_KEY).set_value(True).run()
     mine = cards(at)
     assert len(mine) == len(teaching(sample_lessons(drafts=False), FERN, MON, LAST)) > 0
-    assert all("Teaching: Fern Cornice" in c and "Glen Glissade" not in c for c in mine)
+    assert all("Fern Cornice" not in c and "Glen Glissade" not in c for c in mine)
 
 
 def test_someone_roundup_cant_match_gets_the_words_where_my_days_would_be(monkeypatch, tmp_path):
@@ -336,7 +341,10 @@ def test_nothing_on_it_writes(monkeypatch, tmp_path):
     at = open_page(monkeypatch, tmp_path, query={"me": GLEN})
     at.selectbox(key=page.DAY_KEY).set_value(MON + timedelta(days=1)).run()
     at.toggle(key=page.MINE_KEY).set_value(True).run()
-    assert errors(at) == [] and not at.main.button
+    assert errors(at) == [] and at.main.button == day_buttons(at)  # only the days, which open a day
+    at.toggle(key=page.MINE_KEY).set_value(False).run()
+    day_buttons(at)[0].click().run()
+    assert errors(at) == []
     assert (db.version(), len(db.rows("audit_log"))) == before
 
 
@@ -429,7 +437,7 @@ def test_day_15_or_later_never_shows(monkeypatch, tmp_path, seeded):
         assert "Y.Q." not in shown and "Z.Q." not in shown, day
     at.toggle(key=page.MINE_KEY).set_value(True).run()
     mine = " ".join(cards(at))
-    assert "Glen Glissade" in mine and "Y.Q." not in mine and "Dec 21" not in everything(at.main)
+    assert mine and "Y.Q." not in mine and "Dec 21" not in everything(at.main)
 
 
 def test_it_never_shows_a_discipline_an_appointment_number_or_a_volunteers_name(monkeypatch, tmp_path, seeded):
@@ -482,8 +490,8 @@ def test_its_controls_are_tap_sized_and_its_words_wrap_between_words():
 
 def test_a_request_says_its_day_half_resort_and_section_only():
     row = {"day": date(2026, 12, 13), "half": "", "resort": "PCM", "section": "Single"}
-    assert page.request_words(row) == "Sun Dec 13 · All day · Offsite at Park City Mountain · Single"
-    assert page.request_words({**row, "half": "PM", "resort": ""}) == "Sun Dec 13 · PM · Single"
+    assert page.request_words(row) == "Sun Dec 13 · all day · Park City Mountain · private lesson"
+    assert page.request_words({**row, "half": "PM", "resort": ""}) == "Sun Dec 13 · afternoon · private lesson"
 
 
 def test_a_card_counts_an_instructor_on_time_off_and_never_names_them():
@@ -492,7 +500,7 @@ def test_a_card_counts_an_instructor_on_time_off_and_never_names_them():
            "staff": ["pat-ember", "sky-larch"], "instructor": "Pat Ember, Sky Larch", skidays.NEED: "",
            "discipline": DISCIPLINE, "pkey": APPOINTMENT, "hoc": HOC}
     out = plain(page.card_html(row, {"away": ["sky-larch"]}))
-    assert out == "1:00 PM–3:00 PM Ski · Offsite at Deer Valley Teaching: Pat Ember 1 instructor on time off " \
+    assert out == "1:00 PM–3:00 PM Private lesson · Offsite at Deer Valley Teaching: Pat Ember 1 instructor on time off " \
                   "Participants: Q.R. & S.T."
     gone = page.card_html({**row, skidays.NEED: skidays.NONE}, {"away": ["pat-ember", "sky-larch"]})
     assert "rb-skii-none" in gone and "No instructor" in gone and "Pat Ember" not in gone and "Sky Larch" not in gone

@@ -399,6 +399,28 @@ _RES_WHAT = {"horse": "Horse", "room": "Room", "lodge room": "Lodge room", "area
              "vehicle": "Vehicle", "bike fleet": "Bike fleet"}
 _RES_WORDS = {"horse": "horse", "room": "room", "lodge room": "lodge room", "area": "shared area", "vehicle": "vehicle",
               "bike fleet": "bike fleet equipment"}
+# A pending status in Find's words ("Requested", never "Request" alone); any other status says its label.
+_STATUS_WORDS = {"hold": "On hold", "request": "Requested"}
+# The vehicles' own department: a van trip's line names the program it carries, never this ("Vehicle trip", never
+# "Vehicle trip · Equipment").
+_FLEET = C.PROGRAM_DEPARTMENTS.get("TRANSPORT", "Equipment")
+# Which copy of a booking says a time, for "Times differ": the row Find shows (its source), against Salesforce's.
+_SAYS = {"outlook": "the calendar", "ski_schedule": "the ski sheet", "equestrian_schedule": "the session sheet",
+         "school_district": "the school district's list"}
+SALESFORCE = "portal"
+
+
+def times_differ(ev: dict, twins: list[dict]) -> str:
+    """'Times differ: the calendar says 10:00 AM, Salesforce 10:30 AM' for a booking shown once whose Salesforce twin
+    (twins.pairs, folded away) starts at another time; '' when they agree or it has none."""
+    start = pd.Timestamp(ev["start"])
+    theirs = sorted({pd.Timestamp(t["start"]) for t in twins if _text(t.get("source")) == SALESFORCE} - {start})
+    if not theirs:
+        return ""
+    says = _SAYS.get(_text(ev.get("source")), "the calendar")
+    return f"Times differ: {says} says {fmt_time(start)}, Salesforce {' or '.join(fmt_time(s) for s in theirs)}"
+
+
 # How a person's or a thing's bookings are counted, in words.
 _TALLY = (("lesson", "lessons", {"individual lesson", "session", "offering"}),
           ("group", "groups", {"day group", "overnight group", "camp"}),
@@ -572,7 +594,7 @@ def _own(events: pd.DataFrame, viewer: Viewer) -> pd.DataFrame:
 # The columns a search reads (never notes): fewer columns make each search quicker.
 _COLUMNS = ["event_id", "title", "group_name", "program_code", "program", "calendar", "cal", "cals", "department",
             "location", "event_type", "rooms", "vehicles", "equipment", "staff", "start", "end", "all_day", "status",
-            "tags"]
+            "tags", "source"]
 _LISTS = ("rooms", "vehicles", "equipment", "staff", "tags", "cals")
 
 
@@ -634,9 +656,13 @@ class Finder:
     booking. Build one per snapshot and role and keep it: each booking's words are worked out once, so the
     searches after the first are quick."""
 
-    def __init__(self, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, role_view=None):
+    def __init__(self, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, role_view=None, *,
+                 twins: dict[str, list[dict]] | None = None):
         viewer = _viewer(role_view)
         self.viewer = viewer
+        # A booking shown once (ui.Context.fold_ski) -> its Salesforce twins folded away (start, source): a result
+        # says when their times differ (times_differ).
+        self.twins = {str(k): list(v) for k, v in (twins or {}).items() if v}
         self.records = _records(_own(events, viewer))
         self.active = [e for e in self.records if e["status"] != "cancelled"]
         self.staff = staff.to_dict("records") if staff is not None and not staff.empty else []
@@ -741,9 +767,16 @@ class Finder:
         elif planning.is_draft(ev):
             bits.append("Draft")
         elif status in C.PENDING_STATUSES:
-            bits.append(C.STATUSES.get(status, {}).get("label", status.title()))
+            bits.append(_STATUS_WORDS.get(status) or C.STATUSES.get(status, {}).get("label", status.title()))
         bits.append(_span(ev, today, now))
-        where = ", ".join(map(_text, ev["rooms"])) or _text(ev["location"])
+        if ev["event_type"] == "vehicle" and what == f"{kind} · {_FLEET}":
+            what = kind  # the vehicles' own department says nothing: "Vehicle trip", never "Vehicle trip · Equipment"
+        differ = times_differ(ev, self.twins.get(_text(ev["event_id"]), []))
+        if differ:
+            bits.append(differ)
+        # A room by its name on the resources list ("Board Room"), never its id alone.
+        rooms = [self.res_names.get(self.lookup.get(_text(x), ""), "") or _text(x) for x in ev["rooms"]]
+        where = ", ".join(r for r in rooms if r) or _text(ev["location"])
         if where:
             bits.append(where)
         # A vehicle by its name ("Bus 05", never "B05" alone: words.vehicle), equipment by the resources list's.
@@ -751,8 +784,9 @@ class Finder:
                + [self.res_names.get(_text(x)) or _text(x) for x in ev["equipment"]])
         if kit:
             bits.append(", ".join(kit))
+        # Volunteers are never listed here, nor the person searching: their own results never end with their name.
         crew = [people.short_name(self.names[s]) for s in map(str, ev["staff"])
-                if self.names.get(s) and s not in self.vols]  # volunteers are never listed here
+                if self.names.get(s) and s not in self.vols and not self._me(s)]
         if crew:
             bits.append(_and(crew) if len(crew) <= 2 else f"{crew[0]}, {crew[1]} and {len(crew) - 2} more")
         if title.startswith(f"{kind} · "):  # "Group facilitator shift · Sample Retreat": its line says the kind

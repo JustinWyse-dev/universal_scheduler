@@ -57,6 +57,10 @@ _CSS = f"""
 /* An example too long for a phone wraps between words instead of ending in "…". */
 .st-key-rb_find_examples button * {{ white-space:normal !important; overflow:visible !important;
   text-overflow:clip !important; }}
+/* The focus ring goes round the whole box: on the input alone its sides covered the search icon on a phone. */
+.st-key-find_q input:focus-visible {{ outline:none !important; }}
+.st-key-find_q [data-testid="stTextInputRootElement"]:has(input:focus-visible) {{ outline:3px solid var(--rb-link) !important;
+  outline-offset:2px; }}
 </style>
 """
 # The box has the focus when the page opens (unless you're already typing somewhere else), once per visit.
@@ -102,9 +106,22 @@ def _finder(ctx: ui.Context, viewer: search.Viewer) -> search.Finder:
     # (Not a Finder of this code: the app reloaded new code, roundup/code_reload.py, so make a new one.)
     if held and held[0] == viewer and held[1] is ctx.snap.events and isinstance(held[2], search.Finder):
         return held[2]
-    finder = search.Finder(ctx.fold_ski(ctx.snap.events), ctx.snap.staff, ctx.snap.resources, viewer)
+    finder = search.Finder(ctx.fold_ski(ctx.snap.events), ctx.snap.staff, ctx.snap.resources, viewer,
+                           twins=twins_of(ctx))
     st.session_state[FINDER] = (viewer, ctx.snap.events, finder)
     return finder
+
+
+def twins_of(ctx: ui.Context) -> dict[str, list[dict]]:
+    """Each booking Find shows once (ui.Context.fold_ski) -> its Salesforce twins folded away, each with its start
+    and source: a result says when their times differ (search.times_differ)."""
+    out = {}
+    for kept, hidden in ctx.twin_pairs.items():
+        found = [{"start": ctx.by_id[h]["start"], "source": ctx.by_id[h].get("source", "")}
+                 for h in hidden if h in ctx.by_id]
+        if found:
+            out[str(kept)] = found
+    return out
 
 
 @st.fragment
@@ -290,14 +307,18 @@ def _what_you_find(viewer: search.Viewer, hint: str) -> None:
 def _nothing(query: str, viewer: search.Viewer, examples: list[str], hint: str) -> None:
     st.markdown(f"<div class='rb-empty-state'>{icons.icon('info')}<span>Nothing matches "
                 f"“{html.escape(query)}”.</span>{barncat.spot('find_nothing')}</div>", unsafe_allow_html=True)
+    personal = viewer.role in search.PERSONAL
     if search.has_initials(query):
         tips = "Riders and participants are never searched. Try the instructor, the horse or the program instead."
+    elif personal:  # they find no colleague by design, so "Check the spelling" would only mislead
+        tips = f"Try fewer words, or a day: \"tomorrow\", \"Saturday\" or {hint}."
     else:
         tips = ("Check the spelling, or try fewer words or the start of a name (\"scou\" finds Scout). "
                 f"A day works too: \"tomorrow\", \"Saturday\" or {hint}.")
-    if viewer.role in search.PERSONAL:
-        tips += " " + _personal_tip(viewer)
-    free = viewer.role != "Volunteer" and ui.PAGES.get("needs") is not None  # a volunteer's menu has no Open needs
+    if personal:
+        tips = _personal_tip(viewer) + " " + tips
+    # Who's free is for the roles that plan: a staff member or a volunteer can't assign anyone (owner, Dec 27, 2026).
+    free = not personal and ui.PAGES.get("needs") is not None
     if free:
         tips += " Looking for who could cover? Type “free” and a day: “free Saturday”."
     st.caption(tips)

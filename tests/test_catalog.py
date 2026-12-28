@@ -162,7 +162,8 @@ def test_config_reads_its_ski_numbers_from_the_catalog():
 def test_every_ski_check_has_its_label_source_approver_and_severity():
     labels = {f"ski_aud_{i:02d}": f"AUD-{i:02d}" for i in range(1, 13)} | {
         f"ski_pref_{i:02d}": f"SKI-PREF-{i:02d}" for i in (1, 2, 3)}
-    conflict = {f"ski_aud_{i:02d}" for i in (1, 2, 4, 5, 6, 7, 8, 9, 10)} | {
+    # AUD-01 and AUD-02 are data checks for the ski program manager (owner, Dec 27, 2026: Wave 22 question 2).
+    conflict = {f"ski_aud_{i:02d}" for i in (4, 5, 6, 7, 8, 9, 10)} | {
         "ski_available", "ski_checked_off", "ski_one_lesson_per_half"}
     for rid in SKI_IDS:
         r = catalog.rule(rid)

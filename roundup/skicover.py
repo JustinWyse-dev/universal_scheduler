@@ -66,6 +66,10 @@ ON_TIME_OFF = "on time off"
 BOOKED_ELSEWHERE = "booked elsewhere that day"
 SUB_WORDS = "Approved for a sub: update the sheet."
 DV_WORDS = "Changing this instructor means a call to Deer Valley."
+# Someone on the Call list isn't on that day's grid: what to do before they teach it, beside their name on Who could
+# cover and in the Assign check's fix for them (views/ski_cover.pick_problems), the same words in both places.
+CALL_FIRST = "Call first, then add them to the ski sheet's grid"
+NOT_ON_GRID = "isn't on that day's grid."  # AUD-09's words for someone off the day's grid, after their name
 HALF_WORDS = {"AM": "morning", "PM": "afternoon"}
 UNKNOWN = "unknown"  # a can't-check problem's severity (the neutral Unknown style, ?)
 
@@ -457,8 +461,12 @@ def _counts(lessons: pd.DataFrame, first: date, last: date) -> dict[str, tuple[i
 
 
 def week_words(equipment_lessons: int, lessons: int) -> str:
-    """'1 equipment lesson · 4 lessons this week'."""
-    return f"{_plural(equipment_lessons, 'equipment lesson')} · {_plural(lessons, 'lesson')} this week"
+    """'1 equipment lesson · 4 lessons this week', '4 lessons this week' (no equipment lesson: never a "0"), 'no
+    lessons this week' (G22: no zero counts on a cover card)."""
+    if not lessons and not equipment_lessons:
+        return "no lessons this week"
+    week = f"{_plural(lessons, 'lesson')} this week"
+    return f"{_plural(equipment_lessons, 'equipment lesson')} · {week}" if equipment_lessons else week
 
 
 def _resorts(idx: _Index, sid: str, day: date, eid: str) -> set[str]:
@@ -651,7 +659,7 @@ def _must(row, events: pd.DataFrame, staff: pd.DataFrame | None, ski: Inputs | N
                 if sid in away or _off_then(idx, sid, spec) or any(not _text(q.get("sub_staff_id")) for q in asked):
                     out.append((sid, _problem("ski_aud_09", f"{who} is on time off then.")))
                 elif sid not in idx.grid.get(day, set()):
-                    out.append((sid, _problem("ski_aud_09", f"{who} isn't on that day's grid.")))
+                    out.append((sid, _problem("ski_aud_09", f"{who} {NOT_ON_GRID}")))
                 if any(_text(q.get("sub_staff_id")) for q in asked):
                     out.append((sid, _problem("ski_aud_09", SUB_WORDS)))
             if _on("ski_one_lesson_per_half"):

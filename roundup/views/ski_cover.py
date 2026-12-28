@@ -140,8 +140,9 @@ def pick_problems(ctx: ui.Context, ev, staff_id: str, instead: str = "",
             continue  # the staff rules' own time-off hit says it
         words = f"{name} has an approved cover request then." if p.words == skicover.SUB_WORDS else p.words
         rule = getattr(catalog.rule(p.rule), "name", "") or p.label
-        out.append(rules.Violation(p.rule, rule, day, (eid,), name, words, PICK_FIX.get(p.rule, ""),
-                                   severity=p.severity))
+        # Off the day's grid (the Call list's people): the words Who could cover says beside their name.
+        fix = f"{skicover.CALL_FIRST}." if words.endswith(skicover.NOT_ON_GRID) else PICK_FIX.get(p.rule, "")
+        out.append(rules.Violation(p.rule, rule, day, (eid,), name, words, fix, severity=p.severity))
     return rules.violations_frame(out)
 
 
@@ -332,6 +333,22 @@ def _pick_in_pop_up(event_id: str, replaces: str, why: str, staff_id: str) -> No
     fill.open_fill(event_id, "staff", replaces, why, pick=staff_id)
 
 
+CALL_FIRST_HTML = "<div class='rb-todo-meta rb-call-first'>{icon}<span>{words}</span></div>"
+
+
+def person_words(p: dict, levels: dict | None, *, brief: bool = False, call: bool = False) -> str:
+    """One person on Who could cover (views/needs.person_html; `brief` for a role that doesn't plan), and for someone
+    on the Call list "Call first, then add them to the ski sheet's grid" under their name: the words the Assign
+    check says for them too (pick_problems), so nobody Assign would flag is listed without them."""
+    from . import needs as needs_view
+    text = needs_view.person_html(p, levels, brief)
+    if not call:
+        return text
+    line = CALL_FIRST_HTML.format(icon=icons.icon("info"), words=html.escape(skicover.CALL_FIRST))
+    head, sep, tail = text.rpartition("</div></div>")  # inside the row's words, after its last line
+    return f"{head}{line}{sep}{tail}" if sep else text + line
+
+
 def _to_come(ctx: ui.Context, ev) -> bool:
     return ev is not None and pd.Timestamp(ev["start"]) >= pd.Timestamp(ui.today(ctx))
 
@@ -380,14 +397,17 @@ def panel(ctx: ui.Context, spec: dict | None, ev=None, *, key: str = "cover", he
         best = everyone[0]["staff_id"]  # the first of the lists, as fixes.rank_people has them: "Best fit"
         for name in skicover.LISTS:
             found = getattr(cover, name)
+            if not found:  # a list with nobody on it isn't drawn: no "0 people" on the cards (G22)
+                continue
             st.markdown(_head(LIST_WORDS[name], len(found))
                         + f"<div class='rb-fix'>{html.escape(LIST_HELP[name])}</div>", unsafe_allow_html=True)
-            if not found:
-                st.markdown("<div class='rb-muted'>No one.</div>", unsafe_allow_html=True)
+            call = name == "call_list"
             for p in found:
-                needs_view._person_row({**p, "hand": p["staff_id"] in up, "best": p["staff_id"] == best}, key,
-                                       ctx.levels, assign_here, title, brief=not can,
-                                       under=under if assign_here is not None else None)
+                row = {**p, "hand": p["staff_id"] in up, "best": p["staff_id"] == best}
+                needs_view._person_row(row, key, ctx.levels, assign_here, title, brief=False,
+                                       under=under if assign_here is not None else None,
+                                       row_html=lambda r, call=call: person_words(r, ctx.levels, brief=not can,
+                                                                                 call=call))
     if sheet and form and can and st.session_state.get(f"{form}-open"):
         assign.assign_form(ctx, _eid(ev), "staff", key=form, replaces=replaces, heading=False)
     _same_half(ctx, spec)
