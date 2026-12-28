@@ -914,6 +914,9 @@ def test_to_do_links_open_the_right_tab(monkeypatch):
                             ("needs", "Volunteers", "volunteers"), ("needs", "Who's free", "free")):
         at = run_page(monkeypatch, page, PM, {"tab": word})
         assert errors(at) == []
+        # A tab may carry its count ("Drafts (1)", "To approve (3)").
         assert [t for t in _opens_on(at) if t == tab or t.startswith(f"{tab} (")], (tab, _opens_on(at))
-        if page != "assign":  # Assignments opens on its drafts when it has some, else on Your changes
+        # Assignments opens on its drafts when it has some, else on Your changes; Team availability's To approve is
+        # its first tab (Wave 18), so it opens there anyway.
+        if page not in ("assign", "team"):
             assert tab not in _opens_on(run_page(monkeypatch, page, PM))
