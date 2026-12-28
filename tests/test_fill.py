@@ -98,6 +98,30 @@ def _assign_state(ev: dict, need: dict, page: str, **more) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Lodge & operations: another room or vehicle only
+# ---------------------------------------------------------------------------
+def test_lodge_fills_a_double_booked_vehicle_and_never_a_lesson_that_needs_an_instructor():
+    lodge = "Lodge & operations"
+    db = store.Store.open("sample")
+    snap, violations, attention, plans = ui.load_planned("sample", lodge, db)
+    sat = date(2026, 12, 12)  # Bus 05 is double-booked that morning
+    ctx = ui.Context(snap, violations, attention, ui.View(role=lodge), sat, db, plans, db.version())
+    assert fill.places_only(ctx)
+    bus = violations[violations["rule_id"] == "vehicle_double_booked"]
+    bus = bus[bus["date"].apply(lambda d: pd.Timestamp(d).date()) == sat]
+    trips = [ctx.by_id[i] for i in bus.iloc[0]["event_ids"]]
+    assert any(fill.fillable(ctx, t) for t in trips)
+    for t in trips:
+        assert {n["kind"] for n in fill.needs_here(ctx, t)} <= {"vehicle", "room"}
+    pm = _planned()
+    lessons = [e for e in snap.events.sort_values("start").to_dict("records")
+               if pd.Timestamp(e["start"]).date() >= sat and fill.fillable(pm, e)
+               and any(n["kind"] == "instructor" for n in fill.needs_here(pm, e))]
+    assert lessons, "the sample has a lesson from Dec 12 on that needs an instructor"
+    assert not fill.fillable(ctx, lessons[0])
+
+
+# ---------------------------------------------------------------------------
 # Details: a button per need, worded by it, opening the pop-up on it
 # ---------------------------------------------------------------------------
 def test_details_offer_a_button_per_need_worded_by_it_that_opens_the_pop_up_on_it(monkeypatch):

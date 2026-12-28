@@ -1,16 +1,39 @@
-"""Vehicles & rooms: a timeline of vehicles and rooms, with anything double-booked highlighted, and the shared
-equipment pools (adaptive bikes, fat tire bikes) against what the programs on at once need."""
+"""Vehicles & rooms: what to fix this week first, "Is it free?" answered in a sentence, then the day by hour.
+
+From the top:
+
+- To fix this week (N): the same items, in the same order, as Lodge & operations' Fix first on Home (fixfirst.items
+  with scope LODGE: a double-booked vehicle or room, a booking in a closed room), for each day from today to Sunday
+  (counts.this_week), without Home's numbers and pins. Each a card: the headline, the clash drawn (clash_view.strip),
+  then, for a role that may (store right "assignments", or "places": Lodge & operations, owner question 7's default),
+  "Find another vehicle" or "Find another room" on the booking that gives way (Fill this booking, views/fill.py, in
+  places' order) and "Change this booking" where edit.can_change allows; everyone else reads "Lodge & operations
+  fixes these".
+- Is it free?: a vehicle or room by name, or a kind ("Any 12-seat van", "Any room at The Ranch"), a day, From and To
+  on the quarter hour, and the answer in one sentence (places.free_sentence), with a way to see that day below.
+- The day by hour: a row per room, lodge room and vehicle with something that day (resday.lanes), drawn as Lodge's
+  Home draws it (lodge_home.grid_html): in use quiet grey, a double-booked overlap dashed in the conflict colors, a
+  closure grey hatching with its reason ("Closed: floor refinishing"); never a red fill (red means No instructor).
+  Then what is free all day. On a phone, a list.
+- Lodge turnovers: one line per day in the next two weeks with more rooms turning over than housekeeping can turn
+  (ⓘ, a check), opening its stays in Details.
+- Folded at the end: every booking by date (a table), shared equipment, every vehicle and room Roundup knows about.
+
+Group reservations sees rooms first (Is it free? and the day open on rooms). Reads every team's bookings: a van
+booked by another team isn't free. Writes nothing itself: a move is Fill this booking's (Store.move_place).
+"""
 from __future__ import annotations
 
 import html
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 import streamlit as st
 
-from .. import catalog
+from .. import catalog, clash, fixes, fixfirst, groupsplan, icons, places, resday, rules, rulesettings, todo, ui
+from .. import counts as counts_mod
 from .. import help as page_help
-from .. import rules, theme, ui
+from . import clash_view, day_panel, edit, fill, lodge_home
 
 _TYPE_LABELS = {"vehicle": "Vehicles", "room": "Bookable rooms", "lodge room": "Lodge rooms",
                 "area": "Shared areas", "horse": "Horses", "bike fleet": "Bike fleets"}
@@ -19,6 +42,7 @@ CLASH = "⚠︎ Double-booked"
 # closed, and a booking in the room then says so (rule room_closed).
 CLOSED = "Closed"
 IN_CLOSED = "⚠︎ In a closed room"
+BOOKED = "Booked"
 PAGE = "resources"
 # A vehicle, room or horse with two bookings at once. Other resource hits (a booking in a closed room, bike sharing,
 # the equipment pools, the arena's horse limit, lodge turnovers) are things to check, never called double-bookings.
@@ -34,7 +58,52 @@ RULE_TYPES = {"vehicle_double_booked": "vehicle", "room_double_booked": "room", 
               "horse_unavailable": "horse", "horse_work_limit": "horse", "bike_sharing": "bike fleet",
               "equipment_pool": "bike fleet"}
 
+FIX_HEAD = "To fix this week"
+NOTHING_TO_FIX = "✓ Nothing double-booked or in a closed room this week."
+LODGE_FIXES = "Lodge & operations fixes these"
+NOTHING_DOUBLE = "✓ Nothing is double-booked."  # the day by hour, when no lane that day has two bookings at once
+LODGE = "Lodge & operations"
+WARN, INFO = "⚠︎", "ⓘ"
+# What the day by hour (and the table of every booking) shows, and the kinds of resource each choice means.
+SHOW = ("Everything", "Rooms", "Lodge rooms", "Vehicles")
+SHOW_TYPES = {"Everything": ("room", "lodge room", "vehicle", "area"), "Rooms": ("room", "area"),
+              "Lodge rooms": ("lodge room",), "Vehicles": ("vehicle",)}
+NONE_BOOKED = {"Everything": "Nothing is booked on this day.", "Rooms": "No room is booked on this day.",
+               "Lodge rooms": "No lodge room is booked on this day.", "Vehicles": "No vehicle is booked on this day."}
+ROOMS_FIRST = ("Group reservations",)   # the roles that see rooms first (tailored)
+LANES_SHOWN = 12                        # lanes drawn before the rest fold under one line
+MORE_KEY = "_rb_res_more"               # session: the days whose folded lanes are shown
+TURNOVER_DAYS = 14                      # Lodge turnovers looks this far ahead, as Lodge's Turnovers tab does
+FIRST_HOUR, LAST_HOUR = 6, 22           # Is it free?'s From and To run from 6:00 AM to 10:00 PM
+KEY_LINE = f"{WARN} dashed: double-booked · hatched: closed, with why · grey: in use · navy line: now"
 
+# The day by hour's own looks over Lodge's grid (no "<" anywhere: Streamlit drops a style block that has one). A bar in
+# use is a quiet grey whatever its booking's status or calendar; a closure grey hatching; a double-booked overlap is
+# lodge_home's dashed box in the conflict colors. Never the No instructor fill: red means a lesson with nobody to teach.
+DAY_CSS = """
+.rb-res-day .rb-lg-bar { --bar:var(--rb-muted); --fill:var(--rb-surface); --text:var(--rb-ink);
+  background:var(--rb-surface) !important; color:var(--rb-ink) !important; border:1px solid var(--rb-muted) !important;
+  border-left:4px solid var(--rb-muted) !important; }
+.rb-res-day .rb-lg-bar.rb-lg-closed { background:repeating-linear-gradient(135deg, var(--rb-grid) 0 .3rem,
+  transparent .3rem .6rem) !important; border:1px solid var(--rb-muted) !important; }
+.rb-res-fix-head { font-weight:700; margin:0 0 .1rem 0; line-height:1.35; }
+.rb-res-fix-what { margin:0 0 .25rem 0; line-height:1.4; }
+.rb-res-mark { color:var(--st-conflict-text); }
+p.rb-res-answer { font-size:1.02rem; font-weight:600; margin:.2rem 0 .4rem 0; line-height:1.45; }
+p.rb-res-quiet { color:var(--rb-muted); margin:.1rem 0 .3rem 0; }
+.rb-res-list-head { font-weight:700; margin:.5rem 0 0 0; }
+.rb-res-list-line { color:var(--rb-muted); font-size:.88rem; margin:0 0 .1rem 0; }
+.st-key-rb_res_day_list [data-testid="stBaseButton-tertiary"],
+.st-key-rb_res_turnovers [data-testid="stBaseButton-tertiary"] { justify-content:flex-start !important;
+  text-align:left; padding-left:0 !important; }
+.st-key-rb_res_day_list [data-testid="stBaseButton-tertiary"] p,
+.st-key-rb_res_turnovers [data-testid="stBaseButton-tertiary"] p { text-align:left; }
+"""
+
+
+# ---------------------------------------------------------------------------
+# Which bookings hold which resource (resday reads this too)
+# ---------------------------------------------------------------------------
 def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> pd.DataFrame:
     res = resources[resources["resource_type"].isin(types)]
     lookup = rules.resource_lookup(res)
@@ -50,29 +119,12 @@ def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -
     return pd.DataFrame(rows)
 
 
-def _default_types(present: list[str]) -> list[str]:
-    return [t for t in ("vehicle", "room", "lodge room") if t in present]
-
-
-def _show_defaults(present: list[str]) -> None:
-    st.session_state["res_types"] = _default_types(present)
-
-
-def _four_weeks(first, hi):
-    """The last day "Look 4 weeks ahead" shows."""
-    return min(hi, first + timedelta(days=27))
-
-
-def _look_further(first, hi) -> None:
-    st.session_state["res_dates"] = (first, _four_weeks(first, hi))
-
-
 def split_hits(hits: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(double-bookings, other things to check) among the resource hits, for what Show picks. A double-booking
+    """(double-bookings, other things to check) among the resource hits, for the kinds shown. A double-booking
     (and a booking in a closed room) is about the vehicle, room or horse it names; any other hit about what its
-    rule concerns (RULE_TYPES: a
-    lodge turnover is about lodge rooms, the arena's limit and a horse's days about horses, bike sharing and
-    the equipment pools about bike fleets). A hit about a kind of thing Show leaves out is left out too."""
+    rule concerns (RULE_TYPES: a lodge turnover is about lodge rooms, the arena's limit and a horse's days about
+    horses, bike sharing and the equipment pools about bike fleets). A hit about a kind of thing not shown is left
+    out too."""
     if hits.empty:
         return hits, hits
     named = {**dict(zip(resources["resource_id"], resources["resource_type"])),
@@ -83,130 +135,6 @@ def split_hits(hits: pd.DataFrame, resources: pd.DataFrame, types: list[str]) ->
     # A rule Roundup doesn't know the kind of yet is never hidden.
     shown = pd.Series([kind is None or kind in types for kind in about], index=hits.index, dtype=bool)
     return hits[shown & double], hits[shown & ~double]
-
-
-def listed_on_conflicts(hits: pd.DataFrame, scoped: pd.DataFrame) -> int:
-    """How many of these hits the role's own Conflicts page lists (ui.Context.scoped_violations): for
-    every role but Leadership, only its own."""
-    if hits.empty or scoped.empty:
-        return 0
-    return int(hits["key"].isin(set(scoped["key"])).sum())
-
-
-def _answer(n_total: int, n_used: int, n_double: int, n_check: int, first, last, below: bool = True,
-            lists: bool = False) -> str:
-    """The answer under "Is it free?": how many are free the whole time, and what is double-booked or worth a
-    check. below: the page lists them under it (else they're on Conflicts); lists: bookings are a table."""
-    free = n_total - n_used
-    span = f"{'on' if first == last else 'from'} {page_help.dates(first, last)}"
-    rest = "times not listed below are free" if lists else "a gap in its row below is free time"
-    text = (f"{free} of {n_total} {'is' if free == 1 else 'are'} free the whole time {span}"
-            + (f"; for the rest, {rest}." if n_used else "."))
-    where = ", below" if below else " on Conflicts"
-    if n_double:
-        todo = f"{ui.plural(n_double, 'double-booking')} to fix"
-        if n_check:
-            todo += f" and {ui.plural(n_check, 'other thing')} to check"
-        return page_help.answer(f"{text} {todo}{where}.", ok=False)
-    if n_check:
-        return page_help.answer(f"{text} Nothing is double-booked; {ui.plural(n_check, 'other thing')} to check"
-                                f"{where}.", ok=False)
-    return page_help.answer(f"{text} Nothing is double-booked.", ok=True)
-
-
-def render(ctx: ui.Context) -> None:
-    page_help.title(PAGE, "Vehicles & rooms")
-    answer = st.container()  # filled once the dates are read, so the answer sits under the question
-    st.caption("Vehicles, bookable rooms and lodge rooms take one booking at a time: two at once means it is "
-               "double-booked. Shared areas (The Hub, Observation Room…) can hold several groups. Horses and bike "
-               "fleets appear once real data exists.")
-    c = st.columns([2, 3])
-    with c[0]:
-        first, last = ui.date_range_input("Dates", ctx, default_days=7, key="res_dates")
-    present = [t for t in _TYPE_LABELS if t in set(ctx.snap.resources["resource_type"])]
-    types = c[1].multiselect("Show", present, default=_default_types(present),
-                             format_func=_TYPE_LABELS.get, key="res_types")
-    if not types:
-        page_help.empty("Nothing is picked to show.", "Pick vehicles, rooms or lodge rooms under Show.")
-        st.button("Show vehicles and rooms", key="res_defaults", on_click=_show_defaults, args=(present,),
-                  icon=":material/restart_alt:")
-        return
-    events = ui.in_range(ctx.snap.events, first, last)  # every team: a van booked by another team isn't free
-    book = _bookings(events, ctx.snap.resources, types)
-
-    v = ctx.violations
-    res_v = v[v["rule_id"].isin(rules.RESOURCE_RULES)] if not v.empty else v
-    res_v = res_v[~res_v["key"].isin(ui.dismissed()) & ~res_v["severity"].isin(rules.QUIET)] \
-        if not res_v.empty else res_v
-    res_v = res_v[(res_v["date"] >= first) & (res_v["date"] <= last)] if not res_v.empty else res_v
-    double, others = split_hits(res_v, ctx.snap.resources, types)
-    clash_pairs = {(s, e) for s, ids in zip(double["subject"], double["event_ids"]) for e in ids} \
-        if not double.empty else set()
-    shut = others[others["rule_id"] == "room_closed"] if not others.empty else others
-    closed_pairs = {(s, e) for s, ids in zip(shut["subject"], shut["event_ids"]) for e in ids} \
-        if not shut.empty else set()
-
-    n_total = int(ctx.snap.resources["resource_type"].isin(types).sum())
-    n_used = book["resource_id"].nunique() if not book.empty else 0
-    n_double, n_check = len(double), len(others)
-    if book.empty:  # nothing is listed below: count only what this role's Conflicts page lists
-        n_double = listed_on_conflicts(double, ctx.scoped_violations)
-        n_check = listed_on_conflicts(others, ctx.scoped_violations)
-    answer.markdown(_answer(n_total, n_used, n_double, n_check, first, last, below=not book.empty,
-                            lists=ui.use_lists()), unsafe_allow_html=True)
-    m = st.columns(3)
-    m[0].metric("Vehicles & rooms in use", n_used)
-    m[1].metric("Bookings", int((~book["closure"]).sum()) if not book.empty else 0)  # a closure is no booking
-    m[2].metric("Double-booked", len(double), help="Times a vehicle or room has two bookings at once")
-    if book.empty:
-        shown = ", ".join(_TYPE_LABELS.get(t, t).lower() for t in types)
-        page_help.empty(f"Nothing is booked {'on' if first == last else 'from'} {page_help.dates(first, last)}.",
-                        f"Every one of these ({shown}) is free then. Look further ahead to find the next booking.")
-        hi = ui.covered_dates(ctx)[1]
-        if last < _four_weeks(first, hi):  # only when it looks further than the dates already picked
-            st.button("Look 4 weeks ahead", key="res_further", on_click=_look_further, args=(first, hi),
-                      icon=":material/date_range:")
-        return
-
-    def booking_word(r) -> str:
-        pair = {(r["Resource"], r["event_id"]), (r["resource_id"], r["event_id"])}
-        if r["closure"]:
-            return CLOSED  # the closure itself, never one side of a double-booking
-        return CLASH if pair & clash_pairs else IN_CLOSED if pair & closed_pairs else "OK"
-
-    book["Booking"] = book.apply(booking_word, axis=1)
-    lo, hi = pd.Timestamp(first), pd.Timestamp(last) + pd.Timedelta(days=1)
-    book["s"] = book["start"].clip(lower=lo)
-    book["e"] = book["end"].clip(upper=hi)
-
-    book = book.sort_values(["Type", "Resource", "start"], kind="stable")
-    # What a phone shows first: which room or vehicle, when, for what, and whether it is double-booked.
-    table = book[["Resource", "When", "Event", "Booking", "Status", "Type", "Department"]]
-    if ui.use_lists():
-        # The same bookings as a table (phones, and "Show schedules as: Lists").
-        ui.section("Bookings")
-        ui.event_table(table, book["event_id"], "res-book", PAGE)
-    else:
-        _chart(book, lo, hi, len(double))
-        with st.expander("All bookings in this range (table)"):
-            ui.event_table(table, book["event_id"], "res-book", PAGE)
-
-    ui.section("Double-booked")
-    if double.empty:
-        st.success("✔︎ No vehicle, room or lodge room is double-booked in this range.")
-    for row in double.to_dict("records"):
-        _hit_card(ctx, row)
-    if not others.empty:
-        ui.section("Other things to check")
-        for row in others.to_dict("records"):
-            _hit_card(ctx, row)
-
-    _pools(ctx, events, first, last)
-
-    with st.expander("Every vehicle and room Roundup knows about"):
-        st.dataframe(known_table(ctx.snap.resources), hide_index=True)
-    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
-    ui.show_details(ctx, PAGE)
 
 
 def known_table(resources: pd.DataFrame) -> pd.DataFrame:
@@ -221,65 +149,427 @@ def known_table(resources: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"Name": names, "Type": kind, "Location": res["location"]}).reset_index(drop=True)
 
 
-def _hit_card(ctx: ui.Context, row: dict) -> None:
-    """One hit: the rule, what happened, what to do, and each booking with its details."""
-    with st.container(border=True):
-        st.markdown(f"<div class='rb-alert'><strong>⚠︎ {html.escape(row['rule'])}</strong>{ui.NBSP}· "
-                    f"{html.escape(ui.keep_together(row['message']))}</div>", unsafe_allow_html=True)
-        if row["recommendation"]:
-            st.markdown(f"**Suggested:** {ui._md(row['recommendation'])}")
-        for eid in row["event_ids"]:
-            ev = ctx.event(eid)
-            if ev is None:
-                continue
-            st.markdown(f"**{ui._md(ev['title'])}** · {ui.when_text(ev)}")
-            with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-                st.button("Details", key=ui.wkey("res-det", row["key"], eid), on_click=ui.open_details,
-                          args=([eid], PAGE), icon=":material/open_in_new:",
-                          help=f"Everything about “{ev['title']}”")
-                ui.name_button(ui.wkey("res-det", row["key"], eid), f"Details: {ev['title']}")
-                if ev["web_link"]:
-                    st.link_button(f"Open in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}",
-                                   ev["web_link"], key=ui.wkey("res-src", row["key"], eid))
+# ---------------------------------------------------------------------------
+# To fix this week
+# ---------------------------------------------------------------------------
+def _now(ctx: ui.Context):
+    """Utah's clock (todo.now_for: the start of the sample's own today when it shows another day)."""
+    return todo.now_for(ctx.snap.mode, ui.today(ctx))
 
 
-def _chart(book: pd.DataFrame, lo: pd.Timestamp, hi: pd.Timestamp, n_double: int) -> None:
-    """Bookings as bars on a row per vehicle or room."""
-    import altair as alt  # loaded when a chart is drawn, not with the app (it takes about a second)
-    k = ui.text_scale()
-    conflict = theme.conflict_colors(ui.is_dark(), ui.settings().contrast)["border"]
-    # OK and double-booked always (the key reads the same every time); a closure and a booking in a closed room only
-    # when the range has one. A conflict is dashed; a closure is a quiet grey bar.
-    colors = {"OK": ui.pal()["heading"], CLASH: conflict, CLOSED: ui.pal()["muted"], IN_CLOSED: conflict}
-    shown = set(book["Booking"])
-    domain = [w for w in colors if w in ("OK", CLASH) or w in shown]
-    calm = f"datum.Booking == 'OK' || datum.Booking == '{CLOSED}'"  # no conflict's outline
-    chart = alt.Chart(book).mark_bar(cornerRadius=3, height=alt.RelativeBandSize(0.7)).encode(
-        x=alt.X("s:T", title=None, scale=alt.Scale(domain=[lo.isoformat(), hi.isoformat()]),
-                axis=alt.Axis(format="%a %b %d", labelAngle=0, tickCount="day")),
-        x2="e:T",
-        y=alt.Y("Resource:N", title=None, sort=alt.SortField("Type"),
-                axis=alt.Axis(labelLimit=round(240 * k), labelOverlap=False)),
-        color=alt.Color("Booking:N", scale=alt.Scale(domain=domain, range=[colors[w] for w in domain]),
-                        legend=alt.Legend(title=None, orient="top")),
-        strokeDash=alt.condition(calm, alt.value([1, 0]), alt.value([4, 2])),
-        # Page-colored edges keep back-to-back bookings in one row visibly separate.
-        stroke=alt.condition(calm, alt.value(ui.pal()["card"]), alt.value(ui.pal()["ink"])),
-        strokeWidth=alt.condition(calm, alt.value(1), alt.value(2)),
-        tooltip=["Resource:N", "Event:N", "When:N", "Status:N", "Department:N", "Booking:N"],
-    ).properties(height=alt.Step(round(28 * k)),
-                 title=alt.TitleParams("Bookings by vehicle and room",
-                                       subtitle="Dashed outline = double-booked"
-                                                + (" or in a closed room" if IN_CLOSED in shown else ""),
-                                       anchor="start"))
-    n_res = book["Resource"].nunique()
-    n_book = int((~book["closure"]).sum())  # a closure is no booking: its bar is counted apart
-    n_shut = len(book) - n_book
-    shut = f" and {n_shut} closure{'s' if n_shut != 1 else ''}" if n_shut else ""
-    st.altair_chart(ui.style_chart(chart), width="stretch",
-                    alt=f"Timeline: {n_book} booking{'s' if n_book != 1 else ''}{shut} on {n_res} vehicle"
-                        f"{'s' if n_res != 1 else ''} and rooms, {n_double} double-booked. The table under the "
-                        "chart lists every booking.")
+def _lodge_items(ctx: ui.Context, day: date) -> list[fixfirst.Item]:
+    """One day's items as Lodge & operations' Fix first on Home lists them (fixfirst.items, scope LODGE: the lodge
+    rules' conflicts Lodge & operations decides, nothing that has ended, each booking once, in its order). For any
+    other role the same hits and order (fixfirst.order), as Lodge & operations sees them."""
+    if fill.places_only(ctx):
+        return fixfirst.items(ctx, day, scope=fixfirst.LODGE)
+    v = ctx.violations
+    if v is None or v.empty:
+        return []
+    v = todo._open_conflicts(v, ui.dismissed())
+    if v.empty:
+        return []
+    v = v[(v["date"].apply(fixfirst._day_of) == day) & v["rule_id"].isin(ui.LODGE_RULES)]
+    if v.empty:
+        return []
+    hits = [h for h in v.to_dict("records")
+            if rulesettings.yours(LODGE, h, rulesettings.hit_departments(h, ctx.by_id, ctx.snap.staff), ())]
+    live = rules.active(ctx.fold_ski(ui.on_day(ctx.snap.events, day)))
+    by_id = {e["event_id"]: e for e in live.to_dict("records")} if not live.empty else {}
+    for h in hits:
+        for i in h.get("event_ids") or ():
+            i = ctx.twin_of.get(i, i)
+            if i not in by_id and i in ctx.by_id:
+                by_id[i] = ctx.by_id[i]
+        h["event_ids"] = tuple(ctx.kept_ids(h.get("event_ids") or ()))
+    return fixfirst.order([], [], hits, by_id, day, _now(ctx))
+
+
+def week_items(ctx: ui.Context) -> list[tuple[date, fixfirst.Item]]:
+    """To fix this week: each day's items from today to Sunday (counts.this_week), soonest day first, each day in Fix
+    first's order."""
+    first, last = counts_mod.this_week(ui.today(ctx))
+    out: list[tuple[date, fixfirst.Item]] = []
+    d = first
+    while d <= last:
+        out += [(d, it) for it in _lodge_items(ctx, d)]
+        d += timedelta(days=1)
+    return out
+
+
+def may_fix(ctx: ui.Context) -> bool:
+    """May this role fix a double-booking here: one that assigns, or Lodge & operations ("places")."""
+    return ctx.store is not None and (ctx.can("assignments") or ctx.can("places"))
+
+
+def fix_target(ctx: ui.Context, hit: dict) -> tuple[dict | None, str, str, str]:
+    """(the booking that gives way, the kind of pick that fixes it ("vehicle", "room" or ""), the room or vehicle it
+    moves from, why in words) for a hit: the booking order's own choice (fixes._move_first), never a closure."""
+    evs = [ctx.by_id[i] for i in (hit.get("event_ids") or ()) if i in ctx.by_id]
+    evs = [e for e in evs if e.get("event_type") != rules.CLOSURE]
+    if not evs:
+        return None, "", "", ""
+    ev = dict(fixes._move_first(evs)[0])
+    kind = fixes.fix_kind(str(hit.get("rule_id") or ""))
+    if kind not in ("vehicle", "room"):
+        return ev, "", "", ""
+    repl = fixes.replaces_of(hit, ev, kind, ctx.snap.staff, ctx.snap.resources)
+    return ev, kind, repl, fixes.why_of(hit, kind, repl, ctx.snap.staff)
+
+
+def _day_words(day: date, today: date) -> str:
+    if day == today:
+        return "Today"
+    if day == today + timedelta(days=1):
+        return "Tomorrow"
+    return f"{day:%a %b} {day.day}"
+
+
+def _fix_card(ctx: ui.Context, day: date, it: fixfirst.Item, i: int, phone: bool) -> None:
+    """One thing to fix: when and what, the headline, the clash drawn, then its fixes (or who fixes it)."""
+    hit = dict(it.hit or {})
+    with st.container(border=True, key=f"rb_res_fix_{i}"):
+        head = f"{_day_words(day, ui.today(ctx))} · {it.head}"
+        st.markdown(f"<p class='rb-res-fix-head'><span class='rb-res-mark' aria-hidden='true'>{WARN}</span> "
+                    f"{html.escape(ui.keep_together(head))}</p><p class='rb-res-fix-what'>"
+                    f"{html.escape(ui.keep_together(it.what))}</p>", unsafe_allow_html=True)
+        drawn = clash.clash_of(hit, ctx.by_id, {}, ctx.snap.resources)
+        clash_view.draw(drawn, phone=phone)
+        ev, kind, repl, why = fix_target(ctx, hit)
+        if ev is None:
+            return
+        if not may_fix(ctx):
+            st.caption(LODGE_FIXES)
+            return
+        eid = str(ev["event_id"])
+        width = "stretch" if phone else "content"
+        with st.container(horizontal=not phone, gap="small", vertical_alignment="center", key=f"rb_res_fixbtns_{i}"):
+            if kind and (not fill.places_only(ctx) or fill.fillable(ctx, ev)):
+                need = {"kind": kind, "replaces": repl, "count": 1}
+                label = fill.button_words(ctx, need)
+                key = ui.wkey("res-find", hit.get("key"), eid)
+                st.button(label, key=key, icon=fill.BUTTON_ICONS[kind], width=width, on_click=fill.open_fill,
+                          args=(eid, kind, repl, why), kwargs={"page": PAGE, "hit": str(hit.get("key") or "")})
+                ui.name_button(key, f"{label}: {ev['title']}")
+            if edit.can_change(ctx, ev):
+                key = ui.wkey("res-edit", hit.get("key"), eid)
+                st.button("Change this booking", key=key, icon=":material/edit_calendar:", width=width,
+                          on_click=edit.open_edit, args=(eid,), kwargs={"page": PAGE})
+                ui.name_button(key, f"Change this booking: {ev['title']}")
+
+
+def _to_fix(ctx: ui.Context, phone: bool) -> None:
+    found = week_items(ctx)
+    ui.section(f"{FIX_HEAD} ({len(found)})")
+    if not found:
+        st.markdown(f"<div class='rb-ok'>{html.escape(NOTHING_TO_FIX)}</div>", unsafe_allow_html=True)
+        return
+    for i, (day, it) in enumerate(found):
+        _fix_card(ctx, day, it, i, phone)
+
+
+# ---------------------------------------------------------------------------
+# Is it free?
+# ---------------------------------------------------------------------------
+QUARTERS = [time(h, m) for h in range(FIRST_HOUR, LAST_HOUR + 1) for m in (0, 15, 30, 45)
+            if (h, m) <= (LAST_HOUR, 0)]
+
+
+def _clock_words(t: time) -> str:
+    return rules.fmt_time(t)
+
+
+def default_from(ctx: ui.Context, day: date) -> time:
+    """Is it free?'s first From: on today, the next whole hour on Utah's clock from 9 AM on (before the working day,
+    9 AM); on another day, 9 AM. Never later than two hours before the last To."""
+    now = _now(ctx)
+    if day == now.date() and now.hour + 1 > 9:
+        return time(min(now.hour + 1, LAST_HOUR - 2), 0)
+    return time(9, 0)
+
+
+def _rooms_first(ctx: ui.Context) -> bool:
+    return ctx.view.role in ROOMS_FIRST
+
+
+def _see_day(key: str) -> None:
+    day = st.session_state.get(key)
+    if isinstance(day, date):
+        ui.set_day(day)
+
+
+def _is_it_free(ctx: ui.Context, day: date) -> None:
+    ui.section("Is it free?")
+    choices = places.targets(ctx.snap.resources, rooms_first=_rooms_first(ctx))
+    if not choices:
+        page_help.empty("Roundup knows no vehicle or room yet.")
+        return
+    lo, hi = ui.covered_dates(ctx)
+    if "res_free_day" not in st.session_state or not lo <= st.session_state["res_free_day"] <= hi:
+        st.session_state["res_free_day"] = min(max(day, lo), hi)
+    asked_day = st.session_state["res_free_day"]
+    start0 = default_from(ctx, asked_day)
+    if st.session_state.get("res_free_from") not in QUARTERS:
+        st.session_state["res_free_from"] = start0
+    if st.session_state.get("res_free_to") not in QUARTERS:
+        st.session_state["res_free_to"] = time(min(start0.hour + 2, LAST_HOUR), 0)
+    cols = st.columns([3, 2, 1.6, 1.6], gap="small")
+    what = cols[0].selectbox("Vehicle or room", choices, key="res_free_what",
+                             help="A vehicle or room by name, or any of a kind: each kind of vehicle with its seats, "
+                                  "or every room at a place.")
+    asked_day = cols[1].date_input("Day", min_value=lo, max_value=hi, key="res_free_day", format="MM/DD/YYYY",
+                                   help=ui.covered_help(ctx))
+    a = cols[2].selectbox("From", QUARTERS, format_func=_clock_words, key="res_free_from")
+    b = cols[3].selectbox("To", QUARTERS, format_func=_clock_words, key="res_free_to")
+    if b <= a:
+        st.markdown(f"<p class='rb-res-answer'>{icons.icon('info')}Pick a To time after From.</p>",
+                    unsafe_allow_html=True)
+        return
+    start, end = datetime.combine(asked_day, a), datetime.combine(asked_day, b)
+    sentence = places.free_sentence(what, start, end, ctx.snap.events, ctx.snap.resources)
+    free = " is free " in sentence.split(";")[0] or " are free " in sentence.split(";")[0]
+    st.markdown(f"<p class='rb-res-answer'>{icons.icon('ok' if free else 'info')}"
+                f"{html.escape(ui.keep_together(sentence))}</p>", unsafe_allow_html=True)
+    if asked_day != day:
+        st.button(f"See {asked_day:%a %b} {asked_day.day} by hour", key="res_free_see", type="tertiary",
+                  icon=":material/arrow_downward:", on_click=_see_day, args=("res_free_day",))
+
+
+# ---------------------------------------------------------------------------
+# The day by hour
+# ---------------------------------------------------------------------------
+def day_hits(ctx: ui.Context) -> pd.DataFrame:
+    """The lodge rules' hits still open (ui.LODGE_RULES, as Lodge's Home reads them: lodge_home.lodge_hits): what the
+    day's lanes mark (double-booked, a booking while closed)."""
+    v = lodge_home.lodge_hits(ctx)
+    if v is None or v.empty:
+        return pd.DataFrame(columns=["rule_id", "subject", "event_ids", "date"])
+    return v
+
+
+def day_lanes(ctx: ui.Context, day: date, show: str = "Everything") -> list[dict]:
+    """The day's lanes (resday.lanes) for what Show picks: every team's bookings, lodge stays leaving that day too."""
+    window = ui.in_range(ctx.snap.events, day - timedelta(days=1), day)
+    lanes = resday.lanes(window, ctx.snap.resources, day, turnovers=groupsplan.turnovers(ctx.snap.events, day, day),
+                         hits=day_hits(ctx), now=_now(ctx), status_of=ctx.status)
+    kinds = set(SHOW_TYPES.get(show, SHOW_TYPES["Everything"]))
+    return [ln for ln in lanes if ln["kind"] in kinds]
+
+
+def free_names(ctx: ui.Context, lanes: list[dict], show: str = "Everything") -> list[str]:
+    """What Show picks that has nothing that day (resday.free)."""
+    kinds = set(SHOW_TYPES.get(show, SHOW_TYPES["Everything"]))
+    res = ctx.snap.resources
+    names = resday.free(res[res["resource_type"].isin(kinds)], lanes)
+    return names
+
+
+LODGE_NAMED = 5  # free lodge rooms named one by one up to this many; past it, counted ("and 27 lodge rooms")
+
+
+def free_html(ctx: ui.Context, names: list[str]) -> str:
+    """'Free all day: Board Room, MPR2, Bus 05, Van 03 and 27 lodge rooms': rooms and vehicles by name, lodge rooms
+    counted once there are more than LODGE_NAMED of them (a list of thirty names says less than its count)."""
+    res = ctx.snap.resources
+    lodge = set(res.loc[res["resource_type"] == places.LODGE, "name"].astype(str))
+    rooms = [n for n in names if n in lodge]
+    if len(rooms) <= LODGE_NAMED:
+        return lodge_home.free_line(names)
+    rest = [n for n in names if n not in lodge]
+    parts = [f"<span style='white-space:nowrap'>{html.escape(ui.keep_together(n))}</span>" for n in rest]
+    count = f"<span style='white-space:nowrap'>{html.escape(ui.keep_together(f'{len(rooms)} lodge rooms'))}</span>"
+    said = (", ".join(parts) + " and " + count) if parts else count
+    return f"<p class='rb-lg-free'><strong>Free all day:</strong> {said}</p>"
+
+
+def double_booked_on(ctx: ui.Context, day: date, lanes: list[dict]) -> bool:
+    """Is anything double-booked on this day: two bookings at once in a lane, or a double-booking dated that day
+    (a lodge stay's double-booking is dated on the first stay's day, before the stays meet)."""
+    if any(ln["overlaps"] for ln in lanes):
+        return True
+    v = day_hits(ctx)
+    if v.empty or "date" not in v.columns:
+        return False
+    v = v[v["rule_id"].isin(DOUBLE_BOOKED)]
+    return bool((v["date"].apply(lambda d: pd.Timestamp(d).date()) == day).any())
+
+
+def _bar_css(widths) -> str:
+    """Each bar shows its words only where all of them fit, else its program's name where that fits, else its mark
+    (as Lodge's Home styles its grid)."""
+    full, short = widths if isinstance(widths, tuple) else (widths, [])
+    return "\n".join(
+        [f"@container (min-width: {w}rem) {{ .rb-lg-bar.rb-lg-s{w}::after {{ content:attr(data-short); }} }}"
+         for w in short]
+        + [f"@container (min-width: {w}rem) {{ .rb-lg-bar.rb-lg-w{w}::after {{ content:attr(data-full); }} }}"
+           for w in full])
+
+
+def _toggle_more(day_iso: str) -> None:
+    opened = set(st.session_state.get(MORE_KEY) or ())
+    opened ^= {day_iso}
+    st.session_state[MORE_KEY] = sorted(opened)
+
+
+def _more_button(n: int, opened: bool, day: date, problems: int = 0) -> None:
+    if not n and not opened:
+        return
+    label = "Show fewer" if opened else lodge_home.more_words(n, problems)
+    st.button(ui._md(label), key="res_more_lanes", type="tertiary", on_click=_toggle_more, args=(day.isoformat(),),
+              icon=":material/expand_less:" if opened else ":material/expand_more:")
+
+
+def _stay_words(b: dict, day: date) -> str:
+    """A bar that runs past the day, as a list says it: 'From 4:00 PM', 'Until 10:00 AM', 'All day'."""
+    d0 = pd.Timestamp(day)
+    starts, ends = b["start"] >= d0, b["end"] <= d0 + pd.Timedelta(days=1)
+    if starts and not ends:
+        return f"From {rules.fmt_time(b['start'])}"
+    if ends and not starts:
+        return f"Until {rules.fmt_time(b['end'])}"
+    return "All day" if not (starts and ends) else rules.fmt_range(b["start"], b["end"])
+
+
+def _day_list(lanes: list[dict], day: date) -> None:
+    """On a phone (or Lists): one row per lane, its name and line, then each booking's time and title, opening
+    Details."""
+    heading = f"{day:%a %b} {day.day}"
+    with st.container(key="rb_res_day_list"):
+        for ln in lanes:
+            line = " · ".join(lodge_home.kept(p) for p in ln["parts"])
+            st.markdown(f"<p class='rb-res-list-head'>{html.escape(ui.keep_together(ln['name']))}</p>"
+                        + (f"<p class='rb-res-list-line'>{html.escape(line)}</p>" if line else ""),
+                        unsafe_allow_html=True)
+            for b in ln["bars"]:
+                key = "res-bar-" + ui.wkey(ln["resource_id"], b["event_id"])
+                when = "All day" if b["closure"] else rules.fmt_range(b["start"], b["end"]) if \
+                    b["start"].date() == b["end"].date() else _stay_words(b, day)
+                mark = f"{WARN} " if b["conflict"] else ""
+                st.button(ui._md(f"{mark}{ui.keep_together(when)} · {b['label']}"), key=key, type="tertiary",
+                          on_click=ui.open_details, args=([b["event_id"]], PAGE, f"{b['label']} · {heading}"))
+
+
+def _shift(days: int) -> None:
+    ui.shift_day(days)
+
+
+def _the_day(ctx: ui.Context, day: date, phone: bool) -> None:
+    ui.section(f"{day:%a %b} {day.day} by hour")
+    default = "Rooms" if _rooms_first(ctx) else "Everything"
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key="rb_res_day_bar"):
+        st.button("Previous day", key="res_day_prev", type="tertiary", icon=":material/chevron_left:",
+                  on_click=_shift, args=(-1,))
+        if day != ui.today(ctx):
+            st.button("Today", key="res_day_today", type="tertiary", icon=":material/today:", on_click=ui.set_day,
+                      args=(ui.today(ctx),))
+        st.button("Next day", key="res_day_next", type="tertiary", icon=":material/chevron_right:", on_click=_shift,
+                  args=(1,))
+    show = st.segmented_control("Show", SHOW, default=default, key="res_show", required=True) or default
+    lanes = day_lanes(ctx, day, show)
+    free = free_names(ctx, lanes, show)
+    opened = day.isoformat() in set(st.session_state.get(MORE_KEY) or ())
+    shown, more = lodge_home.folded(lanes, opened, shown=LANES_SHOWN)
+    problems = lodge_home.folded_problems(lanes, shown)
+    with st.container(key="rb_hold_res_day"):
+        if lanes and not double_booked_on(ctx, day, lanes):
+            st.markdown(f"<div class='rb-ok'>{html.escape(NOTHING_DOUBLE)}</div>", unsafe_allow_html=True)
+        if not shown:
+            none = NONE_BOOKED.get(show, NONE_BOOKED["Everything"])
+            st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>{none}</span></div>",
+                        unsafe_allow_html=True)
+        elif phone or ui.use_lists():
+            _day_list(shown, day)
+        else:
+            now = _now(ctx) if day == ui.today(ctx) else None
+            body, n, widths = lodge_home.grid_html(ctx, shown, day, now)
+            st.html(f"<style>{day_panel.CSS}{day_panel._cols_css(n)}{lodge_home.CSS}{_bar_css(widths)}"
+                    f"{DAY_CSS}</style>")
+            st.markdown(f"<div class='rb-res-day'>{body}</div>", unsafe_allow_html=True)
+        _more_button(more, opened, day, problems)
+        grid = bool(shown) and not (phone or ui.use_lists())  # the key says how the grid's bars look; a list has none
+        key = f"<p class='rb-res-quiet'>{html.escape(KEY_LINE)}</p>" if grid else ""
+        st.markdown(free_html(ctx, free) + key, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# Lodge turnovers
+# ---------------------------------------------------------------------------
+def turnover_lines(events: pd.DataFrame, first: date, days: int = TURNOVER_DAYS) -> list[dict]:
+    """Each day from `first` with more lodge rooms turning over than housekeeping can turn (groupsplan.turnovers):
+    {"day", "out", "capacity", "ids" (the stays leaving), "words"}: 'ⓘ Sat Dec 26: 26 rooms turn over · 1 more than
+    housekeeping can turn in 6 hours'. A check (ⓘ), never a conflict."""
+    rows = groupsplan.turnovers(events, first, first + timedelta(days=days - 1))
+    if rows.empty:
+        return []
+    hours = rules.turnover_limit()[1]
+    stays = groupsplan.lodge_stays(events, program_only=False)
+    out = []
+    for r in rows[rows["over"]].to_dict("records"):
+        d = pd.Timestamp(r["day"]).date()
+        leaving = stays[stays["end"].dt.date == d] if not stays.empty else stays
+        ids = list(dict.fromkeys(leaving["event_id"])) if not leaving.empty else list(r["event_ids"])
+        extra = int(r["out"]) - int(r["capacity"])
+        words = (f"{INFO} {d:%a %b} {d.day}: {r['out']} rooms turn over · {extra} more than housekeeping can turn in "
+                 f"{hours} hours")
+        out.append({"day": d, "out": int(r["out"]), "capacity": int(r["capacity"]), "ids": ids, "words": words})
+    return out
+
+
+def _turnovers(ctx: ui.Context) -> None:
+    ui.section("Lodge turnovers")
+    lines = turnover_lines(ctx.snap.events, ui.today(ctx))
+    if not lines:
+        st.markdown(f"<div class='rb-ok'>{html.escape(f'✓ No day in the next {TURNOVER_DAYS} days turns over more lodge rooms than housekeeping can.')}"
+                    "</div>", unsafe_allow_html=True)
+        return
+    with st.container(key="rb_res_turnovers"):
+        for ln in lines:
+            d = ln["day"]
+            key = f"res-turn-{d.isoformat()}"
+            st.button(ui._md(ui.keep_together(ln["words"])), key=key, type="tertiary", on_click=ui.open_details,
+                      args=(ln["ids"], PAGE, f"Lodge stays leaving · {d:%a %b} {d.day}"),
+                      help=f"See the {ui.plural(len(ln['ids']), 'stay')} leaving that day")
+            ui.name_button(key, f"{ln['words'].removeprefix(INFO + ' ')}: see the {ui.plural(len(ln['ids']), 'stay')}")
+
+
+# ---------------------------------------------------------------------------
+# Folded at the end: every booking by date, shared equipment, every vehicle and room
+# ---------------------------------------------------------------------------
+def _every_booking(ctx: ui.Context, show: str) -> None:
+    """Every booking of what Show picks over a range of days, a table whose rows open Details: each says whether it
+    is double-booked, in a closed room or the closure itself."""
+    types = list(SHOW_TYPES.get(show, SHOW_TYPES["Everything"]))
+    with st.expander("Every booking, by date (table)", icon=":material/table_rows:"):
+        first, last = ui.date_range_input("Dates", ctx, default_days=7, key="res_dates")
+        events = ui.in_range(ctx.snap.events, first, last)  # every team: a van booked by another team isn't free
+        book = _bookings(events, ctx.snap.resources, types)
+        if book.empty:
+            page_help.empty(f"Nothing is booked {'on' if first == last else 'from'} {page_help.dates(first, last)}.",
+                            "Every one of these is free then.")
+            return
+        v = day_hits(ctx)
+        v = v[(v["date"] >= first) & (v["date"] <= last)] if not v.empty else v
+        double, others = split_hits(v, ctx.snap.resources, types)
+        clash_pairs = {(s, e) for s, ids in zip(double["subject"], double["event_ids"]) for e in ids} \
+            if not double.empty else set()
+        shut = others[others["rule_id"] == "room_closed"] if not others.empty else others
+        closed_pairs = {(s, e) for s, ids in zip(shut["subject"], shut["event_ids"]) for e in ids} \
+            if not shut.empty else set()
+
+        def booking_word(r) -> str:
+            pair = {(r["Resource"], r["event_id"]), (r["resource_id"], r["event_id"])}
+            if r["closure"]:
+                return CLOSED  # the closure itself, never one side of a double-booking
+            return CLASH if pair & clash_pairs else IN_CLOSED if pair & closed_pairs else BOOKED
+
+        book["Booking"] = book.apply(booking_word, axis=1)
+        book = book.sort_values(["Type", "Resource", "start"], kind="stable")
+        n_book = int((~book["closure"]).sum())  # a closure is no booking
+        n_shut = len(book) - n_book
+        st.caption(f"{ui.plural(n_book, 'booking')}" + (f" and {ui.plural(n_shut, 'closure')}" if n_shut else "")
+                   + f" {'on' if first == last else 'from'} {page_help.dates(first, last)}.")
+        table = book[["Resource", "When", "Event", "Booking", "Status", "Type", "Department"]]
+        ui.event_table(table, book["event_id"], "res-book", PAGE)
 
 
 def _pools(ctx: ui.Context, events: pd.DataFrame, first, last) -> None:
@@ -287,18 +577,18 @@ def _pools(ctx: ui.Context, events: pd.DataFrame, first, last) -> None:
     pools = catalog.pools()
     if not pools:
         return
-    ui.section("Shared equipment")
     use = rules.pool_use(events)
     use = use[(use["date"] >= first) & (use["date"] <= last)] if not use.empty else use
     held = " · ".join(f"{p.name}: {p.count} ({ui.program_words(p.programs)})" for p in pools)
-    st.caption(f"Programs that share a pool of equipment. {held}. Each program needs one for each person booked "
-               "(or its capacity, before anyone books). These counts still need NAC's sign-off.")
+    st.caption(f"Programs that share a pool of equipment, {page_help.dates(first, last)}. {held}. Each program needs "
+               "one for each person booked (or its capacity, before anyone books). These counts still need NAC's "
+               "sign-off.")
     if use.empty:
-        st.info("No program in this range uses a shared pool.")
+        st.info("No program in these dates uses a shared pool.")
         return
     short = use[use["needed"] > use["count"]]
     if short.empty:
-        st.success("✔︎ Every pool covers the programs on at once in this range.")
+        st.success("✔︎ Every pool covers the programs on at once in these dates.")
     table = pd.DataFrame({
         "Day": [f"{d:%a %b} {d.day}" for d in use["date"]],
         "Pool": use["pool"],
@@ -309,3 +599,32 @@ def _pools(ctx: ui.Context, events: pd.DataFrame, first, last) -> None:
     ui.event_table(table, list(use["event_ids"]), "res-pool", PAGE, width="stretch",
                    hint="Tick a row to open the programs on at that moment. Sessions come first when a pool runs "
                         "short; it also shows on Conflicts.")
+
+
+def _folded(ctx: ui.Context, show: str) -> None:
+    _every_booking(ctx, show)
+    first, last = ui.date_range_value(ctx, 7, "res_dates")
+    if catalog.pools():
+        with st.expander("Shared equipment", icon=":material/pedal_bike:"):
+            _pools(ctx, ui.in_range(ctx.snap.events, first, last), first, last)
+    with st.expander("Every vehicle and room Roundup knows about", icon=":material/list:"):
+        st.dataframe(known_table(ctx.snap.resources), hide_index=True)
+
+
+# ---------------------------------------------------------------------------
+# The page
+# ---------------------------------------------------------------------------
+def render(ctx: ui.Context) -> None:
+    page_help.title(PAGE, "Vehicles & rooms")
+    day = ui.current_day(ctx)
+    ui.had_day_line(ctx, PAGE)
+    phone = ui.is_phone()
+    st.html(f"<style>{DAY_CSS}</style>")
+    _to_fix(ctx, phone)
+    _is_it_free(ctx, day)
+    _the_day(ctx, day, phone)
+    _turnovers(ctx)
+    _folded(ctx, st.session_state.get("res_show") or ("Rooms" if _rooms_first(ctx) else "Everything"))
+    ui.keep_day_in_address(day)
+    ui.board_clicks(PAGE)  # once: the grid's bars, the clash strips and a person's day in the Assign pop-up
+    ui.show_details(ctx, PAGE)

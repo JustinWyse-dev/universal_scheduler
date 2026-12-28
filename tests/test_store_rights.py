@@ -398,3 +398,39 @@ def test_an_admins_undo_is_marked_as_an_admins():
     face.undo(PM, int(db.rows("audit_log").iloc[-1]["id"]))
     last = db.rows("audit_log").iloc[-1]
     assert last["action"] == store.UNDONE and int(last["by_admin"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# Lodge & operations moves a booking to another room or vehicle (right "places"), and nothing else
+# ---------------------------------------------------------------------------
+def test_lodge_moves_a_room_or_vehicle_published_at_once_and_group_reservations_may_not():
+    db = fresh()
+    row_id = db.move_place("Lodge & operations", "e-trip", "vehicle", "V12", "B05", summary="Sample trip to Van 12")
+    row = db.get("assignments", row_id)
+    assert row["status"] == store.PUBLISHED and row["created_by_role"] == "Lodge & operations"
+    assert db.rows("audit_log").iloc[-1]["role"] == "Lodge & operations"
+    with pytest.raises(NotAllowed, match="room or vehicle only"):
+        db.move_place("Lodge & operations", "e-trip", "staff", "ash-ridge")
+    before = written(db)
+    with pytest.raises(NotAllowed):
+        db.move_place("Group reservations", "e-trip", "room", "MPR3", "MPR2")
+    assert written(db) == before
+    # A program manager's move is a draft until published; Leadership's is published at once.
+    assert db.get("assignments", db.move_place(PM, "e-trip", "room", "MPR3", "MPR2"))["status"] == store.DRAFT
+    assert db.get("assignments", db.move_place(LEAD, "e-trip", "room", "MPR3", "MPR2"))["status"] == store.PUBLISHED
+
+
+def test_lodge_takes_back_its_own_move_through_undo_and_never_someone_put_on_a_booking():
+    """Your changes' and Details' Undo (Store.undo, W17) take back a move Lodge & operations made (right "places"),
+    as the pop-up's own Undo does; an assignment of a person stays out of its reach."""
+    db = fresh()
+    row_id = db.move_place("Lodge & operations", "e-trip", "vehicle", "V12", "B05", summary="Sample trip to Van 12")
+    line = int(db.rows("audit_log").iloc[-1]["id"])
+    assert db.rows("audit_log").iloc[-1]["batch"]  # one click, one change
+    db.undo("Lodge & operations", line)
+    assert db.get("assignments", row_id) is None
+    staff = db.add("assignments", PM, "Someone on a group", event_id="g", kind="staff", value="s1",
+                   status="published", created_by_role=PM)
+    with pytest.raises(NotAllowed):
+        db.remove("assignments", staff, "Lodge & operations", "Undone: someone on a group")
+    assert db.get("assignments", staff) is not None

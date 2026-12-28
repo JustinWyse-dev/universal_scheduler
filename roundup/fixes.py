@@ -8,7 +8,8 @@ A fix is one or more draft rows for Roundup's own store, added through the same 
   one order (the order every list of who could do a booking uses, so each names the same person first). The
   draft takes the person's place (`replaces`).
 - **Add a person** (a booking that needs an instructor or more staff): the same list.
-- **Another vehicle or room** (double-booked): one of the same type that is free then.
+- **Another vehicle or room** (double-booked, or a booking in a closed room): one free then, in places' order
+  (the rooms the program uses, never a lodge room for a program; a vehicle of the same kind with the seats).
 - **Another horse** (double-booked, out, over its limits): one that is free, in work and under its limits.
 - **Another time** (too many programs in a block, a program on a day it doesn't run, outside its block,
   two of a one-at-a-time program, a program in its session's block): the nearest free block
@@ -832,39 +833,51 @@ def _over(v) -> bool:
 # Vehicles, rooms, horses
 # ---------------------------------------------------------------------------
 def _resource_fixes(v, evs, events, resources) -> list[Fix]:
+    """Another room or vehicle free then, in places' one order (places.rank_rooms, rank_vehicles: the rooms this
+    program uses most, never a lodge room for a program or a room only meetings use; a vehicle of the same kind with
+    the seats, never a trailer in place of one that carries people), so the first offered here is the first Fill this
+    booking and Vehicles & rooms offer."""
+    from . import places
     kind, col = RESOURCE_RULES[v["rule_id"]]
     types = (("vehicle",) if kind == "vehicle" else rules.CLOSED_PLACE_TYPES if v["rule_id"] == "room_closed"
-             else ("room", "lodge room"))  # a closed shared area moves to another area, a room to another room
-    res = resources[resources["resource_type"].isin(types)]
-    lookup = rules.resource_lookup(res)
+             else ("room", "lodge room"))
+    lookup = rules.resource_lookup(resources[resources["resource_type"].isin(types)])
+    every = rules.resource_lookup(resources)  # every place a busy booking may name, for what is free then
     label = str(v["subject"])
     rid = lookup.get(label, label)
-    mine = res[res["resource_id"] == rid]
-    rtype = mine.iloc[0]["resource_type"] if not mine.empty else types[0]
-    where = mine.iloc[0]["location"] if not mine.empty else ""
-    others = res[(res["resource_type"] == rtype) & (res["resource_id"] != rid)]
     act = rules.active(events)
+    pool = set(resources.loc[resources["resource_type"].isin(("vehicle",) if kind == "vehicle" else
+                                                             (*places.ROOM_TYPES, places.LODGE)), "resource_id"])
     evs = [e for e in evs if e.get("event_type") != rules.CLOSURE]  # a closure never moves: its booking does
     out = []
     for i, ev in enumerate(_move_first(evs)):
         token = next((t for t in ev[col] if lookup.get(t, t) == rid), None)
         if token is None:
             continue
-        on_ev = {lookup.get(t, t) for t in ev[col]}
+        on_ev = {every.get(t, t) for t in ev[col]}
         at = act[(act["start"] < ev["end"]) & (act["end"] > ev["start"]) & (act["event_id"] != ev["event_id"])]
-        busy = {lookup.get(t, t) for ts in at[col] for t in ts}
-        free = others[~others["resource_id"].isin(busy | on_ev)]
-        if free.empty:
+        busy = {every.get(t, t) for ts in at[col] for t in ts}
+        free = sorted(pool - busy - on_ev)
+        ranked = (places.rank_vehicles(ev, resources, free_ids=free, instead=token) if kind == "vehicle" else
+                  places.rank_rooms(ev, resources, events, free_ids=free, instead=token))
+        if not ranked:
             continue
-        kind_word = label.split()[0] if kind == "vehicle" and " " in label else ""
-        free = free.assign(_same=free["name"].str.split().str[0] != kind_word if kind_word else
-                           free["location"] != where).sort_values(["_same", "name"])
-        for j, r in enumerate(free.head(2 if i == 0 else 1).to_dict("records")):
-            seats = (" Check it seats the group." if kind_word and str(r["name"]).split()[0] != kind_word else "")
+        kind_word = places.kind_word(label) if kind == "vehicle" else ""
+        need = places.head_count(ev)
+        for j, r in enumerate(ranked[:2 if i == 0 else 1]):
+            seats = ""
+            if kind == "vehicle":
+                n = r.get("seats")
+                other = bool(kind_word) and places.kind_word(r["name"]) != kind_word
+                if n:
+                    seats = (f" {r['name']} has {n} seats, enough for the {need} booked." if need and n >= need
+                             else f" {r['name']} has {n} seats.")
+                if other and not (need and n and n >= need):
+                    seats += " Check it seats the group."
             out.append(Fix(f"Move to {r['name']}" + (f" · {_short(ev)}" if len(evs) > 1 else ""),
                            f"{_title(ev)} ({_when(ev)}) uses {r['name']} instead of {label}. {r['name']} is free "
                            f"then.{seats}",
-                           ({"event_id": ev["event_id"], "kind": kind, "value": r["resource_id"], "replaces": token},),
+                           ({"event_id": ev["event_id"], "kind": kind, "value": r["value"], "replaces": token},),
                            f"{_title(ev)} uses {r['name']} now. {SAVED}", float(i * 10 + j)))
     return out
 

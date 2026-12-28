@@ -13,7 +13,9 @@ Inside, from the top, one line: the booking in words (readiness.named_title), it
 its mark and why ("Archery · Morning Group · Wed Dec 30, 2:15–3:30 PM · ✕ No instructor: Indy T. can't make it.",
 fixes.need_of). Then the best TOP picks, in fixes.rank_people's one order for people (the ski sheet's lists for one
 of its lessons, Same resort, Resort change, Call list, each card naming its list; nobody whose pick would break a
-ski must-rule) or the Assign form's own order for a room, a vehicle or a horse. Each card: the name ("Best fit" on
+ski must-rule) or roundup/places' order for a room or a vehicle (rank_rooms, rank_vehicles: the rooms the program uses
+most, never a lodge room or a meetings-only room for a program; the same kind of vehicle first, then seats, never a
+trailer for people) and the Assign form's own for a horse. Each card: the name ("Best fit" on
 the first), role and level ("Instructor · Level 3", "Intern · assists"), state ("Already at work"), an hours bar
 ("24 of 40 h this week", navy; "Over hours" past the limit, never orange) and what it settles and breaks, worked out
 on planning.Trial for the picks only. Pick shows "✓ Picked" on that card and the person's day with this booking
@@ -30,7 +32,13 @@ Assignments"; a ski sheet lesson ends "Write it on the ski sheet too."), then "A
 missing, and no offer. Open needs' Who could cover and Someone called out put the same check under a name
 (confirm_under) instead of a second pop-up.
 
-Writes only Roundup's own store, through assign.save_assignment (rights "assignments" and "publish"; Leadership's
+Lodge & operations (store right "places" without "assignments", places_only; owner question 7's default) gets the
+pop-up "Another room or vehicle" on a booking whose room or vehicle has to change, and only that (fillable,
+needs_here): each pick one "Move it to Van 03" button, published at once (Store.move_place); then "✓ Moved to Van 03 ·
+See it · Undo" and a quiet "Change it where it was booked too (its Outlook calendar)." (in Salesforce for a Salesforce
+booking): Roundup never writes to the system it was booked in.
+
+Writes only Roundup's own store, through assign.save_assignment (Lodge's moves through Store.move_place) (rights "assignments" and "publish"; Leadership's
 yes is published as any program manager's Assign and publish is). Never a reason for time off or for not making a
 shift: only that it is so.
 """
@@ -42,7 +50,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from .. import assistant, catalog, fixes, icons, people, planning, readiness, rules, skicover, ui
+from .. import assistant, catalog, fixes, icons, people, places, planning, readiness, rules, skicover, ui
 from .. import needs as needs_mod
 from .. import store as rstore
 from . import assign, day_panel
@@ -78,25 +86,35 @@ def form_key(event_id) -> str:
     return f"fill-{ui.wkey(event_id)}"
 
 
+def places_only(ctx: ui.Context) -> bool:
+    """A role that moves rooms and vehicles but assigns nobody (store right "places" without "assignments": Lodge &
+    operations, owner question 7's default): its pop-up offers only another room or vehicle, moved at once."""
+    return not ctx.can("assignments") and ctx.can("places")
+
+
 def fillable(ctx: ui.Context, ev) -> bool:
     """Does Details offer to fill this booking: a role that assigns, on a booking Roundup may put someone on that
     isn't over before today. Never time off, a closure, a day's banner, a meeting, an estimate or one cancelled; a
-    duty planned in Roundup is changed on Assignments → Duties."""
-    if not ctx.can("assignments") or ctx.store is None or ev is None:
+    duty planned in Roundup is changed on Assignments → Duties. Lodge & operations (places_only) only on a booking
+    whose room or vehicle needs to change (needs_here holds a room or vehicle need)."""
+    if not (ctx.can("assignments") or ctx.can("places")) or ctx.store is None or ev is None:
         return False
     e = _d(ev)
     if e.get("event_type") in fixes.NEVER_FILLED or e.get("status") in SKIP_STATUS:
         return False
     if e.get("source") == planning.SOURCE:
         return False
-    return pd.Timestamp(e["end"]) >= pd.Timestamp(ui.today(ctx))
+    if pd.Timestamp(e["end"]) < pd.Timestamp(ui.today(ctx)):
+        return False
+    return not places_only(ctx) or bool(needs_here(ctx, ev))
 
 
 def needs_here(ctx: ui.Context, ev) -> list[dict]:
     """What a pick fills on this booking (fixes.need_of with the hits on screen), in the order to fill it; never
-    volunteers (a count and an offer only)."""
+    volunteers (a count and an offer only). For Lodge & operations (places_only) only a room or a vehicle."""
     found = fixes.need_of(_d(ev), ctx.violations, staff=ctx.snap.staff, resources=ctx.snap.resources)
-    return [n for n in found if n["kind"] in fixes.FORM_KIND]
+    kinds = rstore.PLACE_KINDS if places_only(ctx) else tuple(fixes.FORM_KIND)
+    return [n for n in found if n["kind"] in fixes.FORM_KIND and n["kind"] in kinds]
 
 
 def volunteers_needed(ev) -> int:
@@ -319,6 +337,9 @@ def _everyone(ctx: ui.Context, ev: dict, need: dict) -> list[dict]:
         limits = fixes._limits(ctx.snap.staff)
         return [_person(ctx, ev, need, p, limits) for p in ranked]
     ids, labels = assign._resource_options(ctx, ev, kind, need.get("replaces") or "")
+    if kind in rstore.PLACE_KINDS:
+        return [{"value": c["value"], "name": c["name"], "why": c["why"]}
+                for c in _place_order(ctx, ev, need, ids, labels)[0]]
     everyone = []
     for rid in ids:
         label = labels[rid]
@@ -328,6 +349,30 @@ def _everyone(ctx: ui.Context, ev: dict, need: dict) -> list[dict]:
         everyone.append({"value": rid, "name": _name(ctx, kind, rid, short=False),
                          "why": "Free then" if rest in ("", "free") else rest.replace(" · free", "").capitalize()})
     return everyone
+
+
+def _free_ids(ids: list[str], labels: dict[str, str]) -> list[str]:
+    """The rooms or vehicles the Assign form's picker says are free then (never "booked then" or out)."""
+    return [rid for rid in ids if "booked then" not in labels[rid] and " · out: " not in labels[rid]]
+
+
+def _place_order(ctx: ui.Context, ev: dict, need: dict, ids: list[str] | None = None,
+                 labels: dict[str, str] | None = None) -> tuple[list[dict], list[dict]]:
+    """(the rooms or vehicles that fit, in places' one order with why; the ones left out, with why): places.rank_rooms
+    and left_out_rooms (never a lodge room for a program, nor a room only meetings use; the rooms the program uses
+    most first), or rank_vehicles and left_out_vehicles (the same kind with the seats; never a trailer in place of a
+    vehicle that carries people). Free means free in the Assign form's own check (assign._resource_options)."""
+    kind, repl = fixes.FORM_KIND[need["kind"]], need.get("replaces") or ""
+    if ids is None or labels is None:
+        ids, labels = assign._resource_options(ctx, ev, kind, repl)
+    free = _free_ids(ids, labels)
+    res = ctx.snap.resources
+    if kind == "room":
+        today = ui.today(ctx)
+        return (places.rank_rooms(ev, res, ctx.snap.events, free_ids=free, instead=repl, today=today),
+                places.left_out_rooms(ev, res, ctx.snap.events, free_ids=free, instead=repl, today=today))
+    return (places.rank_vehicles(ev, res, free_ids=free, instead=repl),
+            places.left_out_vehicles(ev, res, free_ids=free, instead=repl))
 
 
 def _ordered(ctx: ui.Context, ev: dict, need: dict, everyone: list[dict], hit: str = "") -> list[dict]:
@@ -466,9 +511,12 @@ def _gather(ctx: ui.Context, evd: dict, need: dict, pick: str, hit: str) -> dict
         dropped = [c for c in dropped if c["value"] != pick]
     best = next((c for c in chosen if not c["breaks"]), chosen[0] if chosen else None)
     shown = {c["value"] for c in chosen} | {c["value"] for c in dropped}
-    more = [c for c in ordered[seen:] if c["value"] not in shown] if kind == "staff" else []
+    more = [c for c in ordered[seen:] if c["value"] not in shown] if kind in ("staff", *rstore.PLACE_KINDS) else []
     left = [{"value": c["value"], "name": c["name"], "role_words": c.get("role_words", ""), "state": c["state"],
              "why": c["why"]} for c in dropped]
+    if kind in rstore.PLACE_KINDS:  # a lodge room, a room only meetings use, a trailer, one booked then: and why
+        left += [{"value": c["value"], "name": c["name"], "role_words": "", "state": c["why"], "why": c["why"]}
+                 for c in _place_order(ctx, evd, need)[1] if c["value"] not in shown]
     if kind == "staff":
         free = {c["value"] for c in everyone}
         for p, why in fixes.left_out(evd, ctx.snap.events, ctx.snap.staff, ctx.plans, free,
@@ -542,8 +590,10 @@ def _save(ctx: ui.Context, asg: dict, summary: str, what: str, title: str, key: 
 
 
 def filled(event_id) -> dict | None:
-    """What a save in the pop-up (or under a name in Who could cover) did for this booking, while it's open."""
-    return (st.session_state.get(assign.FILLED) or {}).get(str(event_id))
+    """What a save in the pop-up (or under a name in Who could cover) did for this booking, while it's open (never a
+    move of Lodge & operations', which says itself: _moved)."""
+    done = (st.session_state.get(assign.FILLED) or {}).get(str(event_id))
+    return None if done and done.get("moved") else done
 
 
 def _initials(ev) -> str:
@@ -804,17 +854,20 @@ def _rows(ctx: ui.Context, ev, need: dict, found: list[dict], key: str, picked: 
 
 def _more_line(c: dict) -> str:
     bits = " · ".join(x for x in (c.get("role_words") or "", c.get("state") or "", c.get("hours_text") or "",
-                                  c.get("group") or "") if x)
+                                  c.get("group") or "") if x) or str(c.get("why") or "")
     return (f"<div class='rb-fill-more'><strong>{html.escape(ui.keep_together(c['name']))}</strong>"
             + (f"{ui.NBSP}· {html.escape(ui.keep_together(bits))}" if bits else "") + "</div>")
 
 
-def _more(ctx: ui.Context, ev, more: list[dict], key: str, picked: str) -> None:
-    """More people (N): the rest of the one order, a line each (name, role and level, state, hours) with Pick."""
+def _more(ctx: ui.Context, ev, more: list[dict], key: str, picked: str, kind: str = "staff") -> None:
+    """More people (N): the rest of the one order, a line each (name, role and level, state, hours) with Pick. A room
+    or vehicle: More rooms (N), each with why ("Archery used it 2 times in December", "12 seats · same kind")."""
     if not more:
         return
     title = str(ev["title"])
-    with st.expander(f"More people ({len(more)})", icon=":material/group:"):
+    noun = {"room": "rooms", "vehicle": "vehicles"}.get(kind, "people")
+    with st.expander(f"More {noun} ({len(more)})", icon=":material/group:" if noun == "people" else
+                     BUTTON_ICONS.get(kind, ":material/list:")):
         for i, c in enumerate(more):
             acts = ui.decision_row(_more_line(c), f"{key}-more{i}")
             with acts:
@@ -998,6 +1051,9 @@ def draw(ctx: ui.Context, asked: dict) -> None:
     here = str(asked.get("page") or "")
     back = str(asked.get("back") or "")
     st.html(f"<style>{CSS}</style>")
+    if places_only(ctx):
+        _draw_moves(ctx, ev, asked, key, here)
+        return
     if not ctx.can("assignments"):
         st.markdown(top_html(ctx, ev, None), unsafe_allow_html=True)
         st.info(f"Viewing as {ctx.view.role}: you can see plans but not change them. Program managers and "
@@ -1045,7 +1101,7 @@ def draw(ctx: ui.Context, asked: dict) -> None:
             with col_r:
                 if chosen_row is not None:
                     _picked_panel(ctx, ev, need, chosen_row, key)
-        _more(ctx, ev, more, key, chosen)
+        _more(ctx, ev, more, key, chosen, kind)
         _left(left)
         if kind == "staff":
             with st.expander("How we pick", icon=":material/help:"):
@@ -1068,6 +1124,154 @@ def draw(ctx: ui.Context, asked: dict) -> None:
         _footer(ctx, ev, need, chosen_row, key)
 
 
+# ---------------------------------------------------------------------------
+# Lodge & operations: another room or vehicle, moved at once (owner question 7's default)
+# ---------------------------------------------------------------------------
+MOVED = "moved"  # a move's mark in assign.FILLED (what the pop-up did, said there until it closes)
+
+
+def move_label(name: str) -> str:
+    """'Move it to Van 03': the one button on each pick."""
+    return f"Move it to {name}"
+
+
+def where_booked(ev) -> str:
+    """Where a booking was made, for the line under a move: 'its Outlook calendar', 'in Salesforce', 'the ski sheet'.
+    Roundup changes only its own copy."""
+    src = str(_d(ev).get("source") or "")
+    return {"outlook": "its Outlook calendar", "ski_schedule": "the ski sheet", "equestrian_schedule":
+            "the session sheet", "school": "the school district's schedule"}.get(src, "in Salesforce")
+
+
+def moved_words(done: dict) -> str:
+    """'✓ Moved to Van 03'."""
+    return f"✓ Moved to {done['to']}"
+
+
+def _moved(event_id) -> dict | None:
+    """What a move in the pop-up did for this booking, while it is open (kept in assign.FILLED, which opening and
+    closing the pop-up clear)."""
+    done = (st.session_state.get(assign.FILLED) or {}).get(str(event_id))
+    return done if done and done.get(MOVED) else None
+
+
+def _move(ctx: ui.Context, event_id: str, kind: str, value: str, replaces: str, key: str) -> None:
+    """'Move it to Van 03' (a callback): Store.move_place, published at once for Lodge & operations, in the audit
+    log; then the pop-up says so with See it and Undo. A refusal is said where the buttons are."""
+    ev = ctx.event(event_id)
+    if ev is None:
+        return
+    evd = _d(ev)
+    to, frm = _name(ctx, kind, value), _name(ctx, kind, replaces)
+    summary = f"{evd['title']}, {_when_short(evd)}" + (f" from {frm}" if frm else "") + f" to {to}"
+    try:
+        row_id = ctx.store.move_place(ctx.view.role, str(event_id), kind, value, replaces, summary=summary)
+    except rstore.NotAllowed as e:
+        assign.note(str(e), f"{key}-said", ok=False)
+        return
+    st.session_state.get(assign.NOTES, {}).pop(f"{key}-undone", None)
+    st.session_state.setdefault(assign.FILLED, {})[str(event_id)] = {
+        MOVED: True, "kind": kind, "value": str(value), "replaces": str(replaces or ""), "to": to, "from": frm,
+        "row_id": row_id, "saved": rstore.saved_row(ctx.store.get("assignments", int(row_id))),
+        "title": str(evd["title"])}
+    st.session_state[DONE_SCROLL] = str(event_id)
+
+
+def _see_it(event_id: str, page: str) -> None:
+    """See it (a callback): the pop-up closes and Details opens on the booking, on the page it was over."""
+    assign._close_assign()
+    ui.open_details([str(event_id)], page or PAGE)
+
+
+def _undo_move(ctx: ui.Context, event_id: str, key: str) -> None:
+    """Undo a move (a callback): only the row as the move saved it (store.saved_row); one changed or taken back since
+    is left alone, and it says there's nothing to undo."""
+    done = _moved(event_id)
+    if not done:
+        return
+    try:
+        gone = ctx.store.remove("assignments", int(done["row_id"]), ctx.view.role,
+                                f"Undone: moved {done['title']} to {done['to']}", expect=done["saved"])
+    except rstore.NotAllowed as e:
+        assign.note(str(e), f"{key}-undone", ok=False)
+        return
+    (st.session_state.get(assign.FILLED) or {}).pop(str(event_id), None)
+    if not gone:
+        assign.note(assign.NOTHING_TO_UNDO, f"{key}-undone", ok=False)
+        return
+    back = f" It's in {done['from']} again." if done.get("from") else ""
+    assign.note(f"Undone: {assign.full_stop(done['title'])}{back}" if back else
+                f"Undone: the move of {assign.full_stop(done['title'])}", f"{key}-undone")
+
+
+def _moved_block(ctx: ui.Context, ev, done: dict, here: str, key: str) -> None:
+    """What a move did, in one line that wraps between its parts: '✓ Moved to Van 03', See it (Details) and Undo while
+    the row is as the move saved it; under it one quiet line: change it where it was booked too."""
+    eid = str(_d(ev)["event_id"])
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_fill_moved_{key}"):
+        st.markdown(f"<div class='rb-ok rb-done rb-fill-done'>{html.escape(ui.keep_together(moved_words(done)))}"
+                    "</div>", unsafe_allow_html=True, width="content")
+        st.button("See it", key=f"{key}-seeit", type="tertiary", icon=":material/open_in_new:", on_click=_see_it,
+                  args=(eid, here), help=f"Details of {done['title']}")
+        if assign.still_saved(ctx.store, done["row_id"], done.get("saved")):
+            ui.action_button("undo", "Undo", f"{key}-undo-move", f"Undo: moved {done['title']} to {done['to']}",
+                             on_click=_undo_move, args=(ctx, eid, key))
+    st.markdown(f"<div class='rb-muted rb-fill-where'>{html.escape(f'Change it where it was booked too ({where_booked(ev)}).')}"
+                "</div>", unsafe_allow_html=True)
+
+
+def _move_rows(ctx: ui.Context, ev, need: dict, found: list[dict], key: str, brief: bool = False) -> None:
+    """The picks, a card each (ui.decision_row), each with one button: 'Move it to Van 03' (the yes look). `brief`:
+    More rooms' lines, name and why only (never judged, so no Settles and Breaks)."""
+    kind = fixes.FORM_KIND[need["kind"]]
+    eid = str(_d(ev)["event_id"])
+    title = str(ev["title"])
+    for i, c in enumerate(found):
+        acts = ui.decision_row(_more_line(c) if brief else _row_html(c, False), f"{key}-mv{i}")
+        with acts:
+            ui.action_button("publish", move_label(c["name"]), f"{key}-move{i}", f"{move_label(c['name'])}: {title}",
+                             on_click=_move, args=(ctx, eid, kind, c["value"], need.get("replaces") or "", key))
+
+
+def _draw_moves(ctx: ui.Context, ev, asked: dict, key: str, here: str) -> None:
+    """Fill this booking for Lodge & operations (places_only): only another room or vehicle, in places' order, each
+    with 'Move it to …', saved at once (Store.move_place); then '✓ Moved to Van 03 · See it · Undo' and where to change
+    it too. Never people, drafts or offers."""
+    eid = str(_d(ev)["event_id"])
+    done = _moved(eid)
+    need, _ = _the_need(ctx, ev, asked)
+    if need is not None and need["kind"] not in rstore.PLACE_KINDS:
+        need = None
+    st.markdown(top_html(ctx, ev, need if done is None else None), unsafe_allow_html=True)
+    box = f"rb_fill_dlg_done_{ui.wkey(eid)}"
+    with st.container(key=box):
+        if done is not None:
+            _moved_block(ctx, ev, done, here, key)
+        assign.show_done(f"{key}-undone")
+    if done is not None:
+        _scroll_done(eid, box)
+        return
+    if need is None:
+        st.markdown("<div class='rb-muted'>Its room and vehicle are fine: nothing here to move.</div>",
+                    unsafe_allow_html=True)
+        return
+    kind = fixes.FORM_KIND[need["kind"]]
+    found = picks(ctx, ev, need, "", str(asked.get("hit") or ""))
+    more, left = rest(ctx, ev, need, "", str(asked.get("hit") or ""))
+    assign.show_done(f"{key}-said")  # a refusal, where the buttons are
+    if not found:
+        st.markdown(f"<div class='rb-attn'>{html.escape(f'No other {kind} is free then.')}</div>",
+                    unsafe_allow_html=True)
+    else:
+        _move_rows(ctx, ev, need, found, key)
+    if more:
+        with st.expander(f"More {kind}s ({len(more)})", icon=BUTTON_ICONS[kind]):
+            _move_rows(ctx, ev, need, more, f"{key}-more", brief=True)
+    _left(left)
+    st.button("Cancel", key=f"{key}-cancel", type="tertiary", icon=":material/close:", on_click=_cancel,
+              help="Closes this and moves nothing.")
+
+
 def _nobody_words(kind: str) -> str:
     if kind == "staff":
         return ("No one who can do it is free for all of it without breaking a staff rule. “Someone or something "
@@ -1076,14 +1280,30 @@ def _nobody_words(kind: str) -> str:
 
 
 TITLE = "Fill this booking"  # the pop-up's title: a person, a room, a vehicle or a horse, whichever it needs
+MOVE_TITLE = "Another room or vehicle"  # Lodge & operations' (places_only): it moves rooms and vehicles only
 
 
-@st.dialog(TITLE, width="large", on_dismiss=assign._close_assign)
-def dialog(ctx: ui.Context, asked: dict) -> None:
+def _dialog_body(ctx: ui.Context, asked: dict) -> None:
     ctx = ui.fresh(ctx)  # after a save here, the pop-up shows the schedule with it in
     if not st.session_state.get(assign.ASSIGN):
         st.rerun()  # a link here closed it (_go): show the page
     draw(ctx, asked)
+
+
+@st.dialog(TITLE, width="large", on_dismiss=assign._close_assign)
+def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
+    _dialog_body(ctx, asked)
+
+
+@st.dialog(MOVE_TITLE, width="large", on_dismiss=assign._close_assign)
+def _move_dialog(ctx: ui.Context, asked: dict) -> None:
+    _dialog_body(ctx, asked)
+
+
+def dialog(ctx: ui.Context, asked: dict) -> None:
+    """The pop-up (ui.show_details opens it): Fill this booking (TITLE) for a role that assigns, "Another room or
+    vehicle" (MOVE_TITLE) for Lodge & operations (places_only), which moves rooms and vehicles only."""
+    (_move_dialog if places_only(ctx) else _assign_dialog)(ctx, asked)
 
 
 # ---------------------------------------------------------------------------

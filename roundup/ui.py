@@ -3720,7 +3720,12 @@ def _undoable(ctx: Context, row: dict | None) -> bool:
     room, a vehicle or equipment put on it, a new time): never someone's own pick-up of an offered shift, which is
     theirs to give back, nor a volunteer's spot, nor a person put on a booking whose offers were then closed as
     filled (the people asked were told "Filled", and Undo couldn't open their offers again), nor a lower volunteer
-    count on a booking whose volunteer offer or ask was then closed as filled, for the same reason."""
+    count on a booking whose volunteer offer or ask was then closed as filled, for the same reason. Lodge & operations
+    (right "places" without "assignments") takes back only a move of a room or a vehicle that its role made."""
+    if row is not None and ctx.store is not None and not ctx.can("assignments") and ctx.can("places"):
+        return (row.get("kind") in rstore.PLACE_KINDS
+                and rstore.can(str(row.get("created_by_role") or ""), "places")
+                and not rstore.can(str(row.get("created_by_role") or ""), "assignments"))
     return (row is not None and ctx.store is not None and ctx.can("assignments")
             and row.get("kind") != planning.VOLUNTEER
             and rstore.can(str(row.get("created_by_role") or ""), "assignments")

@@ -368,6 +368,9 @@ UNDO_SLACK = timedelta(seconds=5)
 # owner answer 3, Dec 22, 2026): whether staff see their co-workers' names on Home, per program (set_privacy).
 # "check_in" (owner, Dec 23, 2026): front-desk check-in on the ski Day board; a staff member only in Ski & Snowboard
 # and a program manager only with it in My programs (checkin.may_check_in).
+# "places" (owner question 7's default, Wave 20; it waits for the owner's yes): Lodge & operations, who run the rooms
+# and vehicles, move a booking to another room or vehicle themselves (Store.move_place), published at once, in the
+# audit log, with Undo (Store.remove on that row); never a person, a time or a volunteer count.
 RIGHTS: dict[str, set[str]] = {
     "Leadership": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs", "publish",
                    "confirmations", "offers", "review", "rules", "overrides", "privacy", "check_in"},
@@ -377,7 +380,7 @@ RIGHTS: dict[str, set[str]] = {
     "Staff member": {"own_availability", "confirm", "check_in"},
     "Volunteer": {"own_availability", "confirm"},
     "Volunteer team": {"volunteer_needs", "exports", "requests", "review", "rules", "overrides", "sign_off"},
-    "Lodge & operations": {"review", "rules", "overrides"},
+    "Lodge & operations": {"review", "rules", "overrides", "places"},
     "Group reservations": {"review"},
     C.DISPLAY_ROLE: set(),
 }
@@ -403,6 +406,9 @@ AT_ONCE = {"Leadership"}
 # skip the page's rule. Leadership decides for anyone (Dec 21, 2026).
 BY_PROGRAM = {"Program manager"}
 NOT_IN_PROGRAMS = "Not in My programs: their own program manager approves or declines this."
+# What the "places" right moves: a booking's room or vehicle, never a person, a time or a volunteer count.
+PLACE_KINDS = ("room", "vehicle")
+PLACES_ONLY = "Lodge & operations can move a booking to another room or vehicle only."
 # Before reviews had a column for what the reviewer saw, it rode after the hit's key in violation_key
 # ("<key>|fp=<12 hex>", as rulesettings.split_key reads it). A review in that form, in an older store file or
 # written by code from before the column, is split into the two columns as it comes in (_plain_review).
@@ -546,7 +552,7 @@ def undo_refusal(line: dict, target: dict | None, role: str, by_key: str = "", *
         return ONLY_THEIRS
     right = {"assignments": "assignments", "confirmations": "confirmations", "availability_exceptions": "availability",
              "help_offers": "confirm"}.get(table)
-    if right is not None and not can(role, right):
+    if right is not None and not can(role, right) and not _moves_a_place(table, role, target):
         return NO_RIGHT
     if target is None:
         return NOTHING_LEFT
@@ -600,6 +606,13 @@ def undo_refusal(line: dict, target: dict | None, role: str, by_key: str = "", *
             if any(s is not None and s <= now for s in starts):
                 return STARTED
     return ""
+
+
+def _moves_a_place(table: str, role: str, target: dict | None) -> bool:
+    """Is this Lodge & operations (right "places" without "assignments") taking back a move of a room or a vehicle
+    (Store.move_place)? The only assignment that role may undo; anything else stays NO_RIGHT."""
+    return (table == "assignments" and can(role, "places")
+            and (target is None or str(target.get("kind") or "") in PLACE_KINDS))
 
 
 def undo_rows(rows: list[dict]) -> list[dict]:
@@ -1083,13 +1096,50 @@ class Store:
                 raise
         return ids
 
+    @_one_click
+    def move_place(self, role: str, event_id: str, kind: str, value: str, replaces: str = "", *,
+                   summary: str = "") -> int:
+        """Move a booking to another room or vehicle (`kind` "room" or "vehicle" only, else NotAllowed): one assignments
+        row with `replaces` and one audit line ("Moved Ski transport, Thu 9:00 AM from Bus 05 to Van 03": `summary` is
+        what follows "Moved"), in one transaction. Needs the right "places" (Lodge & operations) or "assignments".
+        Published at once for a "places" role and for one whose yes is final (publishes_at_once); a program manager's
+        stays a draft until it is published on Assignments, as every one of its assignments does. Never a person, a
+        time or a volunteer count. Returns the new row's id; Undo is remove(..., expect=saved_row(...))."""
+        if kind not in PLACE_KINDS:
+            raise NotAllowed(PLACES_ONLY)
+        if not (can(role, "places") or can(role, "assignments")):
+            raise NotAllowed(f"{role} can't move a booking to another room or vehicle")
+        published = (can(role, "places") and not can(role, "assignments")) or publishes_at_once(role)
+        values = {"event_id": str(event_id), "kind": kind, "value": str(value), "replaces": str(replaces or ""),
+                  "status": PUBLISHED if published else DRAFT, "created_by_role": role, "created_at": _now()}
+        words = summary or f"{event_id} to {value}"
+        with self._lock:
+            try:
+                cur = self.conn.execute(f"INSERT INTO assignments ({', '.join(values)}) VALUES "
+                                        f"({', '.join('?' * len(values))})", list(values.values()))
+                new_id = int(cur.lastrowid)
+                self._audit(role, "published" if published else "added", "assignments", new_id,
+                            f"Moved {words}" if published else f"Draft: moved {words}")
+                self._bump()
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return new_id
+
     def remove(self, table: str, row_id: int, role: str, summary: str, check: bool = True,
                expect: dict | None = None) -> bool:
         """Remove a row (in the audit log). `expect` (saved_row: an Undo's): only while the row with this id is still
         the one it saved, checked in the same statement that removes it; otherwise nothing is removed or logged.
-        Returns whether a row was removed."""
+        Returns whether a row was removed. A role with "places" and not "assignments" (Lodge & operations) may remove
+        only an assignment that moves a room or a vehicle (PLACE_KINDS): the Undo of its own move_place."""
         if check:
-            self._check(role, table)
+            if table == "assignments" and not can(role, "assignments") and can(role, "places"):
+                row = self.get(table, int(row_id))
+                if row is not None and str(row.get("kind")) not in PLACE_KINDS:
+                    raise NotAllowed(PLACES_ONLY)
+            else:
+                self._check(role, table)
         sql, args = f"DELETE FROM {table} WHERE id = ?", [int(row_id)]
         for k, v in (expect or {}).items():
             if k not in columns(table):
