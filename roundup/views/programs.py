@@ -15,10 +15,11 @@ Every calendar in config.CALENDARS names a "view". Tailored views:
   rec, adventure  the week, and for the roles that plan Does it match? (Salesforce against the Adventure Schedule)
   school      the school district term: visits, the monthly rotation, room notes
   groups      the week, and the Big Picture plan against what's reserved (by group and by night)
-  lodge       lodge rooms x nights, turnovers (the next 14 days, and the week against housekeeping), and the
-              plan by night
+  lodge       Lodge (this week's stays as bars, named with head counts, and each day's turnover line), Rooms by
+              night (one table, Group reservations' too, with the plan against what's reserved), Turnovers (the
+              next 14 days, a line a day) and Vehicles
   interns     interns x days (shifts and duties, hours against each intern's limit), and the week
-  vehicles    vehicles x days
+  vehicles    one row per vehicle by name x days, double-bookings dashed with Find another vehicle under it
   volunteers  bookings with volunteers x days, in counts (a week's board names nobody)
 A staff member or volunteer opens on their own program and doesn't get the planners' tabs (the ski Calendar, Does it
 match?); only a program manager or Leadership gets the ski Audit and
@@ -589,7 +590,9 @@ def _tab_slug(label: str) -> str:
 _OLD_TABS = {"week-at-a-glance": "week", "front-of-house": "volunteer-shifts", "back-of-house": "volunteer-shifts",
              "salesforce-match": "audit",
              # Equestrian's two comparisons are one Does it match? tab now (views/match_view.py).
-             "sheet-and-outlook": "does-it-match", "sheet-and-gomeddo": "does-it-match"}
+             "sheet-and-outlook": "does-it-match", "sheet-and-gomeddo": "does-it-match",
+             # Lodge's Plan vs reserved folded into Rooms by night's bottom rows (Groups & holds' old addresses too).
+             "plan-vs-reserved": "rooms-by-night", "lodge-rooms-by-night": "rooms-by-night"}
 _OLD_SKI_AREAS = {"front-of-house": "front of house", "back-of-house": "back of house"}
 
 
@@ -2496,44 +2499,6 @@ def _overlaps_day(ev, d: date) -> bool:
     return ev["start"] < pd.Timestamp(d) + pd.Timedelta(days=1) and ev["end"] > pd.Timestamp(d)
 
 
-def _lodge_rooms(ctx: ui.Context, days: list[date], today: date) -> None:
-    evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
-    evs = evs[evs["cals"].apply(lambda cs: "lodge" in cs).astype(bool)]
-    rooms = sorted(set(ctx.snap.resources.loc[ctx.snap.resources["resource_type"] == "lodge room", "name"])
-                   | {r for rs in evs["rooms"] for r in rs if str(r).lower().startswith("lodge room")})
-    if not rooms:
-        st.info("No lodge rooms in the snapshot.")
-        return
-    nights = []
-    rows = []
-    for room in rooms:
-        cells = []
-        for d in days:
-            night = pd.Timestamp(d) + pd.Timedelta(hours=20)
-            hits = [e for e in evs.to_dict("records") if room in e["rooms"] and e["start"] <= night < e["end"]]
-            if hits:
-                first = hits[0]
-                who = first["title"].split("–", 1)[-1].strip() if "–" in first["title"] else first["title"]
-                twice = len(hits) > 1
-                note = (f"⚠︎ double-booked ({len(hits)} stays)" if twice
-                        else "" if first["status"] == "confirmed" else ui.status_text(first["status"]))
-                cells.append(_cell(("⚠︎ " if twice else "") + who, first["cal"],
-                                   "rb-clash" if twice else "" if first["status"] == "confirmed" else "rb-open",
-                                   note, ids=[e["event_id"] for e in hits],
-                                   heading=f"{room} · {d:%a %b} {d.day} night", ctx=ctx))
-            else:
-                cells.append("")
-        rows.append((room.replace("Lodge Room", "Room"), cells))
-    for i, d in enumerate(days):
-        nights.append(sum(1 for _, cells in rows if cells[i]))
-    rows.append(("Booked", [f"<strong>{n}</strong> <span class='rb-muted'>of {len(rooms)}</span>" for n in nights],
-                 "rb-total"))
-    board_fold(days, today, "lodge",
-               lambda: _board("Lodge room", [f"{_day_head(d, today)} night" for d in days], rows, cls="rb-fold"))
-    st.caption("One cell per room per night (who is in the room at 8 PM); a hold or request says so, and ⚠︎ marks "
-               "a room with two stays that night. From GoMeddo via Metabase; guest names are never pulled.")
-
-
 _TURN_DAYS = 14  # Turnovers lists this many days from today, across weeks
 
 
@@ -2555,90 +2520,6 @@ def turnover_list(turns: pd.DataFrame, rooms: int, every_day: bool = False) -> l
             watch.append(f"{ui.plural(r['out'] - r['capacity'], 'room')} more than housekeeping can turn")
         out.append({**r, "whole": whole, "watch": ("⚠︎ " + "; ".join(watch)) if watch else ""})
     return out
-
-
-def _turnovers_ahead(ctx: ui.Context, today: date, week_last: date) -> None:
-    """Turnovers across the next two weeks in one list, whatever week is showing (it ends on `week_last`)."""
-    last = today + timedelta(days=_TURN_DAYS - 1)
-    rooms = _lodge_room_count(ctx)
-    cap, hours, check_in = rules.turnover_limit()  # the lodge_turnover rule's own numbers, as on Conflicts > Rules
-    ui.section(f"Next {_TURN_DAYS} days")
-    line = data.where_data_stops(ctx.snap, _VIEW_SOURCES["lodge"], last)
-    if line != data.where_data_stops(ctx.snap, _VIEW_SOURCES["lodge"], week_last):  # else the page says it already
-        _stops_note(line)
-    ahead = turnover_list(groupsplan.turnovers(ctx.snap.events, today, last), rooms)
-    if not ahead:
-        st.info(f"No lodge rooms check out or in from {today:%a %b} {today.day} to {last:%a %b} {last.day}.")
-        return
-    whole = sum(r["whole"] for r in ahead)
-    st.markdown("<div class='rb-stats'>"
-                + _pill(sum(r["out"] for r in ahead), "rooms checking out", one="room checking out")
-                + _pill(whole, "days the whole lodge turns over", check=True, one="day the whole lodge turns over")
-                + _pill(sum(bool(r["over"]) for r in ahead), "days over what housekeeping can turn", check=True,
-                        one="day over what housekeeping can turn") + "</div>", unsafe_allow_html=True)
-    table = pd.DataFrame({
-        "Day": [f"{r['day']:%a %b} {r['day'].day}" + (" · today" if r["day"] == today else "") for r in ahead],
-        "Checking out": [r["out"] for r in ahead], "Checking in": [r["in"] for r in ahead],
-        "Same-day turns": [r["same_day"] for r in ahead], "Watch": [r["watch"] for r in ahead]})
-    ui.event_table(table, [r["event_ids"] for r in ahead], "lodge-ahead", PAGE,
-                   headings=[f"Turnovers · {r['day']:%a %b} {r['day'].day}" for r in ahead], width="stretch",
-                   hint="Tick a day to open its stays. "
-                        + (f"The whole lodge turns over when all {ui.plural(rooms, 'lodge room')} check out on one "
-                           "day. " if rooms else "")
-                        + f"Housekeeping can turn {ui.plural(cap, 'room')} in the {ui.plural(hours, 'hour')} "
-                          f"before the {check_in} check-in.")
-
-
-def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
-    """Rooms checking out, checking in and turning the same day, against what housekeeping can turn: the next
-    two weeks in one list, then the week showing."""
-    _turnovers_ahead(ctx, today, days[-1])
-    ui.section(f"Week of {days[0]:%a %b} {days[0].day}")
-    turns = groupsplan.turnovers(ctx.snap.events, days[0], days[-1])
-    cap, hours, check_in = rules.turnover_limit()  # check-in already reads "4:00 PM"
-    over = turns[turns["over"]]
-    st.markdown("<div class='rb-stats'>"
-                + _pill(int(turns["out"].sum()), "rooms checking out", one="room checking out")
-                + _pill(int(turns["same_day"].sum()), "same-day turns", one="same-day turn")
-                + _pill(len(over), "days over what housekeeping can turn", check=True,
-                        one="day over what housekeeping can turn") + "</div>", unsafe_allow_html=True)
-    stays = groupsplan.lodge_stays(ctx.snap.events, program_only=False)
-
-    def ids_for(d, col):
-        if stays.empty:
-            return []
-        on = stays[stays[col].dt.date == d]
-        return list(on["event_id"])
-
-    rows_out, rows_in, rows_same = [], [], []
-    rooms = _lodge_room_count(ctx)
-    for r in turnover_list(turns, rooms, every_day=True):
-        d = r["day"]
-        label = f"{d:%a %b} {d.day}"
-        if r["out"]:
-            text = f"⚠︎ {r['out']}" if r["over"] or r["whole"] else str(r["out"])
-            said = (ui.plural(r["out"], "room") + " checking out" + ("; the whole lodge" if r["whole"] else "")
-                    + (f"; housekeeping can turn {cap}" if r["over"] else ""))
-            small = " · ".join(x for x in ("whole lodge" if r["whole"] else "",
-                                           f"{r['out'] - cap} over" if r["over"] else "") if x)
-            rows_out.append(_cell(text, "lodge", "rb-clash" if r["over"] else "", small, said,
-                                  ids=ids_for(d, "end"), heading=f"Checking out · {label}", ctx=ctx))
-        else:
-            rows_out.append("<span class='rb-muted'>—</span>")
-        rows_in.append(_cell(str(r["in"]), "lodge", tip=ui.plural(r["in"], "room") + " checking in",
-                             ids=ids_for(d, "start"), heading=f"Checking in · {label}", ctx=ctx)
-                       if r["in"] else "<span class='rb-muted'>—</span>")
-        rows_same.append(f"<strong>{r['same_day']}</strong>" if r["same_day"] else "<span class='rb-muted'>—</span>")
-    # What housekeeping can turn is one number for every day: it is said once, under the board, not as a row of the
-    # same muted number (which a phone, drawing the board as cards, left out as empty, showing a titled empty card).
-    _board("Lodge turnovers", [_day_head(d, today) for d in days],
-           [("Checking out", rows_out), ("Checking in", rows_in), ("Same-day turns", rows_same)])
-    whole = f"the whole lodge checks out (all {ui.plural(rooms, 'room')}) or " if rooms else ""
-    st.caption(f"Housekeeping can turn {ui.plural(cap, 'room')} in the {ui.plural(hours, 'hour')} before the "
-               f"{check_in} check-in (rules catalog, still to be confirmed): every room that checks out that day. A "
-               f"same-day turn is a room checking out and in on one day. ⚠︎ marks a day {whole}more rooms check out "
-               "than housekeeping can turn. Click a count to see the stays. Lodge & operations approves an exception "
-               "on Conflicts.")
 
 
 def _plan_missing() -> None:
@@ -2678,14 +2559,651 @@ def _plan_by_night(ctx: ui.Context, days: list[date], today: date) -> None:
                "reserved against rooms the plan needs. " + _imported(ctx, "big_picture"))
 
 
+# ---------------------------------------------------------------------------
+# Lodge & operations' boards: Lodge (stays as bars), Rooms by night, Turnovers, Vehicles
+# ---------------------------------------------------------------------------
+LODGE_TABS = ["Lodge", "Rooms by night", "Turnovers", "Vehicles"]
+WARN = "\u26a0\ufe0e"
+DOUBLE = f"{WARN} Double-\u2060booked"  # a word joiner: never "Double-" at the end of a line
+_NIGHT_HOUR = 20  # a room's night is who is in it at 8 PM
+# The boards' own looks, scoped to them. No "<" inside (Streamlit drops a style block that has one).
+LODGE_CSS = """<style>
+.rb-board-wrap.rb-lb-full { max-height:none; }
+.rb-lb-full .rb-board { table-layout:fixed; }
+.rb-lb-full .rb-board thead th:first-child { width:6.5rem; }
+.rb-lb-full .rb-board td, .rb-lb-full .rb-board thead th { padding-left:.25rem; padding-right:.25rem; }
+.rb-lb-full .rb-board tbody th { padding-left:.4rem; padding-right:.25rem; }
+.rb-lb-full .rb-board .rb-name { white-space:normal; overflow-wrap:normal; word-break:normal; }
+.rb-lb-full .rb-board td { overflow-wrap:normal; word-break:normal; }
+.rb-lb-wrap { overflow-x:auto; border:1px solid var(--rb-border); border-radius:8px; padding:.25rem .35rem; }
+.rb-lb-grid { display:grid; grid-template-columns:minmax(5.5rem, 7.5rem) repeat(7, minmax(6.5rem, 1fr));
+  gap:.15rem .3rem; align-items:start; min-width:min-content; }
+.rb-lb-head { font-size:.8rem; font-weight:700; color:var(--rb-muted); text-transform:uppercase; letter-spacing:.05em;
+  padding:.3rem .2rem; border-bottom:2px solid var(--rb-border); }
+.rb-lb-head.rb-lb-today { color:var(--rb-heading); box-shadow:inset 0 -3px 0 var(--rb-heading); }
+.rb-lb-name { font-weight:700; padding:.3rem .2rem; color:var(--rb-ink); }
+.rb-lb-track { border-bottom:1px solid var(--rb-border); align-self:stretch; }
+.rb-lb-slot { min-width:0; padding:.1rem 0; }
+.rb-lb-slot .rb-cell, .rb-lb-card .rb-cell { overflow-wrap:normal; word-break:normal; }
+.rb-cell.rb-lb-held { border-left:4px solid transparent; background:
+  repeating-linear-gradient(180deg, var(--bar) 0 4px, transparent 4px 8px) left top / 4px 100% no-repeat border-box,
+  var(--fill); }
+.rb-cell.rb-lb-closed { border-left:4px solid var(--rb-muted); color:var(--rb-ink);
+  background:repeating-linear-gradient(135deg, var(--rb-grid) 0 .3rem, transparent .3rem .6rem); }
+.rb-lb-open { color:var(--rb-muted); }
+p.rb-lb-note { margin:.35rem 0; color:var(--rb-ink); }
+p.rb-lb-quiet { margin:0 0 1rem 0; padding:.2rem 0; color:var(--rb-muted); line-height:1.4; font-size:.875rem;
+  min-height:2.5rem; display:flex; align-items:center; }
+.rb-lb-card { border:1px solid var(--rb-border); border-radius:8px; padding:.4rem .55rem; margin:.3rem 0; }
+.rb-lb-card-name { font-weight:700; margin-bottom:.2rem; color:var(--rb-ink); }
+[class*="st-key-rb_lb_lines_"] [data-testid="stBaseButton-tertiary"] { justify-content:flex-start !important;
+  text-align:left; padding-left:0 !important; min-height:2.5rem !important; }
+[class*="st-key-rb_lb_lines_"] [data-testid="stBaseButton-tertiary"] p { text-align:left; white-space:normal;
+  overflow-wrap:normal; word-break:normal; }
+</style>"""
+
+
+def _lodge_css() -> None:
+    st.html(LODGE_CSS)
+
+
+def _plan(ctx: ui.Context):
+    """The Big Picture plan, or None when it isn't loaded."""
+    plan = getattr(ctx.snap, "big_picture", None)
+    return plan if plan is not None and not plan.empty else None
+
+
+def stay_words(ev, plan=None, night: date | None = None) -> str:
+    """A lodge stay in words, the same on Lodge's Home and every Lodge board (resday.stay_words): "Sample Ski Club ·
+    5 guests" (a Program stay on a night the Big Picture plan has exactly one group, groupsplan.plan_group),
+    "Program stay · 5 guests", "Guest", "Guests · 3", "◐ On hold · ...". Never a guest's name. `night` defaults to
+    the stay's first night. Groups & holds calls it too (keep its name)."""
+    from .. import resday
+    return resday.stay_words(ev, plan, night)
+
+
+def _room_label(room: str) -> str:
+    return re.sub(r"^Lodge Room\b", "Room", str(room))
+
+
+def _lodge_room_names(ctx: ui.Context, evs: pd.DataFrame) -> list[str]:
+    from .. import resday
+    res = ctx.snap.resources
+    names = set(res.loc[res["resource_type"] == "lodge room", "name"]) if not res.empty else set()
+    names |= {r for rs in evs["rooms"] for r in rs if str(r).lower().startswith("lodge room")} if not evs.empty else set()
+    return sorted(names, key=resday._name_key)
+
+
+def _night_ts(d: date) -> pd.Timestamp:
+    return pd.Timestamp(d) + pd.Timedelta(hours=_NIGHT_HOUR)
+
+
+def _stays_in(ctx: ui.Context, days: list[date]) -> pd.DataFrame:
+    evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1] + timedelta(days=1)))
+    return evs[evs["event_type"] == "lodge stay"]
+
+
+def _on_night(stays: list[dict], room: str, d: date) -> list[dict]:
+    t = _night_ts(d)
+    return [e for e in stays if room in (e.get("rooms") or []) and pd.Timestamp(e["start"]) <= t < pd.Timestamp(e["end"])]
+
+
+def _open_hits(ctx: ui.Context, rule_id: str) -> list[dict]:
+    """The open hits of one rule (ui.active_violations: approved and cleared ones left out)."""
+    v = ui.active_violations(ctx)
+    if v is None or v.empty:
+        return []
+    return v[v["rule_id"] == rule_id].to_dict("records")
+
+
+def _clashing(ctx: ui.Context, rule_id: str) -> set[frozenset]:
+    """Pairs of bookings an open double-booking of this rule is about."""
+    return {frozenset(str(i) for i in h["event_ids"]) for h in _open_hits(ctx, rule_id)}
+
+
+_GENERIC_CONFLICT = re.compile(f"{WARN} Conflict(?:[\\s\u00a0\u2060]*·[\\s\u00a0\u2060]*)?")
+
+
+def _double_said(cell: str, words: str = "") -> str:
+    """A cell already says what is wrong ("⚠︎ Double-booked 1:30–2:00 PM"): the generic "⚠︎ Conflict" _cell adds for
+    the same hit (and the "·" after it) is left out, so each fact is said once."""
+    return _GENERIC_CONFLICT.sub("", cell, count=1)
+
+
+def _only_double(ctx: ui.Context, event_id: str, rule_id: str) -> bool:
+    """Is every open conflict this booking is in a double-booking of this rule? Then a night (or a bar) it isn't
+    double-booked on says nothing of it: the night it is says "⚠︎ Double-booked"."""
+    v = ui.active_violations(ctx)
+    if v is None or v.empty:
+        return True
+    mine = v[(v["severity"] == "conflict") & v["event_ids"].apply(lambda ids: str(event_id) in [str(i) for i in ids])]
+    return bool((mine["rule_id"] == rule_id).all())
+
+
+def _quiet_night(ctx: ui.Context, cell: str, event_id: str) -> str:
+    """A stay's cell on a night it is alone in its room: no conflict look for a double-booking on another night."""
+    if not _only_double(ctx, event_id, "room_double_booked"):
+        return cell
+    return _double_said(cell).replace(" rb-conflict", "", 1)
+
+
+def _stay_cell(ctx: ui.Context, room: str, stays: list[dict], night: date, plan, clashes: set[frozenset],
+               heading: str) -> str:
+    """One room on one night, or one stay across its nights: the stay in words (stay_words), on hold striped, two
+    stays at once "⚠︎ Double-booked" with the conflict's dashed look."""
+    from .. import resday
+    ids = [e["event_id"] for e in stays]
+    if len(stays) > 1:
+        clash = any(frozenset({str(a), str(b)}) <= c for c in clashes for a in ids for b in ids if a != b)
+        words = " / ".join(resday.stay_words(e, plan, night) for e in stays)
+        cls = "rb-conflict" if clash else ""
+        cell = _cell(DOUBLE if clash else f"{len(stays)} stays", "lodge", cls, words,
+                     f"{_room_label(room)}: {words}", ids=ids, heading=heading, ctx=ctx)
+        return _double_said(cell, DOUBLE) if clash else cell
+    e = stays[0]
+    words, named, held = resday.stay_bits(e, plan, night)
+    tip = " · ".join(x for x in (words, resday.PLAN_TIP if named else "") if x)
+    return _quiet_night(ctx, _cell(words, "lodge", "rb-lb-held" if held else "", tip=tip, ids=ids, heading=heading,
+                                   ctx=ctx), e["event_id"])
+
+
+# --- Turnovers: one line a day, the same words on Lodge's Home ------------------------------------------------
+def _turn_rows(ctx: ui.Context, first: date, last: date) -> list[dict]:
+    turns = groupsplan.turnovers(ctx.snap.events, first, last)
+    rooms = _lodge_room_count(ctx)
+    return turnover_list(turns, rooms, every_day=True)
+
+
+def turnover_words(r: dict, hours: int | None = None) -> str:
+    """A day's turnover line (resday.turnover_line), with "whole lodge" when every lodge room checks out."""
+    from .. import resday
+    line = resday.turnover_line(r, hours)
+    return line + (" · whole lodge" if r.get("whole") and r.get("out") else "")
+
+
+def _turnover_lines(ctx: ui.Context, rows: list[dict], key: str, *, quiet: bool = False) -> None:
+    """Each day's turnover line, a quiet button that opens that day's stays together in Details (never one item per
+    room). `quiet`: a day nothing turns over says so in grey; else it is left out."""
+    hours = rules.turnover_limit()[1]
+    with st.container(key=f"rb_lb_lines_{key}", gap="small"):
+        for r in rows:
+            d = r["day"]
+            words = turnover_words(r, hours)
+            if not (r["out"] or r["in"]):
+                if quiet:
+                    st.markdown(f"<p class='rb-lb-quiet'>{html.escape(ui.keep_together(words))}</p>",
+                                unsafe_allow_html=True)
+                continue
+            if not r["out"]:
+                words = f"{d:%a %b} {d.day}: no rooms turn over · {ui.plural(r['in'], 'room')} checking in"
+            k = f"lb_turn_{key}_{d.isoformat()}"
+            st.button(ui._md(ui.keep_together(words)), key=k, type="tertiary",
+                      on_click=ui.open_details, args=(list(r["event_ids"]), PAGE, f"{d:%a %b} {d.day} · turnovers"))
+            ui.name_button(k, words)
+
+
+def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
+    """The next 14 days, one line a day against what housekeeping can turn, each opening its stays."""
+    last = today + timedelta(days=_TURN_DAYS - 1)
+    cap, hours, check_in = rules.turnover_limit()  # the lodge_turnover rule's own numbers, as on Conflicts > Rules
+    ui.section(f"Next {_TURN_DAYS} days")
+    line = data.where_data_stops(ctx.snap, _VIEW_SOURCES["lodge"], last)
+    if line != data.where_data_stops(ctx.snap, _VIEW_SOURCES["lodge"], days[-1]):  # else the page says it already
+        _stops_note(line)
+    rows = _turn_rows(ctx, today, last)
+    if not any(r["out"] or r["in"] for r in rows):
+        st.info(f"No lodge rooms check out or in from {today:%a %b} {today.day} to {last:%a %b} {last.day}.")
+        return
+    _turnover_lines(ctx, rows, "ahead", quiet=True)
+    st.caption(f"Housekeeping can turn {ui.plural(cap, 'room')} in the {ui.plural(hours, 'hour')} before the "
+               f"{check_in} check-in (rules catalog, still to be confirmed). ⓘ marks a day more rooms check out than "
+               "that. Click a day to see its stays.")
+
+
+# --- Day picker and cards on a phone ---------------------------------------------------------------------------
+def _phone_pick(ctx: ui.Context, days: list[date], today: date, clash_days: set[date]) -> date:
+    """One day at a time (the week boards' day buttons), a day with a double-booking marked ⚠︎."""
+    from types import SimpleNamespace
+    lines = {d: SimpleNamespace(level="conflict") for d in clash_days}
+    return _phone_day(ctx, days, today, lines)
+
+
+def _lane_cards(rows: list[tuple[str, str]], empty: str) -> None:
+    """Each lane a card: its name, then its bookings that day (buttons that open Details)."""
+    if not rows:
+        st.markdown(f"<p class='rb-lb-quiet'>{html.escape(empty)}</p>", unsafe_allow_html=True)
+        return
+    st.markdown("".join(f"<div class='rb-lb-card'><div class='rb-lb-card-name'>{html.escape(ui.keep_together(n))}"
+                        f"</div>{cells}</div>" for n, cells in rows), unsafe_allow_html=True)
+
+
+# --- Lodge: each stay a bar across its nights -------------------------------------------------------------------
+def _closures_on(ctx: ui.Context, days: list[date], room: str) -> list[dict]:
+    evs = ui.in_range(ctx.snap.events, days[0], days[-1])
+    evs = evs[evs["event_type"] == rules.CLOSURE]
+    return [e for e in evs.to_dict("records") if room in (e.get("rooms") or [])]
+
+
+def _span_cols(e: dict, days: list[date], closure: bool = False) -> tuple[int, int] | None:
+    """(first, last) index of the week's nights a stay covers (a closure: the days it touches)."""
+    on = []
+    for i, d in enumerate(days):
+        if closure:
+            hit = pd.Timestamp(e["start"]) < pd.Timestamp(d) + pd.Timedelta(days=1) and pd.Timestamp(e["end"]) > pd.Timestamp(d)
+        else:
+            hit = pd.Timestamp(e["start"]) <= _night_ts(d) < pd.Timestamp(e["end"])
+        if hit:
+            on.append(i)
+    return (on[0], on[-1]) if on else None
+
+
+def lodge_week_html(ctx: ui.Context, days: list[date], today: date) -> tuple[str, int]:
+    """(the Lodge tab's board as HTML, how many lodge rooms are open all week). Rooms with a stay or a closure this
+    week down, nights across; each stay one bar across its nights in the week (stay_words), on hold striped, two
+    stays in one room on one night dashed with "⚠︎ Double-booked", a closure hatched with its reason."""
+    from .. import resday
+    stays_df = _stays_in(ctx, days)
+    rooms = _lodge_room_names(ctx, stays_df)
+    stays = stays_df.to_dict("records")
+    plan = _plan(ctx)
+    clashes = _clashing(ctx, "room_double_booked")
+    head = ["<div class='rb-lb-head'>Room</div>"] + [
+        f"<div class='rb-lb-head{' rb-lb-today' if d == today else ''}'>{html.escape(_day_head(d, today))}</div>"
+        for d in days]
+    body: list[str] = []
+    row = 2
+    shown = 0
+    for room in rooms:
+        bars = []
+        for e in stays:
+            if room not in (e.get("rooms") or []):
+                continue
+            cols = _span_cols(e, days)
+            if cols:
+                bars.append(("stay", e, cols))
+        for e in _closures_on(ctx, days, room):
+            cols = _span_cols(e, days, closure=True)
+            if cols:
+                bars.append(("closure", e, cols))
+        if not bars:
+            continue
+        shown += 1
+        bars.sort(key=lambda b: (b[2][0], b[2][1]))
+        lanes: list[int] = []  # each sub-row's last column taken
+        placed = []
+        for b in bars:
+            a, z = b[2]
+            sub = next((i for i, end in enumerate(lanes) if end < a), None)
+            if sub is None:
+                lanes.append(z)
+                sub = len(lanes) - 1
+            else:
+                lanes[sub] = z
+            placed.append((b, sub))
+        k = max(1, len(lanes))
+        body.append(f"<div class='rb-lb-name' style='grid-row:{row} / span {k};grid-column:1'>"
+                    f"{html.escape(ui.keep_together(_room_label(room)))}</div>"
+                    f"<div class='rb-lb-track' style='grid-row:{row} / span {k};grid-column:1 / -1'></div>")
+        for (kind, e, (a, z)), sub in placed:
+            night = days[a]
+            heading = f"{_room_label(room)} · {night:%a %b} {night.day}"
+            if kind == "closure":
+                words = resday.closed_words(e)
+                cell = _cell(words, "other", "rb-lb-closed", tip=f"{_room_label(room)}: {words}", ids=[e["event_id"]],
+                             heading=heading, ctx=ctx)
+            else:
+                others = [o for o in stays if o is not e and room in (o.get("rooms") or [])
+                          and any(_on_night([o], room, days[i]) for i in range(a, z + 1))]
+                clash = any(frozenset({str(e["event_id"]), str(o["event_id"])}) <= c for o in others for c in clashes)
+                words, named, held = resday.stay_bits(e, plan, night)
+                nights = sum(1 for i in range(a, z + 1))
+                tip = " · ".join(x for x in (words, ui.plural(nights, "night") + " this week",
+                                             resday.PLAN_TIP if named else "") if x)
+                if clash:
+                    cell = _double_said(_cell(DOUBLE, "lodge", "rb-conflict", words, tip, ids=[e["event_id"]],
+                                              heading=heading, ctx=ctx), DOUBLE)
+                else:
+                    cell = _quiet_night(ctx, _cell(words, "lodge", "rb-lb-held" if held else "", tip=tip,
+                                                   ids=[e["event_id"]], heading=heading, ctx=ctx), e["event_id"])
+            body.append(f"<div class='rb-lb-slot' style='grid-row:{row + sub};grid-column:{a + 2} / {z + 3}'>{cell}</div>")
+        row += k
+    name = f"Lodge rooms, nights of {days[0]:%a %b} {days[0].day} to {days[-1]:%a %b} {days[-1].day}"
+    grid = (f"<div class='rb-lb-wrap' role='region' aria-label=\"{html.escape(name)}\" tabindex='0'>"
+            f"<div class='rb-lb-grid'>{''.join(head)}{''.join(body)}</div></div>") if shown else ""
+    return grid, len(rooms) - shown
+
+
+def _rooms_open_line(n: int, when: str = "all week") -> str:
+    if not n:
+        return ""
+    return f"<p class='rb-lb-note'>{html.escape(ui.plural(n, 'room'))} open {when}</p>"
+
+
+def _lodge_week(ctx: ui.Context, days: list[date], today: date) -> None:
+    """The Lodge tab: this week's stays named with their head counts, then each day's turnover line."""
+    if ui.is_phone() or ui.use_lists():  # a phone, or text too large for bars: one day at a time, each room a card
+        _lodge_week_phone(ctx, days, today)
+    else:
+        grid, open_n = lodge_week_html(ctx, days, today)
+        if grid:
+            st.markdown(grid, unsafe_allow_html=True)
+        else:
+            st.info("No lodge stays this week.")
+        if open_n:
+            st.markdown(_rooms_open_line(open_n), unsafe_allow_html=True)
+    rows = [r for r in _turn_rows(ctx, days[0], days[-1]) if r["out"]]
+    if rows:
+        ui.subsection("Turnovers this week")
+        _turnover_lines(ctx, rows, "week")
+    st.caption("Each stay runs across its nights. A group's name comes from the Big Picture plan when exactly one "
+               "group is planned that night; guests are never named. ◐ striped: on hold. ⚠︎ dashed: double-booked.")
+
+
+def _lodge_week_phone(ctx: ui.Context, days: list[date], today: date) -> None:
+    stays = _stays_in(ctx, days).to_dict("records")
+    rooms = _lodge_room_names(ctx, _stays_in(ctx, days))
+    clashes = _clashing(ctx, "room_double_booked")
+    clash_days = {d for d in days for room in rooms if len(_on_night(stays, room, d)) > 1}
+    d = _phone_pick(ctx, days, today, clash_days)
+    plan = _plan(ctx)
+    cards = []
+    for room in rooms:
+        on = _on_night(stays, room, d)
+        if on:
+            heading = f"{_room_label(room)} · {d:%a %b} {d.day} night"
+            cards.append((_room_label(room), _stay_cell(ctx, room, on, d, plan, clashes, heading)))
+    cards.sort(key=lambda c: DOUBLE not in c[1])  # a double-booking first
+    _lane_cards(cards, f"No lodge stays on {d:%a %b} {d.day}.")
+    st.markdown(_rooms_open_line(len(rooms) - len(cards), "that night"), unsafe_allow_html=True)
+
+
+# --- Rooms by night: one table for Lodge & operations and Group reservations ------------------------------------
+def rooms_by_night(ctx: ui.Context, days: list[date], today: date, *, key: str) -> None:
+    """Nights across (the week shown), lodge rooms down: each cell the stay in words (stay_words) or "Open", two
+    stays "⚠︎ Double-booked" dashed; rooms with nothing all week fold into one line. At the bottom, rooms reserved
+    of all lodge rooms, rooms on the Big Picture plan, and the plan against what's reserved for programs in words
+    (ⓘ a check, never ⚠︎). Lodge & operations' and Group reservations' boards both draw it (keep its name)."""
+    _lodge_css()
+    stays_df = _stays_in(ctx, days)
+    rooms = _lodge_room_names(ctx, stays_df)
+    if not rooms:
+        st.info("No lodge rooms in the snapshot.")
+        return
+    stays = stays_df.to_dict("records")
+    plan = _plan(ctx)
+    clashes = _clashing(ctx, "room_double_booked")
+    nights = groupsplan.by_night(plan, ctx.snap.events, days[0], days[-1]) if plan is not None else None
+    by_night = {r["night"]: r for r in nights.to_dict("records")} if nights is not None else {}
+    used = [room for room in rooms if any(_on_night(stays, room, d) for d in days)]
+    reserved = [sum(1 for room in rooms if _on_night(stays, room, d)) for d in days]
+    if ui.is_phone():
+        clash_days = {d for d in days for room in used if len(_on_night(stays, room, d)) > 1}
+        d = _phone_pick(ctx, days, today, clash_days)
+        cards = []
+        for room in used:
+            on = _on_night(stays, room, d)
+            if on:
+                heading = f"{_room_label(room)} · {d:%a %b} {d.day} night"
+                cards.append((_room_label(room), _stay_cell(ctx, room, on, d, plan, clashes, heading)))
+        cards.sort(key=lambda c: DOUBLE not in c[1])
+        _lane_cards(cards, f"No lodge stays on {d:%a %b} {d.day} night.")
+        i = days.index(d)
+        st.markdown(_rooms_open_line(len(rooms) - len(cards), "that night")
+                    + f"<p class='rb-lb-note'>{html.escape(_night_totals(reserved[i], len(rooms), by_night.get(d), plan))}"
+                    "</p>", unsafe_allow_html=True)
+        return
+    rows = []
+    for room in used:
+        cells = []
+        for d in days:
+            on = _on_night(stays, room, d)
+            heading = f"{_room_label(room)} · {d:%a %b} {d.day} night"
+            cells.append(_stay_cell(ctx, room, on, d, plan, clashes, heading) if on
+                         else "<span class='rb-lb-open'>Open</span>")
+        rows.append((_room_label(room), cells))
+    rows.append(("Reserved", [f"<strong>{n}</strong> <span class='rb-muted'>of {len(rooms)}</span>" for n in reserved],
+                 "rb-total"))
+    rows.append(("Planned", [str(by_night[d]["planned_rooms"]) if d in by_night else
+                             ("0" if plan is not None else "<span class='rb-muted'>—</span>") for d in days], "rb-total"))
+    checks = [plan_vs_reserved(by_night.get(d)) for d in days]
+    if any(checks):  # a row of nothing says nothing
+        rows.append(("Plan vs reserved", [html.escape(c) for c in checks], "rb-total"))
+    board_fold(days, today, f"rooms_{key}",
+               lambda: _board("Lodge room", [f"{_day_head(d, today)} night" for d in days], rows,
+                              name=f"Lodge rooms by night, {days[0]:%a %b} {days[0].day} to {days[-1]:%a %b} "
+                                   f"{days[-1].day}", cls="rb-fold rb-lb-full"))
+    notes = _rooms_open_line(len(rooms) - len(used))
+    if notes:
+        st.markdown(notes, unsafe_allow_html=True)
+    if plan is None:
+        _plan_missing()
+    st.caption("Who is in each room each night (at 8 PM); guests are never named. Planned rooms come from the Big "
+               "Picture plan and are compared with the rooms reserved for programs that night. " + _imported(ctx, "big_picture"))
+
+
+def plan_vs_reserved(night: dict | None) -> str:
+    """The plan against Program rooms reserved that night (groupsplan.by_night's row): "✓ Matches", "ⓘ 2 more
+    planned than reserved", "ⓘ 1 more reserved than planned"; "" when neither has a room."""
+    if not night:
+        return ""
+    planned, got = int(night["planned_rooms"]), int(night["reserved_rooms"])
+    if night["status"] == groupsplan.MATCHES:
+        return "✓ Matches"
+    if planned > got:
+        return f"\u24d8 {planned - got} more planned than reserved"
+    return f"\u24d8 {got - planned} more reserved than planned"
+
+
+def _night_totals(reserved: int, rooms: int, night: dict | None, plan) -> str:
+    planned = f"Planned {int(night['planned_rooms'])}" if night else ("Planned 0" if plan is not None else "")
+    check = plan_vs_reserved(night)
+    return " · ".join(x for x in (f"Reserved {reserved} of {rooms}", planned, check) if x)
+
+
+# --- Vehicles: one row per vehicle, by the name on its side -----------------------------------------------------
+_TRIP_PREFIX = re.compile(r"^\s*[A-Z]{1,3}\d+\s*-\s*")
+_TRIP_PROGRAM = re.compile(r"^(?P<code>[A-Z]{2,4})\s+(?P<rest>[A-Za-z0-9].*)$")
+
+
+def _trip_title(ev: dict) -> str:
+    """A booking on a vehicle's row, without the vehicle the row already names ("B05- Sample School pickup" reads
+    "Sample School pickup"), and a program code leading what is left said in words ("B05- SH Winter Session 1
+    transport" reads "Sled Hockey · Winter Session 1 transport"): never a code alone on screen."""
+    rest = _TRIP_PREFIX.sub("", str(ev.get("title") or "")).strip()
+    named = str(readiness.named_title({**ev, "title": rest})).strip() if rest else ""
+    if named and named == rest:
+        lead = _TRIP_PROGRAM.match(rest)
+        said = readiness.programs_said(lead.group("code")) if lead else ""
+        if said:
+            named = f"{said} · {lead.group('rest').strip()}"
+    return named or str(ev.get("title") or "")
+
+
+def vehicle_rows(ctx: ui.Context, evs: pd.DataFrame) -> list[tuple[str, str, list[dict]]]:
+    """[(row id, the vehicle's name, its bookings)]: one row per vehicle, the tokens on bookings ("B05") and the
+    resources' names ("Bus 05") joined through rules.resource_lookup; a token with no resource is named by
+    words.vehicle ("Van 03"). Every vehicle in the resources has a row; by name, as a person reads it."""
+    from .. import resday
+    res = ctx.snap.resources
+    vehicles = res[res["resource_type"] == "vehicle"] if not res.empty else res
+    lookup = rules.resource_lookup(res, ("vehicle",)) if not res.empty else {}
+    names = dict(zip(vehicles["resource_id"], vehicles["name"])) if not vehicles.empty else {}
+    rows: dict[str, list[dict]] = {rid: [] for rid in names}
+    for e in evs.to_dict("records"):
+        for token in e.get("vehicles") or []:
+            rid = lookup.get(token, token)
+            got = rows.setdefault(rid, [])
+            if e not in got:
+                got.append(e)
+
+    def name_of(rid: str) -> str:
+        return str(names.get(rid) or resday.lane_name(rid, rid, "vehicle", res))
+
+    out = [(rid, name_of(rid), sorted(b, key=lambda e: e["start"])) for rid, b in rows.items()]
+    return sorted(out, key=lambda r: resday._name_key(r[1]))
+
+
+def moved_of(a: dict, b: dict) -> dict:
+    """Of two clashing bookings, the one the booking order moves: the one rules.recommend_resolution doesn't keep
+    (on a tie it keeps the first, so the second moves, as its "move or decline" line says)."""
+    return b if rules._keep_order(a) <= rules._keep_order(b) else a
+
+
+def vehicle_clashes(ctx: ui.Context, evs: pd.DataFrame, days: list[date]) -> list[dict]:
+    """The week's open vehicle double-bookings: each {"hit", "vehicle", "day", "span", "a", "b", "move", "start"},
+    `move` the booking the booking order moves (the one rules.recommend_resolution doesn't keep)."""
+    from .. import resday
+    by_id = {e["event_id"]: e for e in evs.to_dict("records")}
+    out = []
+    for h in _open_hits(ctx, "vehicle_double_booked"):
+        pair = [by_id.get(i) or ctx.by_id.get(i) for i in h["event_ids"]]
+        pair = [dict(p) for p in pair if p is not None]
+        if len(pair) < 2:
+            continue
+        a, b = pair[0], pair[1]
+        lo, hi = max(pd.Timestamp(a["start"]), pd.Timestamp(b["start"])), min(pd.Timestamp(a["end"]), pd.Timestamp(b["end"]))
+        if hi <= lo or not (days[0] <= lo.date() <= days[-1]):
+            continue
+        move = moved_of(a, b)
+        out.append({"hit": h, "vehicle": resday.lane_name(str(h.get("subject") or ""), str(h.get("subject") or ""),
+                                                          "vehicle", ctx.snap.resources),
+                    "day": lo.date(), "span": resday.span(lo, hi), "a": a, "b": b, "move": move, "start": lo})
+    return sorted(out, key=lambda c: c["start"])
+
+
+def _may_move(ctx: ui.Context) -> bool:
+    """Roles that may put another vehicle on a booking: those that assign, and Lodge & operations once it has the
+    'places' right (ctx.can is False for a right that doesn't exist)."""
+    return (ctx.can("assignments") or ctx.can("places")) and getattr(ctx, "store", None) is not None
+
+
+def _find_vehicle(event_id: str, replaces: str, why: str, hit: str) -> None:
+    """Find another vehicle (a callback): Fill this booking on the vehicle in the double-booking."""
+    from . import assign, fill
+    opener = getattr(fill, "open_fill", None)
+    if callable(opener):
+        opener(event_id, "vehicle", replaces, why, page=PAGE, hit=hit)
+    else:
+        assign._open_assign(event_id, "vehicle", replaces, why, page=PAGE, hit=hit)
+
+
+def clash_words(c: dict) -> str:
+    """'Bus 05, Thu Dec 24, 1:30–2:00 PM: Ski transport and Comp team trip'."""
+    d = c["day"]
+    return f"{c['vehicle']}, {d:%a %b} {d.day}, {c['span']}: {_trip_title(c['a'])} and {_trip_title(c['b'])}"
+
+
+def _clash_list(ctx: ui.Context, clashes: list[dict], key: str, phone: bool) -> None:
+    """'⚠︎ Double-booked this week (2)', then a line per double-booking (opening both bookings) and, for a role that
+    may, "Find another vehicle for ..." on the booking that moves."""
+    from .. import fixes
+    if not clashes:
+        return
+    ui.subsection(f"{DOUBLE} this week ({len(clashes)})")
+    may = _may_move(ctx)
+    today = ui.today(ctx)
+    with st.container(key=f"rb_lb_lines_veh_{key}", gap="small"):
+        for i, c in enumerate(clashes):
+            words = clash_words(c)
+            k = f"lb_veh_{key}_{i}"
+            ids = [c["a"]["event_id"], c["b"]["event_id"]]
+            st.button(ui._md(ui.keep_together(words)), key=k, type="tertiary", on_click=ui.open_details,
+                      args=(ids, PAGE, f"{c['vehicle']} · {c['day']:%a %b} {c['day'].day}"))
+            ui.name_button(k, words)
+            move = c["move"]
+            if may and pd.Timestamp(move["end"]).date() >= today:
+                h = c["hit"]
+                repl = fixes.replaces_of(h, move, "vehicle", ctx.snap.staff, ctx.snap.resources)
+                why = fixes.why_of(h, "vehicle", repl or c["vehicle"])
+                label = f"Find another vehicle for {_trip_title(move)}"
+                st.button(ui._md(label), key=f"{k}_find", icon=":material/airport_shuttle:",
+                          width="stretch" if phone else "content", on_click=_find_vehicle,
+                          args=(move["event_id"], repl, why, str(h.get("key") or "")))
+                ui.name_button(f"{k}_find", label)
+
+
+def _trip_time(e: dict, d: date) -> str:
+    """'8:00–10:45 AM' (resday.span: one AM or PM when both are), 'all day' for a trip of a day or more."""
+    from .. import resday
+    if e["all_day"] or pd.Timestamp(e["start"]).date() != pd.Timestamp(e["end"]).date():
+        return "all day"
+    return resday.span(e["start"], e["end"])
+
+
+def _vehicle_cell(ctx: ui.Context, e: dict, d: date, marked: dict[str, str]) -> str:
+    """A booking on a vehicle's row; its words wrap between words (counts=False: in a narrow day column "Session 1
+    transport" may not stay on one line)."""
+    small = _trip_time(e, d) + ("" if e["status"] == "confirmed" else f" · {ui.status_text(e['status'])}")
+    small = small.replace("–", "–" + ui.ZWSP)  # a range may wrap after its dash, each time whole
+    heading = f"{_trip_title(e)} · {d:%a %b} {d.day}"
+    span = marked.get(e["event_id"])
+    tip = f"{_trip_title(e)} · {rules.fmt_range(e['start'], e['end'])}" if small != "all day" else _trip_title(e)
+    if span:
+        # The trip's own time first, then the double-booking with its overlap; the mark never on a line of its own.
+        said = f"{DOUBLE.replace(' ', ui.NBSP, 1)} {span.replace('–', '–' + ui.ZWSP)}"
+        cell = _cell(_trip_title(e), e["cal"], "rb-conflict", f"{small} · {said}", tip, ids=[e["event_id"]],
+                     heading=heading, ctx=ctx, counts=False)
+        return _double_said(cell, said)
+    return _cell(_trip_title(e), e["cal"], "" if e["status"] == "confirmed" else "rb-open", small, tip,
+                 ids=[e["event_id"]], heading=heading, ctx=ctx, counts=False)
+
+
+def vehicles_board(ctx: ui.Context, days: list[date], today: date, *, key: str) -> None:
+    """One row per vehicle by the name on its side, days across; each booking in its program's color, opening
+    Details; the two bookings of a double-booking dashed with "⚠︎ Double-booked 1:30–2:00 PM", and under the board
+    "⚠︎ Double-booked this week (N)" with Find another vehicle. On a phone (or with text too large for the table)
+    the double-bookings come first, then one day at a time, each vehicle a card. Lodge's Vehicles tab and the Vehicles program both draw it."""
+    _lodge_css()
+    evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
+    evs = evs[evs["vehicles"].apply(len) > 0]
+    rows = vehicle_rows(ctx, evs)
+    if not rows:
+        st.info("No vehicles in the snapshot.")
+        return
+    clashes = vehicle_clashes(ctx, evs, days)
+    marked: dict[str, str] = {}
+    for c in clashes:
+        for e in (c["a"], c["b"]):
+            marked.setdefault(e["event_id"], c["span"])
+    phone = ui.is_phone() or ui.use_lists()  # a phone, or text too large for a seven-day table: one day at a time
+    if phone:
+        _clash_list(ctx, clashes, key, phone)
+        d = _phone_pick(ctx, days, today, {c["day"] for c in clashes})
+        cards = []
+        for _, name, booked in rows:
+            on = [e for e in booked if _overlaps_day(e, d)]
+            if on:
+                cards.append((name, "".join(_vehicle_cell(ctx, e, d, marked) for e in on)))
+        cards.sort(key=lambda c: DOUBLE not in c[1])
+        _lane_cards(cards, f"No vehicle is booked on {d:%a %b} {d.day}.")
+        return
+    board = []
+    for _, name, booked in rows:
+        board.append((name, ["".join(_vehicle_cell(ctx, e, d, marked) for e in booked if _overlaps_day(e, d))
+                             for d in days]))
+    board_fold(days, today, f"veh_{key}",
+               lambda: _board("Vehicle", [_day_head(d, today) for d in days], board, cls="rb-fold rb-lb-full"))
+    _clash_list(ctx, clashes, key, phone)
+    st.caption("Each booking takes the color of the program using the vehicle.")
+
+
 def view_lodge(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
-    tab_rooms, tab_turns, tab_plan = _tabs("lodge", ["Rooms by night", "Turnovers", "Plan vs reserved"])
-    with tab_rooms:
-        _lodge_rooms(ctx, days, today)
-    with tab_turns:
-        _lodge_turnovers(ctx, days, today)
-    with tab_plan:
-        _plan_by_night(ctx, days, today)
+    """Lodge & operations' board: Lodge (this week's stays, named, and each day's turnovers), Rooms by night,
+    Turnovers (the next 14 days) and Vehicles. Only the open tab is worked out."""
+    _lodge_css()
+    tabs = dict(zip(LODGE_TABS, _tabs("lodge", LODGE_TABS)))
+    with tabs["Lodge"]:
+        if tabs["Lodge"].open:
+            _lodge_week(ctx, days, today)
+    with tabs["Rooms by night"]:
+        if tabs["Rooms by night"].open:
+            rooms_by_night(ctx, days, today, key="lodge")
+    with tabs["Turnovers"]:
+        if tabs["Turnovers"].open:
+            _lodge_turnovers(ctx, days, today)
+    with tabs["Vehicles"]:
+        if tabs["Vehicles"].open:
+            vehicles_board(ctx, days, today, key="lodge")
 
 
 # ---------------------------------------------------------------------------
@@ -2814,27 +3332,8 @@ def view_interns(ctx: ui.Context, cal: str, days: list[date], today: date) -> No
 
 
 def view_vehicles(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
-    evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
-    evs = evs[evs["vehicles"].apply(len) > 0]
-    fleet = sorted(set(ctx.snap.resources.loc[ctx.snap.resources["resource_type"] == "vehicle", "name"])
-                   | {v for vs in evs["vehicles"] for v in vs})
-    if not fleet:
-        st.info("No vehicles in the snapshot.")
-        return
-    rows = []
-    for vehicle in fleet:
-        cells = []
-        for d in days:
-            hits = sorted((e for e in evs.to_dict("records") if vehicle in e["vehicles"] and _overlaps_day(e, d)),
-                          key=lambda e: e["start"])
-            cells.append("".join(_cell(e["title"], e["cal"], "" if e["status"] == "confirmed" else "rb-open",
-                                       _vehicle_time(e, d) + ("" if e["status"] == "confirmed"
-                                                              else f" · {ui.status_text(e['status'])}"),
-                                       ids=[e["event_id"]], ctx=ctx) for e in hits))
-        rows.append((vehicle, cells))
-    _board("Vehicle", [_day_head(d, today) for d in days], rows)
-    st.caption("Each booking takes the color of the program using the vehicle. Two bookings in one cell at the "
-               "same time mean the vehicle is double-booked (see Vehicles & rooms, or Conflicts).")
+    """Vehicles x days: one row per vehicle by name, a double-booking dashed with its fix under the board."""
+    vehicles_board(ctx, days, today, key="vehicles")
 
 
 def _vehicle_time(ev, d: date) -> str:

@@ -129,6 +129,33 @@ def test_this_week_counts_each_kind_of_hit_once_with_its_first_day():
     assert lodge_home.week_lines(hits.iloc[0:0], DAY, DAY) == []
 
 
+def test_a_turnover_over_the_limit_is_a_check_said_as_the_boards_say_it(monkeypatch):
+    """Lodge's Home says a day's turnovers in the boards' own words (resday.turnover_line): a check, never a
+    conflict's mark, on This week, on Tomorrow and on the lane."""
+    from types import SimpleNamespace
+    from roundup import groupsplan
+    monkeypatch.setattr(rules, "turnover_limit", lambda: (1, 6, "4:00 PM"))
+    gone = [ev(f"Lodge Room 10{i} – Program", start="2026-12-14 15:00", end="2026-12-17 10:00",
+               event_type="lodge stay", source="lodge", department="Lodge", rooms=[f"Lodge Room 10{i}"],
+               event_id=f"gone{i}") for i in (1, 2)]
+    evs = events(*gone)
+    turns = groupsplan.turnovers(evs, DAY, date(2026, 12, 20))
+    hits = pd.DataFrame([{"rule_id": "lodge_turnover", "date": date(2026, 12, 17), "key": "t"}])
+    [line] = lodge_home.week_lines(hits, DAY, DAY, turns)
+    assert line["words"] == "\u24d8 Thu Dec 17: 2 rooms turn over · 1 more than housekeeping can turn in 6 hours"
+    assert "\u26a0" not in line["words"] and line["keys"] == ["t"]
+    # The conflict count never carries the check (counts.open_conflicts): the day still says so, opening its stays.
+    [alone] = lodge_home.week_lines(hits.iloc[0:0], DAY, DAY, turns)
+    assert alone["words"] == line["words"] and alone["keys"] == [] and set(alone["ids"]) == {"gone1", "gone2"}
+    ctx = SimpleNamespace(events=evs)
+    assert lodge_home.tomorrow_turnover(ctx, date(2026, 12, 17)) == line["words"]
+    assert lodge_home.tomorrow_turnover(ctx, date(2026, 12, 18)) == ""  # nothing checks out: nothing said
+    lanes = resday.lanes(evs, RES, date(2026, 12, 17), turnovers=resday.turnover_rows(evs, date(2026, 12, 17)),
+                         hits=None)
+    assert lanes and all("\u24d8 Turnover over the limit" in ln["line"] and "\u26a0" not in ln["line"]
+                         for ln in lanes)
+
+
 def test_the_week_strip_words():
     assert lodge_home.week_words({"day": date(2026, 12, 24), "bookings": 12, "conflicts": 1}) == \
         "Thu 24 · 12 bookings · \u26a0\ufe0e 1"

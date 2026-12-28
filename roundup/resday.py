@@ -95,14 +95,95 @@ def named(ev) -> str:
     return str(readiness.named_title(ev))
 
 
-def _bar_label(ev: dict, place: str) -> str:
-    """A bar's words on its own lane: the booking's named title, a lodge stay without the room the lane already
-    names ("Lodge Room 202 – Non-Program" reads "Non-Program stay")."""
-    title = named(ev)
+def _bar_label(ev: dict, place: str, plan=None, day: date | None = None) -> str:
+    """A bar's words on its own lane: the booking's named title; a lodge stay in the one stay wording (stay_words:
+    "Sample Ski Club · 5 guests", "Guest"), never the room the lane already names nor "Non-Program"."""
     if ev.get("event_type") != "lodge stay":
-        return title
-    rest = title[len(place):].strip(" -–—·:") if title.lower().startswith(place.lower()) else title
-    return f"{rest} stay" if rest and not rest.lower().endswith("stay") else (rest or "Lodge stay")
+        return named(ev)
+    return stay_words(ev, plan, stay_night(ev, day) if day is not None else None)
+
+
+# ---------------------------------------------------------------------------
+# One wording for a lodge stay and for a day's turnovers (Lodge's Home and Lodge's boards on Program schedules)
+# ---------------------------------------------------------------------------
+HOLD = "\u25d0"  # ◐: on hold or requested, never a color alone
+CHECK = "\u24d8"  # ⓘ: a check (the lodge turnover rule is one), never ⚠︎
+PLAN_TIP = "Group from the Big Picture plan"
+HELD_WORDS = {"hold": "On hold", "request": "Requested"}
+
+
+def stay_kind(ev) -> str:
+    """'program', 'guest' (a Non-Program stay, a resident: someone staying on their own) or '' for a lodge stay,
+    from the reservation's type in its title ("Lodge Room 101 – Program") or its tags."""
+    e = ev or {}
+    words = " ".join([str(e.get("title") or ""), *[str(t) for t in (e.get("tags") or [])]]).lower()
+    if "non-program" in words or "non program" in words or "resident" in words:
+        return "guest"
+    return "program" if "program" in words else ""
+
+
+def _guests(ev) -> int | None:
+    try:
+        n = float((ev or {}).get("booked"))
+    except (TypeError, ValueError):
+        return None
+    return int(n) if n == n and n > 0 else None
+
+
+def stay_night(ev, day: date) -> date:
+    """The night a stay covers on or around `day`: that day's night, or its last night on the day it leaves."""
+    end = pd.Timestamp((ev or {}).get("end") or day)
+    last = (end - pd.Timedelta(seconds=1)).date()
+    start = pd.Timestamp((ev or {}).get("start") or day).date()
+    return max(start, min(day, last))
+
+
+def stay_bits(ev, plan=None, night: date | None = None) -> tuple[str, bool, str]:
+    """(the stay's words, named from the Big Picture plan?, its hold words or ""). Never a guest's name:
+    - a Program stay on a night the plan has exactly one group (groupsplan.plan_group): "Sample Ski Club · 5 guests";
+      otherwise "Program stay · 5 guests";
+    - a Non-Program stay (or a resident): "Guest" for one, "Guests · 3" for more;
+    - on hold or requested: "◐ On hold · " before it."""
+    e = ev or {}
+    n = _guests(e)
+    kind = stay_kind(e)
+    named_from_plan = False
+    if kind == "guest":
+        words = "Guest" if (n or 1) <= 1 else f"Guests · {n}"
+    else:
+        start = pd.Timestamp(e.get("start")).date() if e.get("start") is not None else None
+        group = groupsplan.plan_group(plan, night or start) if (plan is not None and (night or start)) else None
+        named_from_plan = bool(group) and kind == "program"
+        head = group if named_from_plan else ("Program stay" if kind == "program" else "Lodge stay")
+        words = f"{head} · {_plural(n, 'guest')}" if n else head
+    held = HELD_WORDS.get(str(e.get("status") or ""), "")
+    if held:
+        words = f"{HOLD} {held} · {words}"
+    return words, named_from_plan, held
+
+
+def stay_words(ev, plan=None, night: date | None = None) -> str:
+    """A lodge stay in words (stay_bits): "Sample Ski Club · 5 guests", "Program stay · 5 guests", "Guest",
+    "Guests · 3", "◐ On hold · Program stay · 2 guests". The one wording Lodge's Home and its boards use."""
+    return stay_bits(ev, plan, night)[0]
+
+
+def turnover_line(row: dict, hours: int | None = None) -> str:
+    """One day's turnovers against what housekeeping can turn (a row of groupsplan.turnovers; `hours` its window,
+    rules.turnover_limit's): 'Sat Dec 26: 26 rooms turn over · at most 25 in 6 hours'; over the limit, a check:
+    'ⓘ Sat Dec 26: 26 rooms turn over · 1 more than housekeeping can turn in 6 hours'; 'Mon Dec 28: no rooms turn
+    over'. The one wording on Lodge's Home (This week, Tomorrow) and on Lodge's and Turnovers' boards."""
+    d = pd.Timestamp(row["day"]).date()
+    out, cap = int(row.get("out") or 0), int(row.get("capacity") or 0)
+    hours = hours if hours is not None else rules.turnover_limit()[1]
+    head = f"{d:%a %b} {d.day}"
+    if not out:
+        return f"{head}: no rooms turn over"
+    turn = f"{_plural(out, 'room')} {'turns' if out == 1 else 'turn'} over"
+    window = _plural(hours, "hour")
+    if bool(row.get("over")) or out > cap:
+        return f"{CHECK} {head}: {turn} · {out - cap} more than housekeeping can turn in {window}"
+    return f"{head}: {turn} · at most {cap} in {window}"
 
 
 def _midnight(ts) -> bool:
@@ -165,7 +246,7 @@ def _bookings(events: pd.DataFrame, resources: pd.DataFrame) -> pd.DataFrame:
 
 
 def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turnovers: pd.DataFrame | None = None,
-          hits: pd.DataFrame | None = None, now=None, status_of=None) -> list[dict]:
+          hits: pd.DataFrame | None = None, now=None, status_of=None, plan=None) -> list[dict]:
     """One lane per room, lodge room and vehicle that has something on `day` (module docstring). Each lane:
     name, resource_id, type ("Room", "Lodge room", "Vehicle"), kind (the resource type), bars (event_id, start, end,
     label, status, icon, conflict, closure, over; drawn in their own rows where they overlap), overlaps ((start, end)
@@ -173,7 +254,7 @@ def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turno
     line's pieces), problem (True or False). `turnovers`: groupsplan.turnovers for the day (the over-the-limit
     flag); `hits`: the day's resource hits (rules' rows: rule_id, subject, event_ids); `status_of(ev)` gives a
     booking's readiness.Status (the session's ctx.status), else its status is left out; `now` marks bars that have
-    ended (`over`)."""
+    ended (`over`); `plan`: the Big Picture plan, so a Program stay is named by its one planned group (stay_words)."""
     if day_events is None or day_events.empty:
         return []
     events = on_the_day(day_events, day)
@@ -205,7 +286,7 @@ def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turno
                 start, end, _, _ = _stay_times(e, day)
             st_ = status_of(e) if status_of is not None and e["event_type"] != rules.CLOSURE else None
             bars.append({"event_id": e["event_id"], "start": start, "end": end,
-                         "label": closed_words(e) if e["event_type"] == rules.CLOSURE else _bar_label(e, name),
+                         "label": closed_words(e) if e["event_type"] == rules.CLOSURE else _bar_label(e, name, plan, day),
                          "status": st_.key if st_ is not None and st_.applies else "",
                          "words": st_.label if st_ is not None and st_.applies else "",
                          "icon": st_.icon if st_ is not None and st_.applies else "",
@@ -264,7 +345,7 @@ def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turno
                 parts.append(f"Staying · leaves {last:%a %b} {last.day}")
             if gone and over_day:
                 problem = True
-                parts.append(f"{WARN} Turnover over the limit")
+                parts.append(f"{CHECK} Turnover over the limit")  # a check (the lodge turnover rule), never ⚠︎
         elif kind == "vehicle" and booked:
             trips = sorted(booked, key=lambda e: pd.Timestamp(e["start"]))
             t = trips[0]
