@@ -26,6 +26,10 @@ def _row(d: date = TUE, *, status: str = "Open", free: int = 3, needed: int = 2,
             "portal_spots": spots, "reasons": reasons, "code": code, "started": started}
 
 
+# An open cell's button label: its icon (icons.py's "available", in Streamlit's own words), then "Open" (Wave 22).
+OPEN = A.mark_md(A.OPEN_MARK) + "Open"
+
+
 def _plain(text) -> str:
     return str(text).replace("\u00a0", " ").replace("\u2060", "").replace("\\", "")
 
@@ -44,8 +48,10 @@ def test_cell_words_says_each_kind_of_cell():
     assert A.cell_words(_row(status="Blocked"), size=8, closed=none, blocked="Room in use")[1] == "Room in use"
     assert A.cell_words(_row(status="Blocked"), size=8, closed=none)[1] == "Not open"
     assert A.cell_words(_row(status="Request only", reasons="Needs approval."), size=8, closed=none) == \
-        ("?", "By request", "Needs approval.")
-    assert A.cell_words(_row(free=3), size=8, closed=none) == ("✓", "Open · 3 staff free", "")
+        (A.ASK_MARK, "By request", "Needs approval.")
+    # Wave 22: an icon (icons.py's "available" and "waiting") beside the word, never ✓ or ?, which mean Ready and
+    # Staffing unknown on every card.
+    assert A.cell_words(_row(free=3), size=8, closed=none) == (A.OPEN_MARK, "Open · 3 staff free", "")
     assert A.cell_words(_row(free=3, spots=6), size=6, closed=none)[1] == "Open · 3 staff free · 6 spots"
     assert A.cell_words(_row(started=True), size=8, closed=none)[1] == "Already started"
     # Never the conflict marks, never orange's word: a cell is open, by request, grey or not open.
@@ -53,7 +59,7 @@ def test_cell_words_says_each_kind_of_cell():
              ({"status": "Blocked"}, {"free": 0}, {"spots": 0, "status": "Blocked"}, {})]
     assert not any(m in w for mark, word, _ in words for w in (mark, word) for m in ("✕", "⚠"))
     assert A.tone("", "Closed: Christmas Day") == A.tone("", "Out of season") == A.SHUT
-    assert A.tone("", "Needs staff") == A.NOT_OPEN and A.tone("✓", "Open") == A.OPEN and A.tone("?", "x") == A.ASK
+    assert A.tone("", "Needs staff") == A.NOT_OPEN and A.tone(A.OPEN_MARK, "Open") == A.OPEN and A.tone(A.ASK_MARK, "x") == A.ASK
 
 
 def test_several_programs_count_the_programs_open_and_list_each():
@@ -61,9 +67,9 @@ def test_several_programs_count_the_programs_open_and_list_each():
     cols = [("morning", "Morning"), ("afternoon", "Afternoon")]
     cells = A.grid_cells(rows, cols, many=True, size=8, closed={})
     cell = cells[(TUE, "morning")]
-    assert (cell["mark"], cell["word"]) == ("✓", "2 programs open")
+    assert (cell["mark"], cell["word"]) == (A.OPEN_MARK, "2 programs open")
     lines = cell["reason"].split("\n")
-    assert lines[0].startswith("Archery 9:00–10:15 AM: ✓ Open · 3 staff free")
+    assert lines[0].startswith("Archery 9:00–10:15 AM: Open · 3 staff free")
     assert any(ln.startswith("Cycling") and "Not open · 3 staff free" in ln for ln in lines)
 
 
@@ -72,7 +78,7 @@ def test_grid_html_draws_the_same_words_with_no_clicks():
     out = A.grid_html(rows, key="Open times for groups", size=8)
     assert "<button" not in out and "rb-bk-open-times-for-groups" in out
     text = _plain(out)
-    assert "Mon Dec 14" in text and "✓ Open · 3 staff free" in text and "Closed: Christmas Day" in text
+    assert "Mon Dec 14" in text and "event_available</span>Open · 3 staff free" in text and "Closed: Christmas Day" in text
     assert A.grid_html(pd.DataFrame(), key="x") == ""
     # Sales draws Booking's words for a block the rules keep closed (rule_words: "Block full"), never "Not open".
     shut = pd.DataFrame([_row(MON, status="Blocked")])
@@ -154,7 +160,7 @@ def test_three_days_of_one_program_are_three_rows_with_a_word_in_every_cell(monk
     cells = [b for b in at.button if str(b.key or "").startswith("bkc_")]
     assert len(cells) == 3 * len(_blocks())  # a row per day, a cell per block, nothing else
     assert all(w.strip() for row in shown.values() for w in row)
-    assert any(w.startswith("✓ Open · ") and w.endswith(" staff free") for w in shown[MON])
+    assert any(w.startswith(OPEN + " · ") and w.endswith(" staff free") for w in shown[MON])
     # The Ranch's archery room is closed on the sample's Wednesday: every block says so, in grey.
     assert set(shown[WED]) == {"Room closed"}
     assert all("_shut_" in str(_cell(at, WED, b).key) for b in _blocks())
@@ -164,7 +170,7 @@ def test_three_days_of_one_program_are_three_rows_with_a_word_in_every_cell(monk
 
 def test_a_click_shows_the_reason_and_the_staffing_under_the_grid(monkeypatch, tmp_path):
     at = _page(monkeypatch, tmp_path)
-    block = next(b for b in _blocks() if _plain(_cell(at, MON, b).label).startswith("✓ Open"))
+    block = next(b for b in _blocks() if _plain(_cell(at, MON, b).label).startswith(OPEN))
     _cell(at, MON, block).click().run()
     assert errors(at) == []
     said = " ".join(re.sub(r"<[^>]+>", "", _plain(m.value)) for m in at.markdown)
@@ -205,7 +211,7 @@ def test_a_picked_cell_stays_picked_after_a_visit_to_the_other_tab(monkeypatch, 
     """Booking works out only its open tab; coming back to Find a time keeps the cell picked and its reason open
     (in place of the old table's Show filter, test_perf's test_booking_keeps_what_find_a_time_shows_...)."""
     at = _page(monkeypatch, tmp_path)
-    block = next(b for b in _blocks() if _plain(_cell(at, MON, b).label).startswith("✓ Open"))
+    block = next(b for b in _blocks() if _plain(_cell(at, MON, b).label).startswith(OPEN))
     _cell(at, MON, block).click().run()
     for tab in (GROUP_TAB, "Find a time"):
         at.session_state["booking_tab"] = tab
@@ -216,7 +222,7 @@ def test_a_picked_cell_stays_picked_after_a_visit_to_the_other_tab(monkeypatch, 
 
 
 def _use_first_open(at: AppTest, d: date = MON) -> str:
-    block = next(b for b in _blocks() if _plain(_cell(at, d, b).label).startswith("✓ Open"))
+    block = next(b for b in _blocks() if _plain(_cell(at, d, b).label).startswith(OPEN))
     _cell(at, d, block).click().run()
     next(b for b in at.button if str(b.key or "").startswith("bk_use_")).click().run()
     return block
@@ -270,7 +276,7 @@ def test_plan_a_group_day_opens_build_a_group_schedule_on_that_day(monkeypatch, 
     assert at.session_state["booking_tab"] == GROUP_TAB
     assert at.date_input(key="gb_dates").value == (MON, MON)
     needs = at.session_state["gb_needs"]
-    assert needs.iloc[0]["Program"] == "Archery (AR)" and needs.iloc[0]["When"] == C.DAY_PARTS["morning"]
+    assert needs.iloc[0]["Program"] == "Archery" and needs.iloc[0]["When"] == C.DAY_PARTS["morning"]
     assert at.number_input(key="gb_size").value == 12 and at.selectbox(key="gb_support").value == "II"
 
 
@@ -284,7 +290,8 @@ def test_lists_show_one_row_per_open_time(monkeypatch, tmp_path):
     rows = [_plain(m.value) for m in at.markdown if "rb-bk-li" in m.value]
     uses = [b for b in at.button if str(b.key or "").startswith("bk_use_")]
     assert rows and len(rows) == len(uses)
-    assert all(" · ✓ Open · " in r or " · ? By request" in r for r in rows)
+    assert all("Open · " in r or "By request" in r for r in rows)
+    assert not [r for r in rows if "✓" in r or "?" in r]
     assert any("Mon Dec 14 · " in r for r in rows) and not any("Wed Dec 16" in r for r in rows)
     said = " ".join([*rows, *(_plain(m.value) for m in at.markdown), *(c.value for c in at.caption)])
     assert "Salesforce spots left" not in said and " spots" not in " ".join(rows)  # none known for Archery
@@ -314,7 +321,7 @@ def test_draft_lines_say_each_activity_in_words():
         {**_row(MON), "program": "Indoor Climbing", "status": "Open", "staff_needed": 1, "staff_free": 4, "note": ""}])
     assert A.draft_lines(placed) == [
         ("✎ Mon Dec 14 · 9:00–10:15 AM · Indoor Climbing", "Needs 1 staff member · 4 qualified free"),
-        ("✎ Tue Dec 15 · 9:00–10:15 AM · Archery · ? By request", "Needs 2 staff · 3 qualified free · Shares the range.")]
+        ("✎ Tue Dec 15 · 9:00–10:15 AM · Archery · By request", "Needs 2 staff · 3 qualified free · Shares the range.")]
 
 
 def test_the_group_draft_with_lists_on_is_lines_not_a_table(monkeypatch, tmp_path):

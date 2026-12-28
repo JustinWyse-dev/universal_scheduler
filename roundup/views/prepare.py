@@ -674,8 +674,22 @@ def _add_request(ctx: ui.Context, eid: str, kind: str, reason: str, field: str, 
     except NotAllowed as e:
         assign.note(str(e), "cr-add", ok=False)
         return
-    assign.note(f"Added: {kind.lower()} on {assign.full_stop(ev['title'])} It waits under Waiting to go until the "
-                "change-request file is made.", "cr-add")
+    assign.note(f"{added_words(ctx, ev, kind, ask, proposed, ss.get('cr_person'))} It waits under Waiting to go "
+                "until the change-request file is made.", "cr-add")
+
+
+def added_words(ctx: ui.Context, ev, kind: str, ask: str, proposed: str, person=None) -> str:
+    """The line after Add to the requests, naming the booking in words (ui.title_words, never a code): "Added: Pat E.
+    on Archery · Morning Group.", "Added: Bramble on Equestrian · Private Lesson.", "Added: capacity drop to 6 on
+    Archery · Morning Group."."""
+    title = ui.title_words(ev, ctx) or str(ev.get("title") or "")
+    if ask == "person" and person:
+        what = ui.name_or_someone(ctx, person)
+    elif ask == "number":
+        what = f"{kind.lower()} to {proposed}"
+    else:
+        what = str(proposed or kind.lower())
+    return f"Added: {what} on {assign.full_stop(title)}"
 
 
 def _withdraw_request(ctx: ui.Context, row_id: int, kind: str, what: str, where: str) -> None:

@@ -244,8 +244,8 @@ def sample_only(monkeypatch, tmp_path):
 
 
 def _rules_table(at) -> pd.DataFrame:
-    [table] = [d.value for d in at.dataframe if "Exception approved by" in d.value.columns]
-    return table
+    # A program manager with My programs gets "Rules for My programs" and "Other rules (N)" (health.own_rules): both.
+    return pd.concat([d.value for d in at.dataframe if "Exception approved by" in d.value.columns], ignore_index=True)
 
 
 def test_about_the_data_lists_the_ski_rules_with_their_labels(monkeypatch, sample_only):
@@ -258,12 +258,12 @@ def test_about_the_data_lists_the_ski_rules_with_their_labels(monkeypatch, sampl
     at = run_page(monkeypatch, "health", "Program manager")
     assert errors(at) == []
     table = _rules_table(at).set_index("Rule")
-    row = table.loc["AUD-01 · Booked in Salesforce, not on the ski sheet"]
+    row = table.loc["Booked in Salesforce, not on the ski sheet · AUD-01"]  # the name first, then its label
     # The program in full (ui.program_words): never a code on screen (tests/test_words.py), the owner's Dec 23, 2026
     # "names everywhere".
     assert (row["Source"], row["Exception approved by"], row["Programs"]) == (
         SKI_SOURCE, "Program manager", "Ski & Snowboard Lesson")
-    assert table.loc["SKI-PREF-03 · Equipment lessons shared out over the week", "Numbers"] == "weekly equipment max 0"
+    assert table.loc["Equipment lessons shared out over the week · SKI-PREF-03", "Numbers"] == "weekly equipment max 0"
     assert "Deer Valley instructor change needs a call" in table.index  # a rule without a label keeps its name
     [box] = [e for e in at.main.expander if e.label == health.ADMIN]
     inside = _texts(box)
@@ -301,4 +301,4 @@ def test_the_match_key_not_set_says_so_and_a_staff_member_sees_no_switch(monkeyp
     text = _texts(staff.main)
     assert health.ADMIN not in [e.label for e in staff.main.expander]
     assert [w for w in (*SETTING_WORDS, "ROUNDUP_", "ski_checkoff", ".csv") if w in text] == []
-    assert "AUD-01 · Booked in Salesforce, not on the ski sheet" in set(_rules_table(staff)["Rule"])
+    assert "Booked in Salesforce, not on the ski sheet · AUD-01" in set(_rules_table(staff)["Rule"])

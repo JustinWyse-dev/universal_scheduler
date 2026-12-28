@@ -1,19 +1,21 @@
 """About the data: what was loaded, what couldn't be read, and what still needs a decision."""
 from __future__ import annotations
 
+import html
 import os
 import re
 import tempfile
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from .. import barncat, catalog
+from .. import barncat, catalog, icons
 from .. import config as C
 from .. import data
 from .. import help as page_help
-from .. import sampleshift, skisync, ui
+from .. import rulesettings, sampleshift, skisync, ui
 
 PAGE = "health"
 # Where each thing on this page is set (setting names, files, folders, commands): one collapsed box at the end,
@@ -103,13 +105,13 @@ def render(ctx: ui.Context) -> None:
     m[0].metric("Events", len(ev))
     m[1].metric("Staff seen", len(snap.staff))
     m[2].metric("Resources", len(snap.resources))
-    window = f"{snap.window[0]} to {snap.window[1]}" if snap.window[0] else "unknown"
+    window = window_words(snap.window)
     mode = "Real snapshot" if snap.mode == "real" else "Sample data"
     folder = f"{ui.keep_together(' · **Folder:** ')}{folder_html(snap)}" if _admin_words(ctx) else ""
-    # No line starts with "·" (ui.keep_together), on a phone with extra-large text too, and a date never breaks at
-    # its hyphen ("2027-" / "01-18"): a word joiner after each.
+    # No line starts with "·" (ui.keep_together), on a phone with extra-large text too; the window in plain dates
+    # ("Dec 14 to Jan 18", window_words), never "2026-12-14".
     st.markdown(ui.keep_together(f"**Mode:** {mode} · **Last refresh:** {ui._md(ui.fmt_stamp(snap.refreshed_at))} · "
-                                 f"**Window:** {ui._md(window).replace('-', '-' + chr(0x2060))}") + folder,
+                                 f"**Window:** {ui._md(window)}") + folder,
                 unsafe_allow_html=True)
     if snap.mode == "real":
         st.caption("Real data stays in its own folder, never in the code, and the app picks up each new copy of the "
@@ -118,7 +120,7 @@ def render(ctx: ui.Context) -> None:
     ui.section("When each source was read")
     st.caption("Roundup shows each source as of the last time it got a copy. “Out of date” marks a copy older than "
                f"{ui.plural(C.STALE_AFTER_HOURS, 'hour')}, or the last good copy kept after a read failed.")
-    st.markdown(ui.sources_html(data.source_times(snap)), unsafe_allow_html=True)
+    st.markdown(sources_html(data.source_times(snap)), unsafe_allow_html=True)
     sf_label = {"sample": "invented sample records", "snapshot": "the Metabase copy (read-only)",
                 "live": "Salesforce itself, read-only"}.get(snap.sf_mode, snap.sf_mode)
     st.caption(f"Salesforce is read from {sf_label}. Live reading runs only on a computer NAC approves.")
@@ -154,10 +156,11 @@ def render(ctx: ui.Context) -> None:
             st.caption("These didn't follow a known subject pattern (HOLD -, REQUEST, GF -, B05-, MOD:, program "
                        "codes…). Rename them where they were booked, or ask the Roundup administrator to add the "
                        "pattern.")
-            ui.event_table(pd.DataFrame({"Title": unparsed["title"], "Calendar": unparsed["calendar"],
-                                         "When": unparsed.apply(ui.when_text, axis=1),
-                                         "Link": unparsed["web_link"]}), unparsed["event_id"], "health-unparsed",
-                           PAGE, column_config={"Link": st.column_config.LinkColumn(display_text="Open")})
+            shown = filled_columns(pd.DataFrame({"Title": unparsed["title"], "Calendar": unparsed["calendar"],
+                                                 "When": unparsed.apply(ui.when_text, axis=1),
+                                                 "Link": unparsed["web_link"]}))
+            links = {"Link": st.column_config.LinkColumn(display_text="Open")} if "Link" in shown.columns else None
+            ui.event_table(shown, unparsed["event_id"], "health-unparsed", PAGE, column_config=links)
 
     unassigned = ev[ev["department"] == C.UNASSIGNED]
     with st.expander(f"Unassigned department ({len(unassigned)})", expanded=len(unassigned) > 0):
@@ -201,7 +204,7 @@ def render(ctx: ui.Context) -> None:
     st.dataframe(staff.groupby(["department", "role"]).size().rename("People").reset_index()
                  .rename(columns={"department": "Department", "role": "Role"}), hide_index=True)
 
-    _rules_catalog()
+    _rules_catalog(ctx)
 
     ui.section("Still to confirm")
     ski = ("- **Ski & Snowboard calendar** isn't connected to Roundup yet: instructors come from the ski sheet and "
@@ -300,26 +303,110 @@ def _for_admin(ctx: ui.Context) -> None:
                         + "\n".join(f"- {ui._md(msg)}" for msg in ctx.snap.messages))
 
 
-def _rules_catalog() -> None:
-    """Every rule Roundup checks, where it comes from and who may approve an exception (rules_catalog.toml)."""
-    ui.section("Rules Roundup checks")
-    rules_ = catalog.rules()
-    st.caption(f"{ui.plural(len(rules_), 'rule')}: each one's source, whether it is "
-               "a conflict or something to check, and the role that may approve an exception on Conflicts. "
-               "“To confirm” means NAC hasn't signed off on the numbers yet.")
+def window_words(window) -> str:
+    """The snapshot's window in plain dates, "Dec 14 to Jan 18" (never "2026-12-14 to 2027-01-18"); "unknown"
+    without one. Either end that isn't a date is shown as it is."""
+    first, last = (tuple(window) + ("", ""))[:2]
+    if not first:
+        return "unknown"
+
+    def day(text) -> str:
+        try:
+            d = date.fromisoformat(str(text)[:10])
+        except ValueError:
+            return str(text)
+        return f"{d:%b} {d.day}"
+    return f"{day(first)} to {day(last)}" if last else day(first)
+
+
+def filled_columns(table: pd.DataFrame) -> pd.DataFrame:
+    """The table without a column that holds nothing in any row (the Unparsed events' Link, when no event has
+    one): an empty column says nothing and takes the room the titles need."""
+    def empty(col: pd.Series) -> bool:
+        return bool(col.isna().all() or col.astype(str).str.strip().isin(["", "nan", "None"]).all())
+    keep = [c for c in table.columns if not empty(table[c])]
+    return table[keep] if keep else table
+
+
+def source_line(s) -> str:
+    """One source's line in "When each source was read". A copy Roundup couldn't read has its own look: the block
+    icon and "Couldn't read: <source>", then the last good copy, if any (never only a colour or a word in grey)."""
+    if s.ok:
+        return ui.sources_html([s]).removeprefix("<ul class='rb-sources'>").removesuffix("</ul>")
+    label = ui.keep_together(html.escape(f"Couldn't read: {s.label}")).replace("-", "-\u2060")
+    if s.as_of:
+        when = f"Using the last good copy, {ui.fmt_stamp(s.as_of)}"
+    else:
+        when = s.note or "No copy yet"
+    return (f"<li class='rb-stale rb-unread'><span>{icons.icon('block')} {label}</span>"
+            f"<span>{ui.keep_together(html.escape(when))}</span></li>")
+
+
+def sources_html(times: list) -> str:
+    """Each source's "as of" (ui.sources_html's list), a source Roundup couldn't read in its own look
+    (source_line)."""
+    return f"<ul class='rb-sources'>{''.join(source_line(s) for s in times)}</ul>"
+
+
+def own_rules(ctx: ui.Context, rules_: dict) -> list[str]:
+    """The rules this role answers for, listed first on About the data: Lodge & operations' (ui.LODGE_RULES), the
+    volunteer team's (those whose exceptions it approves, volunteer_unfilled among them) and a program manager's
+    for My programs (its own rules for every program or one of them). Empty for every other role, and for a program
+    manager with no programs picked: they see one list."""
+    role = ctx.view.role
+    if role == "Lodge & operations":
+        return [k for k in rules_ if k in ui.LODGE_RULES]
+    if role == "Volunteer team":
+        return [k for k, r in rules_.items() if r.exception_approver == "Volunteer team"]
+    mine = set(getattr(ctx.view, "departments", None) or [])
+    if role == "Program manager" and mine:
+        out = []
+        for k, r in rules_.items():
+            covers = rulesettings.rule_departments(r)
+            if r.exception_approver == "Program manager" and (covers is None or covers & mine):
+                out.append(k)
+        return out
+    return []
+
+
+def _rules_table(rules_: list) -> pd.DataFrame:
     sev = {"conflict": "⚠︎ Conflict", "check": "ⓘ To check"}
-    table = pd.DataFrame([{
-        # A ski rule's label first ("AUD-01 · Booked in Salesforce, not on the ski sheet"), as the Audit names it.
-        "Rule": f"{r.label} · {r.name}" if r.label else r.name, "What it checks": r.description,
+    return pd.DataFrame([{
+        # The rule's name first and a ski rule's label after it ("Booked in Salesforce, not on the ski sheet ·
+        # AUD-01"), as Conflicts' Rules tab and the Audit's chips put them.
+        "Rule": f"{r.name} · {r.label}" if r.label else r.name, "What it checks": r.description,
         "Kind": sev.get(r.severity, r.severity),
         "Programs": ui.program_words(r.programs) or "All",
         "Numbers": ", ".join(f"{k.replace('_', ' ')} {ui.program_words(v) if k == 'codes' else _fmt(v)}"
                              for k, v in r.settings.items()),
         "Source": _source_words(r.source), "Exception approved by": r.exception_approver or "—",
-        "Status": ("✔︎ " if r.status == "confirmed" else "⚠︎ ") + _status_words(r.status)} for r in rules_.values()])
-    st.dataframe(table, hide_index=True, width="stretch", key="health_rules",
+        "Status": ("✔︎ " if r.status == "confirmed" else "⚠︎ ") + _status_words(r.status)} for r in rules_])
+
+
+def _draw_rules(rules_: list, key: str) -> None:
+    st.dataframe(_rules_table(rules_), hide_index=True, width="stretch", key=key,
                  column_config={"What it checks": st.column_config.TextColumn(width="large"),
                                 "Source": st.column_config.TextColumn(width="medium")})
+
+
+def _rules_catalog(ctx: ui.Context) -> None:
+    """Every rule Roundup checks, where it comes from and who may approve an exception (rules_catalog.toml). A role
+    with rules of its own (own_rules) sees them first and the rest folded under "Other rules (N)"."""
+    ui.section("Rules Roundup checks")
+    rules_ = catalog.rules()
+    st.caption(f"{ui.plural(len(rules_), 'rule')}: each one's source, whether it is "
+               "a conflict or something to check, and the role that may approve an exception on Conflicts. "
+               "“To confirm” means NAC hasn't signed off on the numbers yet.")
+    own = own_rules(ctx, rules_)
+    if not own:
+        _draw_rules(list(rules_.values()), "health_rules")
+    else:
+        ui.subsection("Your rules" if ctx.view.role != "Program manager" else "Rules for My programs")
+        _draw_rules([rules_[k] for k in own], "health_rules")
+        rest = [r for k, r in rules_.items() if k not in own]
+        if rest:
+            with st.expander(f"Other rules ({len(rest)})"):
+                _draw_rules(rest, "health_rules_other")
     allowed = catalog.allowed()
     pools = catalog.pools()
     pilots = catalog.pilots()

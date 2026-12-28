@@ -52,10 +52,13 @@ def errors(at: AppTest) -> list[str]:
 
 
 def h1s(at: AppTest) -> list[str]:
-    """The page's top-level headings, from st.title or an <h1> of its own."""
+    """The page's top-level headings, from st.title or an <h1> of its own (its words unescaped: "Vehicles &
+    rooms")."""
+    import html
     found = [t.value for t in at.title]
     for m in at.markdown:
-        found += [re.sub(r"<[^>]+>", "", h) for h in re.findall(r"<h1[^>]*>(.*?)</h1>", m.value, flags=re.S)]
+        found += [html.unescape(re.sub(r"<[^>]+>", "", h))
+                  for h in re.findall(r"<h1[^>]*>(.*?)</h1>", m.value, flags=re.S)]
     return found
 
 

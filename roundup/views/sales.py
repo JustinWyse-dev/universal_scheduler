@@ -109,6 +109,21 @@ def look_words(days: int, teams: bool) -> str:
     return f"Look ahead: next {days} days" + (", team programs in" if teams else "")
 
 
+def filters_on(days: int, teams: bool) -> int:
+    """How many of the choices differ from how the page opens (the next 14 days, team programs out), for a phone's
+    one 'Filters (N on)' pop-over."""
+    return int(int(days) != 14) + int(bool(teams))
+
+
+def filters_label(n: int) -> str:
+    return f"Filters ({n} on)" if n else "Filters"
+
+
+def title_words(days: int) -> str:
+    """The title row's words: the page and the days it looks at ("Sales · Next 14 days")."""
+    return f"Sales · Next {int(days)} days"
+
+
 def _look_further() -> None:
     st.session_state["sales_days"] = max(C.SALES_LOOK_AHEAD_DAYS)
 
@@ -147,14 +162,15 @@ def _tabs(ctx: ui.Context, labels: dict[str, str]) -> dict[str, object]:
 # The page
 # ---------------------------------------------------------------------------
 def render(ctx: ui.Context) -> None:
-    page_help.title(PAGE, "Sales")
+    days_now, teams_now = st.session_state.get("sales_days") or 14, bool(st.session_state.get("sales_teams"))
+    with page_help.title_row(f"rb_title_{PAGE}"):  # the days it looks at on the title row, as Open needs does
+        page_help.title_beside(PAGE, "Sales", title_words(days_now))
     st.caption("Which groups to call, where there's room to sell and what to push. From the Salesforce offerings "
                "and group bookings in the latest data; nothing here changes Salesforce.")
     today = ui.today(ctx)
     start = availability._now(ctx)  # what has already started can't be sold
-    if ui.is_phone():  # the choices fold away, so the first spots are on the first screen
-        days_now, teams_now = st.session_state.get("sales_days") or 14, bool(st.session_state.get("sales_teams"))
-        box = st.expander(look_words(days_now, teams_now), key="sales_look_box")
+    if ui.is_phone():  # the choices fold into one pop-over, so the first spots are on the first screen
+        box = st.popover(filters_label(filters_on(days_now, teams_now)), icon=":material/filter_list:")
         top = (box, box)
     else:
         top = st.columns([3, 2], vertical_alignment="bottom")
@@ -465,13 +481,16 @@ def _group_times(ctx: ui.Context, today, days: int, now: pd.Timestamp) -> None:
     # Why a block can't take the group, in Booking's own words ("Block full", "Room in use"), so both grids agree.
     blocked = availability._rule_words(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), key, first, last, code,
                                        int(size), GROUP_KIND, catalog.overrides_key(), _snap=snap)
-    # The count is the grid's own ✓ cells (a block open in the rules but full for this group says Full there).
+    # The count is the grid's own open cells (a block open in the rules but full for this group says Full there).
     marks = [availability.cell_words(r, size=int(size), closed=closed,
                                      blocked=blocked.get((r["date"], r["block"]), ""))[0]
              for r in found.assign(code=code).to_dict("records")]
     n_open = marks.count(availability.OPEN_MARK)
-    st.caption(f"{ui.plural(n_open, 'open block')} for {C.PROGRAMS[code]['name']} in these days. ✓ open, "
-               "? by request; any other block says why it can't take the group, and Booking → Find a time says more.")
+    # The grid's own marks, icons with words (availability.mark_md), never ✓ or ?, which mean Ready and Staffing
+    # unknown on every card.
+    st.caption(f"{ui.plural(n_open, 'open block')} for {C.PROGRAMS[code]['name']} in these days. "
+               f"{availability.mark_md(availability.OPEN_MARK)}Open, {availability.mark_md(availability.ASK_MARK)}"
+               "By request; any other block says why it can't take the group, and Booking → Find a time says more.")
     st.html(availability.GRID_CSS)  # the grid's own look: open, by request, not open, grey
     st.markdown(availability.grid_html(found, key="Open times for groups", size=int(size), booking_type=GROUP_KIND,
                                        code=code, closed=closed, blocked=blocked), unsafe_allow_html=True)

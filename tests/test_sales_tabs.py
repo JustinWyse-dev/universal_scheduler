@@ -259,11 +259,13 @@ def test_open_times_for_groups_say_not_open_and_support_in_words(monkeypatch):
     # No instructor only, so a block that can't take the group says why with no mark, never ✕ or "Blocked".
     cells = _grid_cells(at)
     assert cells and not [w for _, w in cells if w.startswith(("✖", "✕", "✔")) or "Blocked" in w]
-    assert all(w.startswith("✓ Open") for tone, w in cells if tone == "open")
-    assert all(w == "? By request" for tone, w in cells if tone == "ask")
-    assert all(w and not w.startswith(("✓", "?")) for tone, w in cells if tone in ("no", "shut"))
+    # Wave 22: an open cell leads with icons.py's "available", a by-request one with "waiting", never ✓ or ?.
+    assert all(w.startswith("event_available Open") for tone, w in cells if tone == "open")
+    assert all(w == "hourglass_top By request" for tone, w in cells if tone == "ask")
+    assert all(w and not w.startswith(("✓", "?", "event_available", "hourglass_top")) for tone, w in cells if tone in ("no", "shut"))
     assert [w for tone, w in cells if tone == "open"]
-    # The count over the grid is its own ✓ cells.
+    assert not [c for c in at.caption if "✓" in c.value or "? by request" in c.value]
+    # The count over the grid is its own open cells.
     n_open = sum(tone == "open" for tone, _ in cells)
     assert [c for c in at.caption if c.value.startswith(f"{n_open} open block")]
 
@@ -369,10 +371,16 @@ def test_on_a_phone_the_choices_fold_away_and_say_how_they_stand(monkeypatch):
     monkeypatch.setattr(ui, "is_phone", lambda: True)
     at = _open(monkeypatch, "Leadership")
     assert errors(at) == []
-    [box] = [e for e in at.expander if e.label.startswith("Look ahead")]
-    assert box.label == "Look ahead: next 14 days"
+    # Wave 22: one "Filters (N on)" pop-over, as on Booking and Vehicles & rooms, in place of the folded box.
+    assert _popovers(at.main) == ["Help", "Filters"]  # Help beside the title, then the one Filters
+    assert not [e for e in at.expander if e.label.startswith("Look ahead")]
     at.toggle(key="sales_teams").set_value(True).run()
     assert errors(at) == []
-    assert [e.label for e in at.expander if e.label.startswith("Look ahead")] == \
-        ["Look ahead: next 14 days, team programs in"]
-    assert sales_view.look_words(28, False) == "Look ahead: next 28 days"
+    assert _popovers(at.main) == ["Help", "Filters (1 on)"]
+    assert sales_view.filters_label(sales_view.filters_on(28, True)) == "Filters (2 on)"
+
+
+def _popovers(node) -> list[str]:
+    """The labels of the pop-overs under a node (a block of type "popover")."""
+    own = [node.proto.popover.label] if getattr(node, "type", None) == "popover" else []
+    return own + [t for child in getattr(node, "children", {}).values() for t in _popovers(child)]

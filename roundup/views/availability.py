@@ -3,8 +3,8 @@ at once. It opens on Find a time, on My programs. A closed day (rules.closed_day
 the calendars, the lodge full for an overnight group) is never offered, and each says why.
 
 Find a time answers "When can a program take this group?" as a picture: the days down the side, the program's time
-blocks across, every cell a mark and a word (cell_words: "✓ Open · 3 staff free", "Full", "Closed: Christmas Day",
-"Out of season", "Needs staff", "Room in use", "? By request"), its full reason on a click with how many people are
+blocks across, every cell a word with an icon where it's open (cell_words: "Open · 3 staff free", "Full", "Closed:
+Christmas Day", "Out of season", "Needs staff", "Room in use", "By request"), its full reason on a click with how many people are
 left ("Staff: 6 working · 4 in use · 2 free"). A picked time becomes a card with Copy for Salesforce, Print for the
 group and Plan a group day. On a phone or with lists on, one row per open time.
 
@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import booking, catalog, planning, todo, words
+from .. import booking, catalog, icons, planning, todo, words
 from .. import config as C
 from .. import help as page_help
 from .. import data, rules, ui
@@ -31,11 +31,12 @@ from ..schema import normalize_events
 PAGE = "availability"
 GROUP_TAB = "Build a group schedule"
 
-# Find a time's grid. A cell's tone (its look) from its mark and word: open (quiet, ✓), by request (?), closed or
-# out of season or already started (grey words), and not open (plain words: nothing is booked yet, so nobody is
-# short; never orange, never ✕ or ⚠︎).
+# Find a time's grid. A cell's tone (its look) from its mark and word: open (quiet, the calendar-tick icon), by
+# request (the hourglass icon), closed or out of season or already started (grey words), and not open (plain words:
+# nothing is booked yet, so nobody is short; never orange, never ✕ or ⚠︎). The marks are icons (roundup/icons.py),
+# never ✓ or ?: those mean Ready and Staffing unknown on every card (readiness.py), and a time block is neither.
 OPEN, ASK, SHUT, NOT_OPEN = "open", "ask", "shut", "no"
-OPEN_MARK, ASK_MARK = "✓", "?"
+OPEN_MARK, ASK_MARK = "available", "waiting"  # icons.ICONS names, drawn by mark_html / mark_md
 STARTED = "Already started"
 OUT_OF_SEASON = "Out of season"
 ROOM_CLOSED = "Room closed"
@@ -49,6 +50,7 @@ _RULE_WORDS = (("room_closed", ROOM_CLOSED), ("room_double_booked", ROOM_IN_USE)
                ("time_blocks", "Not a time block"))
 _GREY = {STARTED, OUT_OF_SEASON, ROOM_CLOSED}
 PICK, USE, SHOW, PRINT_NOW = "_rb_bk_pick", "_rb_bk_use", "_rb_bk_show", "_rb_bk_print_now"
+COPY_NOW = "_rb_bk_copy_now"  # session: Copy for Salesforce clicks, so the copy to the clipboard runs once a click
 SAVED_NOTHING = "Paste it into the booking in Salesforce. Nothing is saved in Roundup."
 _PARTS = (("morning", "Morning"), ("afternoon", "Afternoon"), ("evening", "Evening"))
 
@@ -324,8 +326,9 @@ def cell_words(row, *, size: int | None = None, closed: dict | None = None,
     - Salesforce's spots known and fewer than the group (`size`): "Full";
     - qualified staff free under the staff needed: "Needs staff";
     - blocked for anything else: `blocked` (rule_words: "Room in use", "Block full"), else "Not open";
-    - Request only: "? By request";
-    - open: "✓ Open · 3 staff free" ("✓ Open · 3 staff free · 6 spots" when Salesforce's spots are known).
+    - Request only: "By request" (ASK_MARK, the hourglass);
+    - open: "Open · 3 staff free" ("Open · 3 staff free · 6 spots" when Salesforce's spots are known; OPEN_MARK, the
+      calendar tick).
 
     The reason is the row's own, in full (find_availability's reasons, or its notes for an open block)."""
     get = row.get if hasattr(row, "get") else (lambda k, default=None: getattr(row, k, default))
@@ -387,7 +390,23 @@ def _head(text: str) -> str:
 
 
 def _said(mark: str, word: str) -> str:
-    return f"{mark} {word}".strip()
+    """A cell in plain words (a screen reader's name, a reason's line): its word alone, the mark being an icon."""
+    return str(word).strip()
+
+
+def mark_html(mark: str) -> str:
+    """A cell's mark as HTML: the open or by-request icon (hidden from screen readers: the word says it), or ''."""
+    return icons.icon(mark) if mark in (OPEN_MARK, ASK_MARK) else ""
+
+
+def mark_md(mark: str) -> str:
+    """A cell's mark in a button's own words (Streamlit's :material/...: syntax), with the space after it, or ''."""
+    return f"{icons.md(mark)} " if mark in (OPEN_MARK, ASK_MARK) else ""
+
+
+def said_html(mark: str, word: str) -> str:
+    """A cell as HTML: its icon, then its word kept whole (_keep)."""
+    return f"{mark_html(mark)}{html.escape(_keep(_said(mark, word)))}"
 
 
 def _day_words(d) -> str:
@@ -412,7 +431,7 @@ def _columns(codes: list[str], btype: str, many: bool) -> list[tuple[str, str]]:
 def grid_cells(result: pd.DataFrame, columns: list[tuple[str, str]], *, many: bool, size: int | None,
                closed: dict, blocked: dict | None = None) -> dict[tuple[date, str], dict]:
     """{(day, column key): {mark, word, reason, rows}} for Find a time's grid. One program: a cell per row
-    (cell_words). Several: each cell counts the programs open in it ("✓ 3 programs open", "? 2 by request"), and
+    (cell_words). Several: each cell counts the programs open in it ("3 programs open", "2 by request"), and
     its reason lists each program with its word and staff free."""
     blocked = blocked or {}
     keys = {k for k, _ in columns}
@@ -483,7 +502,7 @@ def grid_html(rows: pd.DataFrame, *, key: str, size: int | None = None, booking_
                 continue
             t = tone(cell["mark"], cell["word"])
             tds.append(f"<td data-label='{html.escape(h)}' class='rb-bk-{t}'>"
-                       f"{html.escape(_keep(_said(cell['mark'], cell['word'])))}</td>")
+                       f"{said_html(cell['mark'], cell['word'])}</td>")
         body.append(f"<tr><th scope='row'>{html.escape(_keep(_day_words(d)))}</th>{''.join(tds)}</tr>")
     return (f"<div class='rb-board-wrap rb-bk-grid rb-bk-{slug}' role='region' aria-label='{html.escape(key)}' "
             f"tabindex='0'><table class='rb-board'><thead><tr>{heads}</tr></thead><tbody>{''.join(body)}</tbody>"
@@ -551,14 +570,62 @@ def _names(codes) -> str:
 
 _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some support",
                  "III": "Level III · one-to-one support"}
-# The Support level pickers show the level alone: a picked choice is drawn in a one-line box that can't wrap, and
-# "Level III · one-to-one support" is cut off in a narrow column. What each level means is in the picker's help.
-_SUPPORT_SHORT = {"I": "Level I", "II": "Level II", "III": "Level III"}
-SUPPORT_TIP = "Level I: mostly independent. Level II: some support. Level III: one-to-one support."
+# The Support level pickers say each level in a few words (owner question 4): a picked choice is drawn in a one-line
+# box that can't wrap, so the words are short enough for Find a time's one row at 1366 px ("III · one-to-one"); the
+# long ones stay in words.support (the count line, the card, Copy for Salesforce) and in the picker's help.
+_SUPPORT_SHORT = {"I": "I · independent", "II": "II · some support", "III": "III · one-to-one"}
+SUPPORT_TIP = ("Support levels, by how much help each person needs: I, mostly independent; II, some support; III, "
+               "one-to-one support.")
+
+
+def _default_dates(ctx: ui.Context) -> tuple[date, date]:
+    """Find a time's dates before anyone picks: today (Utah's) and the 13 days after, inside what the data covers."""
+    lo, hi = ui.covered_dates(ctx)
+    start = min(max(lo, ctx.default_day), hi)
+    return start, min(start + timedelta(days=13), hi)
+
+
+def dates_words(first: date, last: date) -> str:
+    """'Dec 27 to Jan 9', or one day 'Dec 27': a page's dates on its title row."""
+    one = f"{first:%b} {first.day}"
+    return one if last == first else f"{one} to {last:%b} {last.day}"
+
+
+def _picked_dates(key: str, default: tuple[date, date] | None) -> tuple[date, date] | None:
+    picked = st.session_state.get(key)
+    if isinstance(picked, (list, tuple)) and picked:
+        return (picked[0], picked[-1])
+    return default
+
+
+def title_words(ctx: ui.Context) -> str:
+    """The title row's words: the page and the dates the open tab searches ("Booking · Dec 27 to Jan 9"): Build a
+    group schedule's once it's open and has dates, else Find a time's."""
+    dates = _picked_dates("avail_dates", _default_dates(ctx))
+    if st.session_state.get("booking_tab") == GROUP_TAB:
+        dates = _picked_dates("gb_dates", dates)
+    return f"Booking · {dates_words(*dates)}" if dates else "Booking"
+
+
+def filters_on(ctx: ui.Context, start_on: str) -> int:
+    """How many of Find a time's fields differ from how it opens (its dates, program, group of 8, support level I and
+    a day group), for a phone's one 'Filters (N on)' pop-over."""
+    ss = st.session_state
+    dates = _picked_dates("avail_dates", None)
+    return sum((dates is not None and tuple(dates) != _default_dates(ctx),
+                ss.get("avail_prog", start_on) != start_on,
+                int(ss.get("avail_size", 8) or 8) != 8,
+                ss.get("avail_support", C.SUPPORT_LEVELS[0]) != C.SUPPORT_LEVELS[0],
+                ss.get("avail_type", C.BOOKING_TYPES[0]) != C.BOOKING_TYPES[0]))
+
+
+def filters_label(n: int) -> str:
+    return f"Filters ({n} on)" if n else "Filters"
 
 
 def render(ctx: ui.Context) -> None:
-    page_help.title(PAGE, "Booking")
+    with page_help.title_row(f"rb_title_{PAGE}"):  # the dates on the title row, as Open needs and the Calendar do
+        page_help.title_beside(PAGE, "Booking", title_words(ctx))
     # Only the open tab is worked out (picking the other one reruns the page). Both forms are always drawn,
     # so what someone filled in on one tab is still there when they come back to it. Find a time opens first.
     time_tab, group_tab = st.tabs(["Find a time", "Build a group schedule"], key="booking_tab", on_change="rerun")
@@ -575,13 +642,16 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
     options, start_on = _choices(ctx)
     _keep_choice(ctx, "avail_prog", options)
     lo, hi = ui.covered_dates(ctx)
-    start = min(max(lo, ctx.default_day), hi)
-    end = min(start + timedelta(days=13), hi)
+    start, end = _default_dates(ctx)
     ui.keep_dates_inside("avail_dates", lo, hi)
     st.html(FORM_CSS)
-    # On a phone the search folds into one line that says what it is, so the open times come first on the screen.
-    fold = (st.expander(_search_words(start_on, (start, end)), icon=":material/search:") if ui.is_phone()
-            else contextlib.nullcontext())
+    # On a phone the search folds into one pop-over, "Filters (N on)", with the search as it stands in words beside
+    # it, so the open times come first on the screen.
+    fold = contextlib.nullcontext()
+    if ui.is_phone():
+        fold = st.popover(filters_label(filters_on(ctx, start_on)), icon=":material/filter_list:")
+        st.markdown(f"<p class='rb-bk-search'>{html.escape(_search_words(start_on, (start, end)))}</p>",
+                    unsafe_allow_html=True)
     with fold, st.form("avail_form", border=True), st.container(key="avail_fields"):
         # The fields and Find open times in one row where they fit whole, else wrapped onto a second (FORM_CSS: each
         # field as wide as its longest choice, so none is cut off); Streamlit stacks them on a phone.
@@ -758,7 +828,8 @@ def _grid(ctx: ui.Context, cells: dict, columns: list[tuple[str, str]], days: li
                     said = _said(cell["mark"], cell["word"])
                     on = pick == (d, k)
                     wkey = f"bkc_{tone(cell['mark'], cell['word'])}{'_on' if on else ''}_{ui.wkey(d, k)}"
-                    col.button(_label(said), key=wkey, type="tertiary", width="stretch", on_click=_pick,
+                    col.button(mark_md(cell["mark"]) + _label(said), key=wkey, type="tertiary", width="stretch",
+                               on_click=_pick,
                                args=(d.isoformat(), k, asked["id"]))
                     ui.name_button(wkey, f"{_day_words(d)}, {h}: {said}")
                 if pick is not None and pick[0] == d and (cell := cells.get(pick)) is not None:
@@ -771,7 +842,7 @@ def _why(ctx: ui.Context, cell: dict, d: date, heading: str, asked: dict, staffi
     with st.container(border=True, key="bk_why"):
         st.markdown(f"<div class='rb-bk-why-head'><b>{html.escape(_keep(_day_words(d)))} · "
                     f"{html.escape(_keep(heading))}</b> · "
-                    f"{html.escape(_keep(_said(cell['mark'], cell['word'])))}</div>",
+                    f"{said_html(cell['mark'], cell['word'])}</div>",
                     unsafe_allow_html=True)
         # The reason in full, never the cell's own words again ("Closed: Christmas Day." under "Closed: Christmas Day").
         lines = [ln for ln in str(cell.get("reason") or "").split("\n")
@@ -789,7 +860,7 @@ def _why(ctx: ui.Context, cell: dict, d: date, heading: str, asked: dict, staffi
             if asked["many"]:
                 st.markdown(f"<p class='rb-bk-why rb-bk-prog'><b>{html.escape(C.PROGRAMS[r['code']]['name'])}</b> · "
                             f"{html.escape(_keep(r['block']))} · "
-                            f"{html.escape(_keep(_said(r['mark'], r['word'])))}</p>",
+                            f"{said_html(r['mark'], r['word'])}</p>",
                             unsafe_allow_html=True)
             _use_or_card(use)
 
@@ -866,6 +937,25 @@ def copy_text(use: dict) -> str:
     return "\n".join(f"{k}: {v}" for k, v in lines if v)
 
 
+def copied_words(use: dict) -> str:
+    """The one line after Copy for Salesforce, saying what was copied: "Copied: Archery · Sat Dec 19 · 10:00 AM–12:00
+    PM · 12 people · Level II"."""
+    d = date.fromisoformat(use["day"])
+    bits = [_program_name(use["code"]), f"{d:%a %b} {d.day}", use["block"],
+            ui.plural(int(use["size"]), "person", "people"), f"Level {use['support']}"]
+    return "Copied: " + " · ".join(str(b) for b in bits if b)
+
+
+def _copy_script(text: str, n: int) -> str:
+    """Puts Copy for Salesforce's text on the clipboard, once a click (`n`); where the browser won't, the Copied
+    line says to copy it from the box under it instead."""
+    return (f"<script>/* copy {n} */ (function () {{ var t = {json.dumps(text)};"
+            " function said(ok) { var p = document.querySelector('.rb-bk-copied'); if (!p || ok) return;"
+            " p.textContent = 'Not copied yet: copy it from the box below.'; }"
+            " try { navigator.clipboard.writeText(t).then(function () { said(true); }, function () { said(false); });"
+            " } catch (e) { said(false); } })();</script>")
+
+
 def print_html(use: dict) -> str:
     """Print for the group: the program, the day, the time, the place and the group size, nothing else."""
     d = date.fromisoformat(use["day"])
@@ -883,6 +973,8 @@ def _show(what: str) -> None:
     st.session_state[SHOW] = None if st.session_state.get(SHOW) == what else what
     if st.session_state[SHOW] == "print":
         st.session_state[PRINT_NOW] = st.session_state.get(PRINT_NOW, 0) + 1
+    if st.session_state[SHOW] == "copy":
+        st.session_state[COPY_NOW] = st.session_state.get(COPY_NOW, 0) + 1
 
 
 def _time_card(use: dict) -> None:
@@ -900,8 +992,13 @@ def _time_card(use: dict) -> None:
                     args=(use,), width="stretch")
         show = st.session_state.get(SHOW)
         if show == "copy":
+            # One line says what was copied, then the text itself (with its own copy button) and where it goes.
+            st.markdown(f"<p class='rb-bk-copied'>{icons.icon('ok')}{html.escape(_keep(copied_words(use)))}</p>",
+                        unsafe_allow_html=True)
             st.code(copy_text(use), language=None, wrap_lines=True)
             st.caption(SAVED_NOTHING)
+            if (n := st.session_state.pop(COPY_NOW, None)) is not None:
+                st.html(_copy_script(copy_text(use), n), unsafe_allow_javascript=True)
         elif show == "print":
             st.html(PRINT_CSS + print_html(use))
             st.caption("Only this box prints. If your browser's Print didn't open, use it yourself (Ctrl+P on a "
@@ -950,8 +1047,8 @@ def _open_list(ctx: ui.Context, cells: dict, asked: dict) -> None:
         use = _use_of(ctx, r, asked)
         with st.container(border=True, key=f"bk_li_{ui.wkey(use['id'], use['day'], use['code'], use['block'])}"):
             name = f"{C.PROGRAMS[r['code']]['name']} · " if asked["many"] else ""
-            line = f"{_day_words(r['date'])} · {r['block']} · {name}{_said(r['mark'], r['word'])}"
-            st.markdown(f"<div class='rb-bk-li'>{html.escape(_keep(line))}</div>",
+            line = f"{_day_words(r['date'])} · {r['block']} · {name}"
+            st.markdown(f"<div class='rb-bk-li'>{html.escape(_keep(line))}{said_html(r['mark'], r['word'])}</div>",
                         unsafe_allow_html=True)
             if r["mark"] == ASK_MARK and r["reason"]:
                 st.markdown(f"<p class='rb-bk-why'>{html.escape(_keep(r['reason']))}</p>",
@@ -968,22 +1065,19 @@ def _open_list(ctx: ui.Context, cells: dict, asked: dict) -> None:
                             unsafe_allow_html=True)
 
 
-# Find a time's fields: a select box's choice is one line it can't wrap, so each field is at least as wide as its
-# longest choice ("Level III · one-to-one support", "Equine Assisted Learning") and the row wraps where they don't
-# all fit (beside the menu at 1366 px), never cutting one off. Never wider than the screen (a phone, large text).
+# Find a time's fields on one row beside the menu at 1366 px (the Dec 23 research): each field as wide as what it
+# holds now (field-sizing: the picked program, "III · one-to-one", the two dates), growing to share the row, never
+# narrower than its words, so nothing is cut off; where they don't all fit (extra-large text, a long program) the
+# row wraps onto a second. A browser without field-sizing gives each field its usual width and wraps sooner. Never
+# wider than the screen (a phone, large text). The phone's folded search line is quiet words under its pop-over.
 FORM_CSS = """<style>
-.st-key-avail_fields [data-testid="stHorizontalBlock"] { flex-wrap:wrap; row-gap:.75rem; }
-.st-key-avail_fields [data-testid="stColumn"] { flex:1 1 7rem !important; width:auto !important;
-  min-width:min(100%, 7rem) !important; }
-.st-key-avail_fields [data-testid="stColumn"]:nth-child(1) { flex-basis:15rem !important;
-  min-width:min(100%, 15rem) !important; }
-.st-key-avail_fields [data-testid="stColumn"]:nth-child(2) { flex-basis:14.5rem !important;
-  min-width:min(100%, 14.5rem) !important; }
-.st-key-avail_fields [data-testid="stColumn"]:nth-child(4) { flex-basis:8.5rem !important;
-  min-width:min(100%, 8.5rem) !important; }
-.st-key-avail_fields [data-testid="stColumn"]:nth-child(5) { flex-basis:11rem !important;
-  min-width:min(100%, 11rem) !important; }
-.st-key-avail_fields [data-testid="stColumn"]:nth-child(6) { flex:0 0 auto !important; min-width:0 !important; }
+:is(.st-key-avail_fields, .st-key-gb_fields, .st-key-gb_fields_top) [data-testid="stHorizontalBlock"] {
+  flex-wrap:wrap; row-gap:.75rem; column-gap:.75rem; }
+:is(.st-key-avail_fields, .st-key-gb_fields, .st-key-gb_fields_top) [data-testid="stColumn"] {
+  flex:1 1 auto !important; width:auto !important; min-width:0 !important; max-width:100%; }
+:is(.st-key-avail_fields, .st-key-gb_fields, .st-key-gb_fields_top) input { field-sizing:content; }
+.st-key-avail_fields [data-testid="stColumn"]:nth-child(6) { flex:0 0 auto !important; }
+p.rb-bk-search { color:var(--rb-muted); margin:.3rem 0 .6rem; line-height:1.4; }
 </style>"""
 GRID_CSS = """<style>
 [class*="st-key-bkc_"] button { width:100%; min-height:2.75rem; height:auto; justify-content:flex-start;
@@ -994,7 +1088,7 @@ GRID_CSS = """<style>
 [class*="st-key-bkc_"] button p { white-space:normal; text-align:left; font-size:.86rem; line-height:1.25;
   margin:0; }
 [class*="st-key-bkc_open"] button { border-left:4px solid var(--st-ready-border); }
-[class*="st-key-bkc_ask"] button { border-style:dashed; border-color:var(--rb-muted); }
+[class*="st-key-bkc_ask"] button { border-left:4px solid var(--rb-muted); }
 [class*="st-key-bkc_shut"] button { background:var(--rb-surface); color:var(--rb-muted); }
 [class*="st-key-bkc_"][class*="_on_"] button { outline:2px solid var(--rb-heading); outline-offset:1px;
   background:var(--rb-today); }
@@ -1013,8 +1107,25 @@ GRID_CSS = """<style>
 .rb-bk-print { border:1px solid var(--rb-border); border-radius:6px; padding:.6rem .9rem; margin:.4rem 0;
   background:var(--rb-card); color:var(--rb-ink); }
 .rb-bk-print-title { font-weight:700; font-size:1.15rem; margin:0 0 .3rem; }
+.rb-bk-copied { font-weight:600; margin:.2rem 0 .3rem; line-height:1.4; }
 .rb-bk-grid td.rb-bk-shut { color:var(--rb-muted); background:var(--rb-surface); }
 .rb-bk-grid td.rb-bk-open { box-shadow:inset 4px 0 0 var(--st-ready-border); }
+/* A grid of six blocks with large text, whose blocks don't fit its frame, is a card a day with each block under its
+   time, as a week board is (ui's rb-bd container), never a grid cut off at the frame's edge. */
+@container rb-bd (max-width: 52rem) {
+  .rb-board-wrap.rb-bk-grid:has(thead th:nth-child(5)) { max-height:none; overflow:visible; border:none;
+    border-radius:0; }
+  .rb-board-wrap.rb-bk-grid:has(thead th:nth-child(5)) :is(.rb-board, tbody, tr, td, tbody th) { display:block;
+    width:100%; }
+  .rb-board-wrap.rb-bk-grid:has(thead th:nth-child(5)) thead { display:none; }
+  .rb-board-wrap.rb-bk-grid:has(thead th:nth-child(5)) tbody tr { border:1px solid var(--rb-border);
+    border-radius:8px; margin:0 0 .6rem; overflow:hidden; }
+  .rb-board-wrap.rb-bk-grid:has(thead th:nth-child(5)) .rb-name { position:static; white-space:normal;
+    box-shadow:none; }
+  .rb-board-wrap.rb-bk-grid:has(thead th:nth-child(5)) td { border-bottom:none; padding:.3rem .6rem .45rem; }
+  .rb-board-wrap.rb-bk-grid:has(thead th:nth-child(5)) td[data-label]::before { content:attr(data-label);
+    display:block; font-size:.72rem; font-weight:700; color:var(--rb-muted); margin-bottom:.15rem; }
+  .rb-board-wrap.rb-bk-grid:has(thead th:nth-child(5)) td:empty { display:none; } }
 </style>"""
 # Print for the group: only the group's box goes on paper (the page, the menus and every button stay off it).
 PRINT_CSS = """<style>
@@ -1035,7 +1146,19 @@ _CODE_RE = re.compile(r"\(([A-Z]+)\)$")
 
 
 def _program_label(code: str) -> str:
-    return f"{C.PROGRAMS[code]['name']} ({code})"
+    """A program in the group's needs table by its name ("Indoor Climbing"), never its code, as Find a time names it
+    (_program_name, words.program)."""
+    return _program_name(code)
+
+
+def _code_of_label(label) -> str | None:
+    """The program a needs-table row names: by its name (_program_label), or an older "Name (CODE)" label."""
+    text = str(label or "").strip()
+    named = {_program_label(c): c for c in C.PROGRAMS}
+    if text in named:
+        return named[text]
+    m = _CODE_RE.search(text)
+    return m.group(1) if m and m.group(1) in C.PROGRAMS else None
 
 
 def _needs_table(preset: dict) -> pd.DataFrame:
@@ -1047,11 +1170,11 @@ def _needs_table(preset: dict) -> pd.DataFrame:
 def _needs_from(table: pd.DataFrame) -> tuple[tuple[str, int, str], ...]:
     out = []
     for row in table.to_dict("records"):
-        m = _CODE_RE.search(str(row.get("Program") or ""))
+        code = _code_of_label(row.get("Program"))
         count = row.get("How many")
-        if not m or m.group(1) not in C.PROGRAMS or pd.isna(count) or int(count) < 1:
+        if code is None or count is None or pd.isna(count) or int(count) < 1:
             continue
-        out.append((m.group(1), int(count), _PART_CODES.get(row.get("When"), "any")))
+        out.append((code, int(count), _PART_CODES.get(row.get("When"), "any")))
     return tuple(out)
 
 
@@ -1103,7 +1226,7 @@ def _plan(mode: str, stamp: float, plans_key: str, first, last, days: tuple, bty
 
 def _card(p: dict) -> None:
     with st.container(border=True):
-        status = "" if p["status"] == "Open" else "  \n**? Request only**"
+        status = "" if p["status"] == "Open" else f"  \n{icons.md(ASK_MARK)} **{BY_REQUEST}**"
         st.markdown(f"✎ **{p['block']}**  \n{p['program']}{status}")
         staff = (f"needs {ui.plural(int(p['staff_needed']), 'staff member', 'staff')} · "
                  f"{int(p['staff_free'])} qualified free")
@@ -1117,11 +1240,11 @@ def _day_head(d) -> str:
 
 def draft_lines(placed: pd.DataFrame) -> list[tuple[str, str]]:
     """The group's draft as (line, detail) a placed activity, in time order: "✎ Mon Dec 21 · 9:00–10:15 AM ·
-    Archery" ("· ? By request" when it needs a manager's OK first), then "Needs 2 staff · 3 qualified free" and its
+    Archery" ("· By request" when it needs a manager's OK first), then "Needs 2 staff · 3 qualified free" and its
     note. Lists on, or a phone with lists: words that wrap, never a table that scrolls sideways or cuts them."""
     out = []
     for p in placed.sort_values("start").to_dict("records"):
-        ask = " · ? By request" if p["status"] == "Request only" else ""
+        ask = f" · {BY_REQUEST}" if p["status"] == "Request only" else ""
         line = f"✎ {_day_words(p['date'])} · {p['block']} · {p['program']}{ask}"
         detail = (f"Needs {ui.plural(int(p['staff_needed']), 'staff member', 'staff')} · "
                   f"{int(p['staff_free'])} qualified free" + (f" · {p['note']}" if p["note"] else ""))
@@ -1169,13 +1292,16 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
     if "gb_dates" not in st.session_state:
         st.session_state["gb_dates"] = booking.preset_dates(preset, ctx.default_day, lo, hi)
     with st.form("gb_form", border=True):
-        top = st.columns([2, 2, 1.4])
+        # Each field as wide as its words, wrapping onto another row where they don't fit (FORM_CSS): a date range
+        # or a picked support level ("II · some support") is drawn in a box that can't wrap.
+        st.html(FORM_CSS)
+        top = st.container(key="gb_fields_top").columns([2, 2, 1.4])
         group = top[0].text_input("Group", key="gb_name", placeholder="Group or school name",
                                   help="Only shown on this draft. Use the group's name, never a participant's.")
         dates = top[1].date_input("Dates", key="gb_dates", min_value=lo, max_value=hi, format="MM/DD/YYYY",
                                   help=ui.covered_help(ctx))
         btype = top[2].selectbox("Kind of booking", C.GROUP_BOOKING_TYPES, format_func=words.kind, key="gb_type")
-        row = st.columns(4, vertical_alignment="bottom")
+        row = st.container(key="gb_fields").columns(4, vertical_alignment="bottom")
         size = row[0].number_input("Group size", min_value=1, max_value=200, step=1, key="gb_size")
         support = row[1].selectbox("Support level", C.SUPPORT_LEVELS, format_func=lambda s: _SUPPORT_SHORT[s],
                                    key="gb_support", help=SUPPORT_TIP)
@@ -1234,7 +1360,7 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
     checks = problems[problems["severity"] == "check"] if not problems.empty else problems
     m = st.columns(4)
     m[0].metric("Placed", f"{len(placed)} of {wanted}")
-    m[1].metric("Request only", int((placed["status"] == "Request only").sum()) if not placed.empty else 0)
+    m[1].metric(BY_REQUEST, int((placed["status"] == "Request only").sum()) if not placed.empty else 0)
     m[2].metric("Couldn't place", int(unplaced["missing"].sum()) if not unplaced.empty else 0)
     m[3].metric("Conflicts", len(conflicts), help="Rule breaks the draft would cause next to everything already "
                                                   "on the calendars")
@@ -1255,8 +1381,8 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
         _draft_list(placed)
     else:
         _board(placed, days)
-    st.caption("✎ = draft, not booked. ? Request only = needs a manager's OK first. To book it, enter each activity "
-               "in Salesforce or on the program's Outlook calendar as usual. The downloads below are a copy for "
-               "sharing; they don't sync.")
+    st.caption(f"✎ = draft, not booked. {icons.md(ASK_MARK)} By request = needs a manager's OK first. To book it, "
+               "enter each activity in Salesforce or on the program's Outlook calendar as usual. The downloads below "
+               "are a copy for sharing; they don't sync.")
     with st.expander("Download this draft", icon=":material/download:"):
         ui.downloads(drafts, ctx, f"group-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')}", key="gb")
