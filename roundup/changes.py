@@ -12,16 +12,23 @@ Two lists read the log through here, and they are kept clearly different:
 per click (a batch, store.Store.batch), and shows a draft and its publish once, as the publish. `may_undo` asks the
 store's own test (store.undo_refusal), so an Undo is drawn only where Store.undo would do it.
 
+A line's words are the ones saved with it, never rewritten in the store; given the schedule's bookings, each booking
+the line is about is said as Home names it ("Closed the offer of AR - Morning Group" reads "Closed the offer of
+Archery · Morning Group": named_summary, words.title), so a summary saved before names were said everywhere reads in
+names too.
+
 Check-ins at the front desk (store.QUIET_TABLES) are no change a person reviews: they are in none of these lists.
 Tests: tests/test_changes_undo.py.
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 import pandas as pd
 
 from . import store as rstore
+from . import words
 
 # The tables whose rows name the booking they are about (event_id). A duty is its own booking ("duty-<id>").
 EVENT_TABLES = ("assignments", "confirmations", "shift_offers", "help_offers", "volunteer_needs", "offer_asks")
@@ -109,6 +116,28 @@ def attach(log: pd.DataFrame, rows_by_table: dict[str, pd.DataFrame]) -> pd.Data
     return log
 
 
+def named_summary(summary, event_ids, events_by_id, title_of=None) -> str:
+    """A saved line's words with each booking it is about said as Home names it: its raw title ("AR - Morning Group",
+    "PC ALL - Winter Club") replaced by `title_of(event)` (words.title: "Archery · Morning Group", "Winter Club"),
+    the longest title first and only as a whole (never inside a longer word). A booking Roundup no longer has, time
+    off and a title already in words stay as they are."""
+    out = _text(summary)
+    if not out or not events_by_id:
+        return out
+    title_of = title_of or words.title
+    pairs = []
+    for eid in dict.fromkeys(_text(e) for e in (event_ids or ()) if _text(e)):
+        ev = events_by_id.get(eid)
+        if ev is None or str(ev.get("event_type") or "") == "time off":
+            continue
+        raw, named = _text(ev.get("title")).strip(), _text(title_of(ev)).strip()
+        if raw and named and raw != named:
+            pairs.append((raw, named))
+    for raw, named in sorted(pairs, key=lambda p: -len(p[0])):
+        out = re.sub(rf"(?<!\w){re.escape(raw)}(?!\w)", lambda _m, n=named: n, out)
+    return out
+
+
 def _window(log: pd.DataFrame, since=None, now=None) -> pd.DataFrame:
     """The lines at or after `since` and at or before `now`, never about QUIET_TABLES, newest first."""
     if log is None or log.empty:
@@ -183,7 +212,7 @@ def history(log: pd.DataFrame, event_id, *, role: str | None = None, by_key: str
     if log.empty or "event_id" not in log.columns:
         return []
     out = []
-    for line in lines(log[log["event_id"].astype(str) == str(event_id)]):
+    for line in lines(log[log["event_id"].astype(str) == str(event_id)], events_by_id=events_by_id):
         out.append({"id": line["id"], "at": line["at"], "role": line["role"], "summary": line["summary"],
                     "words": f"{_when(line['at'], now)} · {line['role']} · {line['summary']}",
                     "may_undo": role is not None and may_undo(line, role, by_key, now, events_by_id,
@@ -251,14 +280,15 @@ def _summary(rows: list[dict]) -> str:
     return f"{said[0]} (and {more} more)"
 
 
-def lines(rows) -> list[dict]:
+def lines(rows, *, events_by_id=None, title_of=None) -> list[dict]:
     """One line per click, newest first. Lines that share a batch are one click; an older line with no batch folds
     with the line before it when the role and the minute are the same and their words start the same ("Published"),
     so two lines of one publish are one. A draft and its publish (same assignment and booking) show once, as the
     publish ("Published", cp2 #29). Each: {"id" (newest line's), "at", "role", "batch", "summary" (in words),
     "table_name", "action", "event_id" (the first booking it is about), "event_ids", "rows" (the audit lines),
     "count" (rows changed), "undo": ("batch", id), ("row", audit id) or None, what Store.undo_batch or Store.undo
-    would take back (may_undo says whether it may)}."""
+    would take back (may_undo says whether it may)}. With `events_by_id` (event_id -> booking), each summary names its
+    bookings as Home does (named_summary; `title_of`, words.title unless given)."""
     recs = sorted(_records(rows), key=lambda r: (pd.Timestamp(r["at"]), int(r["id"])), reverse=True)
     groups: list[list[dict]] = []
     by_batch: dict[str, list[dict]] = {}
@@ -299,7 +329,10 @@ def lines(rows) -> list[dict]:
             undo = None
         eids = list(dict.fromkeys(_text(r.get("event_id")) for r in g if _text(r.get("event_id"))))
         out.append({"id": int(head["id"]), "at": pd.Timestamp(head["at"]), "role": str(head.get("role") or ""),
-                    "batch": _text(head.get("batch")), "summary": _summary(g), "table_name": str(head.get("table_name")),
+                    "batch": _text(head.get("batch")),
+                    "summary": (named_summary(_summary(g), eids, events_by_id, title_of) if events_by_id
+                                else _summary(g)),
+                    "table_name": str(head.get("table_name")),
                     "action": str(head.get("action") or ""), "event_id": eids[0] if eids else "", "event_ids": eids,
                     "rows": g, "count": len({_record(r) for r in g}),
                     "undo": undo, "by_admin": head.get("by_admin")})

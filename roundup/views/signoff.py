@@ -93,8 +93,9 @@ def _time(ev) -> str:
 
 
 def _words(ev, day: date) -> str:
-    """The booking at the end of a sentence's first part: 'HR - Sample Lesson, Sat Dec 19, 10:00 AM–11:00 AM'."""
-    return f"{ev['title']}, {day:%a %b} {day.day}, {_time(ev)}"
+    """The booking in words at the end of a sentence's first part: 'Private lesson · D.W., Sat Dec 19, 10:00 AM–11:00
+    AM' (_title: never a code). The done line, the spoken names and the change log's words all read it."""
+    return f"{_title(ev)}, {day:%a %b} {day.day}, {_time(ev)}"
 
 
 def free_words(n: int) -> str:
@@ -120,10 +121,10 @@ def seats_of(ctx: ui.Context, row: dict, ev) -> tuple[int, int]:
 
 
 def _title(ev) -> str:
-    """The booking in words, as Home's pictures name it (readiness.named_title: "Archery · Morning Group")."""
-    from .. import readiness
-    named = getattr(readiness, "named_title", None)
-    return str(named(ev)) if named is not None else str(ev["title"])
+    """The booking in words, as Home's pictures name it (words.title: "Archery · Morning Group", "Winter Club" for "PC
+    ALL - Winter Club"; never a code)."""
+    from .. import words
+    return words.title(ev) or str(ev["title"])
 
 
 def row_html(ctx: ui.Context, row: dict, ev, n_free: int, soon: int) -> str:
@@ -269,7 +270,7 @@ def _row(ctx: ui.Context, r: dict, ev, k: str, key: str, page: str, today: date,
     note = answer.done_html(d.ok, d.words) if d is not None else ""
     row = row_html(ctx, r, ev, len(ids), soon) + note
     role, eid, spot = ctx.view.role, str(r["event_id"]), (_list(key), k)
-    title = str(ev["title"])
+    title = _title(ev)
     approve = dict(disabled=not ids, on_click=_approve, args=(ctx.store, role, eid, ids, int(r["spots"]), words, spot),
                    help="Offers it to every volunteer free then, at the top of their Home." if ids
                    else "No volunteers are free then.")

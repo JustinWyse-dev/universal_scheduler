@@ -214,7 +214,7 @@ def test_a_staff_members_own_check_is_said_to_them(monkeypatch):
     at.session_state[conflicts.KINDS_KEY] = "checks"
     at.run()
     assert errors(at) == []
-    head = f"Check you can do “{lesson['title']}”"
+    head = f"Check you can do “{ui.title_words(lesson)}”"
     h = next(x for x, label in rows(at) if head in label)
     open_row(at, h)
     assert errors(at) == []
@@ -254,7 +254,7 @@ def test_only_your_own_hours_are_said_to_you():
     hit = {"rule_id": "outside_availability", "subject": "Pat Ember", "event_ids": ["a"]}
     assert conflicts._own(hit, as_(STAFF))
     assert conflicts._to_you(hit, as_(STAFF)) == (
-        "Check you can do “AR - Morning Group”",
+        "Check you can do “Archery · Morning Group”",
         "This lesson is outside the hours you gave. Update your weekly hours on My availability or tell your "
         "program manager.")
     # A meeting isn't a lesson.

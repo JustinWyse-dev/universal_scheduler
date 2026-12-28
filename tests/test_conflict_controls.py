@@ -977,7 +977,7 @@ def test_a_published_move_waiting_on_another_system_is_in_hand_and_the_card_says
     marked = fixes.mark_waiting(found, merged, plans, staff, res).set_index("key").loc[hit["key"]].to_dict()
     assert marked["review_state"] == fixes.WAITING and marked["severity"] == "conflict"
     assert conflicts._bucket(marked) == "In hand"
-    assert conflicts._waiting_head(w) == "Move “AR - Sample Club” to Wed Dec 9, 2:15 PM–3:30 PM in Salesforce too"
+    assert conflicts._waiting_head(w) == "Move “Archery · Sample Club” to Wed Dec 9, 2:15 PM–3:30 PM in Salesforce too"
     line = conflicts._review_line({**marked, "waiting": w})
     assert "Waiting for Salesforce:" in line and "(published)" in line and "until Salesforce has the new time" in line
     # A draft move isn't published: nothing waits on it, the hit stays to review.

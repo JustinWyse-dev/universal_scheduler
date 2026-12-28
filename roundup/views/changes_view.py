@@ -31,7 +31,7 @@ SHOWN = 30  # lines before "Show more"
 MORE = "_rb_chv_shown"
 # Under the list: only what holds.
 NOTE = ("Volunteers are never named here, and no reason for time off is kept. The words are the ones saved with each "
-        "change.")
+        "change, each booking named as Home names it.")
 EVERYONE_NOTE = "Every role's changes, newest first. Undo is only on your own, under Yours."
 # The store rows Undo reads (changes.attach): what each line is about, and the offers that may have closed.
 READ_TABLES = tuple(dict.fromkeys((*rstore.UNDOABLE, *changes.EVENT_TABLES, *changes.OFFER_TABLES)))
@@ -77,7 +77,7 @@ def lines_for(ctx: ui.Context, span: str = SPANS[0], now: datetime | None = None
     else:
         rows = changes.mine(log, role=ctx.view.role, by_key=my_key(ctx), programs=ctx.view.programs,
                             events_by_id=ctx.by_id, since=first, now=now)
-    return changes.lines(rows)
+    return changes.lines(rows, events_by_id=ctx.by_id, title_of=lambda ev: ui.title_words(ev, ctx))
 
 
 def can_undo(ctx: ui.Context, line: dict, now: datetime | None = None) -> bool:
@@ -107,7 +107,7 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def undo_words(ctx: ui.Context, line: dict) -> str:
-    """What Undo on this line will have done, in words: "Undone: Indy T. is off AR - Archery again.", "Undone: Pat E.
+    """What Undo on this line will have done, in words: "Undone: Indy T. is off Archery · Morning Group again.", "Undone: Pat E.
     is back on 3 shifts, and 2 days of time off are gone.". A volunteer is never named. Ends with one period."""
     kind, value = line.get("undo") or (None, None)
     rows = ([r for r in line["rows"] if int(r["id"]) == int(value)] if kind == "row"

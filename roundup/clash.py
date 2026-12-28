@@ -4,9 +4,10 @@ Conflicts lists each hit under one kind (KINDS, kind_of: the first seven by the 
 settled as fine and a hit another team decides each under its own) and draws the open one as a clash: one lane
 per person, place, program, horse or day, each booking a bar, the bookings that clash marked (views/clash_view.py
 draws it). Bookings are named as Home names them (words.title: "Archery · Sample Therapy Group", "Van 12 · School
-field trip"), people by first name and initial; a volunteer is never named ("Someone"), time off is only "Time off". rules.py doesn't
-change: its messages are in the rule digest and in review fingerprints, so the one headline said differently here
-(block_capacity's) is worked out here.
+field trip"), people by first name and initial; a volunteer is never named ("Someone"), time off is only "Time
+off". rules.py doesn't change: its messages are in the rule digest and in review fingerprints, so every headline is
+said in names here (headline hands rules.headline the hit's bookings with their titles in words) and block_capacity's
+is worked out here.
 """
 from __future__ import annotations
 
@@ -224,6 +225,8 @@ def clash_of(hit, events_by_id: dict, names: dict, resources=None) -> Clash:
     if rid in ("vehicle_double_booked", "room_double_booked", "room_closed", "equipment_pool", "bike_sharing"):
         kind = "vehicle" if rid == "vehicle_double_booked" else "room"
         label = _place_name(subject, resources) or subject or "The place"
+        if kind == "vehicle" and label == subject:
+            label = words.vehicle(subject, resources) or label  # "Bus 05", never "B05"
         out.lanes.append(Lane("place", label, kind))
         out.bars = [_bar("place", ev, True) for ev in evs]
         if rid == "equipment_pool":
@@ -302,19 +305,86 @@ def alt_words(clash: Clash, what: str = "") -> str:
 # ---------------------------------------------------------------------------
 # Words for a conflict's row and heading
 # ---------------------------------------------------------------------------
-def headline(hit, events=None) -> str:
-    """The one thing to do: rules.headline, except a block over its limit, whose booking to move is the last in
-    keep order (rules.check_block_capacity lists them so): never "lowest-priority"."""
-    rid = str(hit.get("rule_id") or "")
-    if rid != "block_capacity":
-        return rules.headline(hit, events)
+# The rules whose subject is a person (rules.headline's "who"): said by first name and initial, a volunteer "Someone".
+_PERSON_SUBJECT = _PEOPLE | {"on_time_off", "outside_availability", "two_departments"} | set(rules.WEEKLY_RULES)
+
+
+def _by_id(events) -> dict:
+    if isinstance(events, dict):
+        return events
+    if events is None or getattr(events, "empty", True):
+        return {}
+    return {e["event_id"]: e for e in events.to_dict("records")}
+
+
+def _hit_ids(hit) -> list:
     ids = hit.get("event_ids")
-    ids = [] if ids is None or isinstance(ids, (str, float)) else list(ids)
-    by_id = events if isinstance(events, dict) else (
-        {e["event_id"]: e for e in events.to_dict("records")} if events is not None and not events.empty else {})
-    last = next((by_id[i] for i in reversed(ids) if i in by_id), None)
-    title = words.title(last) if last is not None else "the last booking"
-    return f"Move “{title}” to another time: it comes last in booking order."
+    return [] if ids is None or isinstance(ids, (str, float)) else list(ids)
+
+
+def subject_words(rid: str, subject: str, names: dict | None, resources=None) -> str:
+    """The hit's subject as a headline says it: a person by first name and initial ("Pat E.", a volunteer "Someone"
+    when `names` is given: person_label), a vehicle by its name ("Bus 05": words.vehicle); anything else as it is."""
+    if not subject:
+        return subject
+    if rid in _PERSON_SUBJECT:
+        return person_label(subject, names) if names is not None else people.short_name(subject)
+    if rid == "vehicle_double_booked":
+        return words.vehicle(subject, resources) or subject
+    return subject
+
+
+def named_titles(hit, events, resources=None) -> list[tuple[str, str]]:
+    """(raw title, title in words) for each booking of the hit whose words differ ("AR - Morning Group", "Archery ·
+    Morning Group"), the longest raw title first, so a sentence never has half a title replaced."""
+    by_id = _by_id(events)
+    pairs = []
+    for i in dict.fromkeys(_hit_ids(hit)):
+        e = by_id.get(i)
+        if e is None or str(e.get("event_type") or "") == "time off":
+            continue
+        raw, named = str(e.get("title") or ""), bar_words(e) if e.get("event_type") == rules.CLOSURE else words.title(
+            e, resources)
+        if raw and named and raw != named:
+            pairs.append((raw, named))
+    return sorted(pairs, key=lambda p: -len(p[0]))
+
+
+def name_in(text: str, pairs: list[tuple[str, str]]) -> str:
+    """`text` with each booking's raw title said in words (named_titles)."""
+    out = str(text or "")
+    for raw, named in pairs:
+        out = out.replace(raw, named)
+    return out
+
+
+def headline(hit, events=None, *, names: dict | None = None, resources=None) -> str:
+    """The one thing to do, every booking named as Home names it (words.title: "Find cover for “Archery · Morning
+    Group”: Pat E. has time off then", "Move one of Bus 05's two bookings at 1:30 PM to another vehicle"):
+    rules.headline handed the hit's bookings with their titles in words, a person by first name and initial (a
+    volunteer "Someone" when `names`, staff id -> name with volunteers left out, is given) and a vehicle by its name;
+    and a block over
+    its limit, whose booking to move is the last in keep order (rules.check_block_capacity lists them so): never
+    "lowest-priority". rules.py's own words stay as they are (the rule digest and review fingerprints read them), and
+    the hit itself is never changed."""
+    rid = str(hit.get("rule_id") or "")
+    by_id = _by_id(events)
+    ids = _hit_ids(hit)
+    if rid == "block_capacity":
+        last = next((by_id[i] for i in reversed(ids) if i in by_id), None)
+        title = words.title(last, resources) if last is not None else "the last booking"
+        return f"Move “{title}” to another time: it comes last in booking order."
+    named = {}
+    for i in ids:
+        e = by_id.get(i)
+        if e is not None:
+            e = dict(e)
+            if e.get("event_type") not in ("time off", rules.CLOSURE):
+                e["title"] = words.title(e, resources) or e.get("title")
+            named[i] = e
+    said = dict(hit)
+    said["subject"] = subject_words(rid, str(hit.get("subject") or ""), names, resources)
+    return name_in(rules.headline(said, named if named else events), named_titles(hit, by_id, resources))
 
 
 def when_words(hit, events_by_id: dict) -> str:
@@ -336,10 +406,12 @@ def _lessons(evs: list[dict]) -> bool:
     return bool(evs) and all(e.get("event_type") in C.PROGRAM_EVENT_TYPES for e in evs)
 
 
-def what_words(hit, events_by_id: dict, names: dict) -> str:
-    """A conflict in a few words, for its row: "Rowan D. on two lessons", "Bus 05 double-booked", "3 programs in
-    one block", "Tatum S. over weekly hours"."""
+def what_words(hit, events_by_id: dict, names: dict, resources=None) -> str:
+    """A conflict in a few words, for its row: "Rowan D. on two lessons", "Bus 05 double-booked" (a vehicle by its
+    name, words.vehicle), "3 programs in one block", "Tatum S. over weekly hours"."""
     rid, subject = str(hit.get("rule_id") or ""), str(hit.get("subject") or "")
+    if rid == "vehicle_double_booked" and subject:
+        subject = words.vehicle(subject, resources) or subject
     evs = [e for e in _events(hit, events_by_id) if e.get("event_type") not in ("time off", rules.CLOSURE)]
     who = person_label(subject, names) or "Someone"
     if rid in _PEOPLE:

@@ -325,7 +325,7 @@ def test_your_changes_opens_from_its_address_and_undo_takes_a_change_back(monkey
     line = int(db.rows("audit_log")["id"].max())
     at.run()
     assert errors(at) == []
-    [row] = [m.value for m in at.markdown if f"Put Board Room on {target['title']}" in words(m.value)
+    [row] = [m.value for m in at.markdown if f"Put Board Room on {ui.title_words(target)}" in words(m.value)
              and "rb-yc" in m.value]
     assert "data-rb-open" in row
     at.button(key=f"asg-chv-undo-{line}").click().run()

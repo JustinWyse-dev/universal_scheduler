@@ -75,8 +75,8 @@ def test_a_title_says_its_program_vehicle_and_kind_in_words_and_never_touches_in
     assert words.title({"title": "GF - Sample Retreat", "event_type": "GF shift"}) == (
         "Group facilitator shift · Sample Retreat")
     assert words.title({"title": "MOD: Dakota", "event_type": "MOD"}) == "Manager on duty · Dakota"
-    # Only a title that starts with its own code changes: another organization's name stays as NAC wrote it.
-    assert words.title({"title": "PC ALL - Winter Club", "event_type": "camp"}) == "PC ALL - Winter Club"
+    # A code Roundup doesn't know is dropped, as the TV boards drop it (words.no_code; Wave 22): "Winter Club".
+    assert words.title({"title": "PC ALL - Winter Club", "event_type": "camp"}) == "Winter Club"
     assert words.title({"title": "GF - Sample Retreat", "event_type": "meeting"}) == "GF - Sample Retreat"
     assert words.title({"title": "", "program_code": "AR"}) == ""
     # A sheet booking with no program code of its own, whose title starts with one Roundup knows.

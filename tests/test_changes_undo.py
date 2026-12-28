@@ -365,7 +365,7 @@ def test_g_history_lists_a_bookings_changes_newest_first(monkeypatch):
     assign_staff(db, "third")
     later = NOW + timedelta(minutes=10)
     found = changes.history(read(db), "group", role=PM, now=later, events_by_id=by_id())
-    assert [h["summary"] for h in found] == ["Ash R. can't make it", "Published: Bay C. on AR - Morning Group"]
+    assert [h["summary"] for h in found] == ["Ash R. can't make it", "Published: Bay C. on Archery · Morning Group"]
     assert found[0]["words"] == "7:09 AM · Program manager · Ash R. can't make it"
     assert all(h["may_undo"] for h in found)
     assert not any(h["may_undo"] for h in changes.history(read(db), "group", role=LEAD, now=later,
@@ -382,7 +382,7 @@ def test_g_history_keeps_a_change_after_it_is_undone_or_its_row_is_gone():
     db.remove("assignments", rid, PM, "Discarded the draft: Bay C. on AR - Morning Group")
     assert list(db.rows("audit_log")["event_id"]) == ["group"] * 4
     found = changes.history(read(db), "group", role=PM, now=NOW + timedelta(minutes=1), events_by_id=by_id())
-    assert [h["summary"] for h in found][-1] == "Ash R. can't make it: AR - Morning Group"
+    assert [h["summary"] for h in found][-1] == "Ash R. can't make it: Archery · Morning Group"
     assert any(h["summary"].startswith("Undone:") for h in found)
     assert not any(h["may_undo"] for h in found)  # nothing left to take back
     db.propose_availability(PM, "", "ash-ridge", "Added: time off", "availability_exceptions", day="2026-12-19",
