@@ -21,7 +21,7 @@ import streamlit as st
 from .. import config as C
 from .. import data
 from .. import needs as needs_mod
-from .. import avail, icons, offers, places, planning, rules, todo, ui
+from .. import avail, icons, offers, places, planning, rules, todo, ui, words
 from ..store import (ASSIGN_KINDS, DRAFT, DUTY_KINDS, PUBLISHED, QUIET_TABLES, SELF_APPROVED,
                      NotAllowed)
 from .. import store as rstore
@@ -419,6 +419,34 @@ def _with_ski_rules(ctx: ui.Context, ev, asg: dict, found: pd.DataFrame) -> pd.D
     return found if more.empty else more if found.empty else pd.concat([found, more], ignore_index=True)
 
 
+PLACE_TYPES = ("lodge stay", "room booking")  # bookings of a place: no person to put on them, only a room
+ROOM_TYPES = (*PLACE_TYPES, "meeting")  # bookings that need a room even with none named yet
+VEHICLE_TYPES = ("vehicle",)  # a vehicle trip
+
+
+def kinds_for(ctx: ui.Context, ev, kind: str = "staff") -> list[str]:
+    """The kinds the Assign form offers for this booking (ASSIGN_KINDS' order): only what it uses. A person for a
+    lesson, a shift or anything with people on it (not a lodge stay or a room booking); a room where it has one or is
+    a booking of a room (a lodge stay, a room booking, a meeting); a vehicle where it has one or is a vehicle trip; a
+    horse for Equestrian or where it has one; equipment where it has some. The kind asked for (`kind`: a need, a
+    conflict's resource) is always offered; "staff", the form's default, only where a person goes on it."""
+    def has(column: str) -> bool:
+        found = ev.get(column) if hasattr(ev, "get") else None
+        return bool(found is not None and not isinstance(found, float) and len(found))
+    kind_of = str(ev.get("event_type") or "")
+    gear = list(ev.get("equipment") or []) if has("equipment") else []
+    horses = set(planning.roster(ctx.plans, ctx.snap.resources)["name"]) if gear else set()
+    uses = {
+        "staff": kind_of not in PLACE_TYPES or has("staff"),
+        "room": has("rooms") or kind_of in ROOM_TYPES,
+        "vehicle": has("vehicles") or kind_of in VEHICLE_TYPES,
+        "horse": str(ev.get("department") or "") == "Equestrian" or any(g in horses for g in gear),
+        "equipment": any(g not in horses for g in gear),
+    }
+    asked = kind if kind != "staff" else None  # the default isn't a need: a lodge stay offers only a room
+    return [k for k in ASSIGN_KINDS if uses.get(k) or k == asked] or ["staff"]
+
+
 def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg", replaces: str = "",
                 heading: bool = True, on_save=None) -> None:
     """Pick a person, horse, room, vehicle or equipment for one event, see what it would break, add a draft.
@@ -440,7 +468,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
                 "Leadership assign here.")
         return
     duty = ev["source"] == planning.SOURCE  # a Roundup duty: the person goes on the duty itself
-    kinds = ["staff"] if duty else list(ASSIGN_KINDS)
+    kinds = ["staff"] if duty else kinds_for(ctx, ev, kind)
     if len(kinds) > 1:
         kind = st.segmented_control("Assign", kinds, default=kind if kind in kinds else "staff", key=f"{key}-kind",
                                     format_func=KIND_WORDS.get, required=True) or "staff"
@@ -942,7 +970,7 @@ def weekly_grid(ctx: ui.Context, people: pd.DataFrame, on: date) -> pd.DataFrame
     rows = []
     for p in people.to_dict("records"):
         pat = planning.pattern_text(ctx.plans, p["staff_id"], on)
-        row = {"Name": p["name"], "Role": p["role"]}
+        row = {"Name": p["name"], "Role": words.role(p["role"])}  # "Group facilitator", with a capital
         for i, wd in enumerate(WEEKDAYS):
             row[wd[:3]] = pat.get(i, "Off" if pat else "")
         row["On file"] = "Yes" if pat else "Not yet"

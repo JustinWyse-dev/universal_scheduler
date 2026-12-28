@@ -12,15 +12,17 @@ Each role gets the few things that are theirs, most urgent first:
   off and hours to approve, drafts to publish, someone who can't make a shift (find someone else); all
   three counted by avail.waiting, as Team availability, Assignments and the page menu count them. Then
   lessons with nobody to teach them in the next 7 days, people who haven't answered an availability
-  request that's nearly due, and this week's conflicts that are theirs to decide (rulesettings.yours, as
+  request that's nearly due, from noon the staff who haven't confirmed tomorrow's bookings ("2 haven't confirmed
+  tomorrow: Pat E., Sky L.", never a volunteer; Roundup sends nothing), and this week's conflicts that are theirs to decide (rulesettings.yours, as
   Conflicts counts them); volunteer spots still open in the next 3 days are for their information (the
   volunteer team fills them). A conflict they decide on an Equestrian session-sheet lesson in the next 14 days is
   a row of its own, "Settle Tue Dec 29: Bramble is on two lessons at once", since the volunteer file (Prepare files)
   is built from those lessons and waits on it (file_waits; counted there, not again in "Decide N conflicts").
 - **Leadership** (every program; it assigns, publishes and approves as a program manager does): availability
   answers, time off and hours to approve, drafts to publish, someone who can't make a shift (find someone
-  else), conflicts only Leadership can approve as an exception, the rest of this week's conflicts it decides,
-  and lessons with no instructor today and tomorrow (find someone).
+  else), staff who haven't confirmed tomorrow (from noon, every program), conflicts only Leadership can approve as
+  an exception, the rest of this week's conflicts it decides, and lessons with no instructor today and tomorrow
+  (find someone).
 - **Volunteer team**: volunteer spots open in the next 3 days, a volunteer who can't make a shift (never
   named), volunteers who haven't sent availability, and the HandsOn Connect file when the Equestrian
   sheet changed since the last one.
@@ -585,6 +587,66 @@ def _drafts(found: dict, today: date) -> Todo | None:
                 icon="promote", page="assign", params={"tab": "drafts"}, label="Review drafts")
 
 
+UNCONFIRMED_FROM = time(12, 0)  # the day-before row shows from noon (owner question 3, Wave 22)
+UNCONFIRMED_NAMED = 3  # names in its title before "and N more"
+
+
+def unconfirmed(ctx, now: datetime, team: set[str] | None) -> list[tuple[str, dict]]:
+    """(staff id, their first such booking) for each staff member (`team`: My programs' people, None: anyone; never
+    a volunteer, nor anyone not on the staff list) with a booking tomorrow they haven't answered yet (planning.answers),
+    soonest first, then by name. As to_confirm asks: shifts, lessons and duties (planning.CONFIRM_TYPES), not a draft,
+    an estimate or anything cancelled, never one during their time off."""
+    tomorrow = now.date() + timedelta(days=1)
+    events = _on_days(ctx.snap.events, tomorrow, tomorrow)
+    if events.empty:
+        return []
+    events = events[events["event_type"].isin(planning.CONFIRM_TYPES)
+                    & ~events["status"].isin(["estimate", "draft"])
+                    & ~events["tags"].apply(lambda t: planning.DRAFT_TAG in t).astype(bool)]
+    names, vols = _names(ctx), _volunteers(ctx)
+    answered = planning.answers(ctx.plans)
+    first: dict[str, dict] = {}
+    spans: dict[str, dict] = {}
+    for ev in events.sort_values("start").to_dict("records"):
+        for sid in dict.fromkeys(str(x) for x in (ev.get("staff") or [])):
+            if (sid in first or sid in vols or sid not in names or (team is not None and sid not in team)
+                    or (str(ev["event_id"]), sid) in answered):
+                continue
+            if sid not in spans:
+                spans[sid] = _time_off_spans(ctx.plans, sid)
+            if on_time_off(ev, sid, spans[sid]):
+                continue
+            first[sid] = ev
+    return sorted(first.items(), key=lambda kv: (pd.Timestamp(kv[1]["start"]), names.get(kv[0], "")))
+
+
+def _unconfirmed(ctx, now: datetime, team: set[str] | None) -> Todo | None:
+    """"2 haven't confirmed tomorrow: Pat E., Sky L.": from noon the day before (UNCONFIRMED_FROM), so silence close to
+    the day becomes something to follow up. Opens Someone's schedule for the first of them on tomorrow. Roundup sends
+    nothing: the planner asks them the way they usually do."""
+    if now.time() < UNCONFIRMED_FROM:
+        return None
+    found = unconfirmed(ctx, now, team)
+    if not found:
+        return None
+    vols = _volunteers(ctx)
+    who = [_who(ctx, sid, vols) for sid, _ in found]
+    tomorrow = now.date() + timedelta(days=1)
+    named = ", ".join(who[:UNCONFIRMED_NAMED]) + (f" and {len(who) - UNCONFIRMED_NAMED} more"
+                                                  if len(who) > UNCONFIRMED_NAMED else "")
+    title = (f"{who[0]} hasn't confirmed tomorrow" if len(who) == 1
+             else f"{len(who)} haven't confirmed tomorrow: {named}")
+    sid = found[0][0]
+    return Todo(key=f"unconfirmed-{tomorrow.isoformat()}", title=title,
+                detail="Their bookings tomorrow still wait for an answer. Roundup sends nothing: ask them the way you "
+                       "usually do.",
+                due=pd.Timestamp(found[0][1]["start"]).to_pydatetime(),
+                when=("first one " if len(who) > 1 else "") + at_words(found[0][1], now.date()),
+                urgency=urgency(tomorrow, now.date()), count=len(who), icon="people", page="my",
+                params={"person": sid, "day": tomorrow.isoformat()}, label=f"{who[0]}'s schedule",
+                staff_id=sid)
+
+
 def _declined(ctx, found: list[tuple[dict, dict]], now: datetime, volunteers: bool) -> list[Todo]:
     """Someone who can't make a shift (avail.cover): find someone else. Resolved once someone else is put on
     it after (or the person says they can make it after all). `volunteers`: the volunteer team's (never
@@ -876,6 +938,8 @@ def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
     spots = _volunteer_spots(ctx, scoped, now, team=False)
     out += [spots] if spots else []
     out += _follow_up(ctx, "instructors", avail.team(ctx.snap.staff, ctx.view.programs), today)
+    late = _unconfirmed(ctx, now, avail.team(ctx.snap.staff, ctx.view.programs))
+    out += [late] if late else []
     seen = ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff)
     waits, waited = file_waits(ctx, seen, now, dismissed)
     out += waits
@@ -903,6 +967,8 @@ def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
     covered = (_with_hands(_declined(ctx, waiting["cover"], now, volunteers=False),
                            _hands(ctx, ctx.snap.events, now, volunteers=False)) if plans else [])
     out += covered
+    late = _unconfirmed(ctx, now, None) if plans else None  # every program: Leadership has no My programs
+    out += [late] if late else []
     out += waits
     if not v.empty:
         mine = v["rule_id"].map(lambda r: getattr(catalog.rule(r), "exception_approver", "") == "Leadership")
@@ -1055,7 +1121,8 @@ def ski_shifts(ctx, first: date, last: date | None = None) -> pd.DataFrame | Non
 # then a lesson with no instructor, then approvals, drafts, conflicts (and double-bookings), lodge turnovers and
 # holds, follow-ups (and the HandsOn Connect file), and volunteer spots. Anything else (a person's own shifts
 # and availability) after them.
-KIND_ORDER = (("declined-", 0), ("hands-", 0), ("noinst-", 1), ("approve", 2), ("drafts", 3), ("conflicts", 4),
+KIND_ORDER = (("declined-", 0), ("hands-", 0), ("noinst-", 1), ("approve", 2), ("drafts", 3), ("unconfirmed-", 3),
+              ("conflicts", 4),
               ("lead-approve", 4), ("double-", 4), ("turnovers", 5), ("holds", 5), ("follow-", 6), ("hoc", 6),
               ("vol-spots", 7))
 OTHER_KINDS = 8

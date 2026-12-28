@@ -95,6 +95,10 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("details", "TEXT", "Details__c"),                     # "Mon, Wed: mornings · 2 dates off". Never a reason
         ("status", "TEXT NOT NULL DEFAULT 'proposed'", "Status__c"),  # proposed | approved | declined
         ("proposed_by_role", "TEXT", "Proposed_By_Role__c"),
+        # What its yes ended or replaced, so an Undo can put it back (JSON: "ended" [[pattern id, its effective_to
+        # before, the day it was ended on]], "replaced" [pattern ids]; "newer": a newer answer or yes stands since,
+        # so it can't be undone). Never a name, a note or a reason.
+        ("undo_restore", "TEXT", "Undo_Restore__c"),
     ]),
     "duties": ("Roundup_Duty__c", [
         ("title", "TEXT NOT NULL", "Name"),
@@ -331,7 +335,10 @@ QUIET_TABLES = ("check_ins",)
 # What an audit line may be undone for: per table, the actions whose change has an inverse here. Anything else (a
 # review, a rule setting, a duty, weekly hours, a check-in) is changed again where it was made.
 UNDOABLE = {"assignments": ("added", "published"), "confirmations": ("added",), "availability_exceptions": ("added",),
-            "shift_offers": ("offered",), "help_offers": ("added",), "offer_asks": ("asked",)}
+            "shift_offers": ("offered",), "help_offers": ("added",), "offer_asks": ("asked",),
+            # A week someone sent, approved on Team availability: Undo puts it back to waiting for approval and puts
+            # back the hours its yes ended or replaced (Store.decide_submission keeps them in undo_restore).
+            "availability_responses": ("approved",)}
 UNDONE = "undone"  # the action of the audit line an Undo writes
 ONLY_THEIRS = "Only the person who made a change can undo it."
 STARTED = "It has started, so it can't be undone here."
@@ -531,6 +538,18 @@ def offers_closed(target: dict | None, offers=None, asks=None) -> bool:
     return False
 
 
+def restore_of(response: dict | None) -> dict:
+    """An availability answer's undo_restore as a dict ({} when blank or unreadable): "ended", "replaced", "newer"."""
+    text = _text((response or {}).get("undo_restore"))
+    if not text or not text.strip():
+        return {}
+    try:
+        found = json.loads(text)
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def undo_refusal(line: dict, target: dict | None, role: str, by_key: str = "", *, now=None, events_by_id=None,
                  own_staff_id: str = "", filled: bool = False) -> str:
     """Why this audit line's change can't be undone by this role and person, in plain words, or "" when it can. The
@@ -551,7 +570,7 @@ def undo_refusal(line: dict, target: dict | None, role: str, by_key: str = "", *
     elif str(line.get("role") or "") != str(role or ""):
         return ONLY_THEIRS
     right = {"assignments": "assignments", "confirmations": "confirmations", "availability_exceptions": "availability",
-             "help_offers": "confirm"}.get(table)
+             "help_offers": "confirm", "availability_responses": "approve"}.get(table)
     if right is not None and not can(role, right) and not _moves_a_place(table, role, target):
         return NO_RIGHT
     if target is None:
@@ -592,6 +611,14 @@ def undo_refusal(line: dict, target: dict | None, role: str, by_key: str = "", *
             return NOTHING_LEFT
         if not may_withdraw_ask(role, target.get("asked_by_role")):
             return NO_RIGHT
+    elif table == "availability_responses":
+        # A week a planner entered themselves, or a volunteer's own, was never asked for a yes: nothing to wait again.
+        if can(str(target.get("proposed_by_role") or ""), "availability") or str(
+                target.get("proposed_by_role") or "") in SELF_APPROVED:
+            return NOT_UNDOABLE
+        # Decided again, replaced, or a newer answer or yes stands since (restore_of(...)["newer"]).
+        if target.get("status") != "approved" or restore_of(target).get("newer"):
+            return NOTHING_LEFT
     now = _naive(now)
     if now is not None:
         if table == "availability_exceptions":
@@ -1188,15 +1215,19 @@ class Store:
         return undo_refusal(line, target, role, me, now=now, events_by_id=events_by_id, own_staff_id=own_staff_id,
                             filled=self._closed(target))
 
-    def _undo_one(self, role: str, line: dict, me: str, now, events_by_id, own_staff_id: str, words: str) -> str:
+    def _undo_one(self, role: str, line: dict, me: str, now, events_by_id, own_staff_id: str, words: str,
+                  team=None) -> str:
         """Take back what one audit line recorded (the caller holds the lock, a batch of its own, and commits): the
         change's own inverse, then one audit line ("undone") by the same person. Raises NotAllowed (NothingToUndo when
-        there's nothing left) before anything is written."""
+        there's nothing left) before anything is written. `team` as for decide: a program manager takes back a yes on
+        someone's availability only for the people in My programs (decides_for)."""
         why = self._refusal(role, line, me, now, events_by_id, own_staff_id)
         if why:
             raise (NothingToUndo if why == NOTHING_LEFT else NotAllowed)(why)
         table, action = str(line["table_name"]), str(line["action"])
         rid, target = int(float(line["record_id"])), self._target(line)
+        if table == "availability_responses" and not decides_for(role, target.get("staff_id"), team):
+            raise NotAllowed(NOT_IN_PROGRAMS)
         said = str(line.get("summary") or "").strip()
         for head in ("Draft: ", "Published: "):
             said = said.removeprefix(head)
@@ -1238,6 +1269,10 @@ class Store:
         elif table == "help_offers":
             gone = self.conn.execute("UPDATE help_offers SET status = ? WHERE id = ? AND status = ?",
                                      (HELP_WITHDRAWN, rid, HELP_OPEN)).rowcount
+        elif table == "availability_responses":  # waiting for approval again, and the hours its yes ended stand again
+            gone = self._unapprove(rid, target)
+            plain = str(line.get("summary") or "").strip().removeprefix("Approved: ")
+            said = words or f"Waiting for approval again: {plain or 'an availability answer'}"
         else:  # offer_asks
             gone = self.conn.execute(f"UPDATE offer_asks SET state = ?, decided_by_role = ?, day = NULL WHERE id = ? "
                                      f"AND state IN ({', '.join('?' * len(ASK_OPEN))})",
@@ -1246,6 +1281,46 @@ class Store:
             raise NothingToUndo(NOTHING_LEFT)
         self._audit(role, UNDONE, table, rid, said, by_key=me, about=str(target.get("event_id") or ""))
         return said
+
+    def _unapprove(self, rid: int, target: dict) -> int:
+        """The inverse of an approved availability answer (the caller holds the lock and commits): the answer and its
+        week's rows wait for approval again, and the hours its yes ended or replaced (undo_restore) stand again, each
+        only while it is still as that yes left it. Returns 1 when the answer was still approved, else 0."""
+        restore = restore_of(target)
+        gone = self.conn.execute("UPDATE availability_responses SET status = 'proposed', undo_restore = NULL "
+                                 "WHERE id = ? AND status = 'approved'", (rid,)).rowcount
+        if not gone:
+            return 0
+        sub = str(target.get("submission_id") or "")
+        for table in ("availability_patterns", "availability_exceptions"):
+            self.conn.execute(f"UPDATE {table} SET status = 'proposed' WHERE submission_id = ? AND status = 'approved'",
+                              (sub,))
+        for found in restore.get("ended") or []:
+            pid, before, ended = (list(found) + [None, None, None])[:3]
+            self.conn.execute("UPDATE availability_patterns SET effective_to = ? WHERE id = ? AND status = 'approved' "
+                              "AND effective_to IS ?", (before, int(pid), ended))
+        for pid in restore.get("replaced") or []:
+            self.conn.execute("UPDATE availability_patterns SET status = 'approved' WHERE id = ? AND status = 'replaced'",
+                              (int(pid),))
+        return 1
+
+    def _mark_newer(self, where: str, args: tuple) -> None:
+        """Approved answers a newer answer or yes stands over (`where` on availability_responses, ANDed with
+        status = 'approved'): their Undo is refused from now on (undo_refusal, restore_of(...)["newer"]), since
+        putting their week back would undo what came after. The caller holds the lock and commits."""
+        for row_id, text in self.conn.execute(
+                f"SELECT id, undo_restore FROM availability_responses WHERE status = 'approved' AND ({where})",
+                args).fetchall():
+            self.conn.execute("UPDATE availability_responses SET undo_restore = ? WHERE id = ?",
+                              (json.dumps({**restore_of({"undo_restore": text}), "newer": True}), int(row_id)))
+
+    def _mark_owners_newer(self, pattern_ids: list[int]) -> None:
+        """The approved answers whose weeks these patterns came with: a later yes ended or replaced them."""
+        if not pattern_ids:
+            return
+        marks = ", ".join("?" * len(pattern_ids))
+        self._mark_newer(f"submission_id IN (SELECT submission_id FROM availability_patterns WHERE id IN ({marks}) "
+                         "AND COALESCE(submission_id, '') != '')", tuple(int(p) for p in pattern_ids))
 
     def _undo_write(self, work: Callable[[], str]) -> str:
         with self._lock:
@@ -1260,13 +1335,15 @@ class Store:
         return said
 
     def undo(self, role: str, audit_id: int, *, by_key: str = "", now=None, events_by_id=None,
-             own_staff_id: str = "", words: str = "") -> str:
+             own_staff_id: str = "", words: str = "", team=None) -> str:
         """Take back what one audit line recorded, by the one who made it, and return what it did in words ("Undone:
         …", or `words`). Per kind, the change's own inverse: an assignment (or one part of Change this booking) comes
         off, only as it was saved, and a draft published later goes back to a draft; a "can't make it" (or "I'll be
         there") said for someone comes off, so they're back on and their answer before it stands; time off a planner
         added is removed; an offer is withdrawn for the people that click asked who haven't answered; a hand up comes
-        down; an ask to the volunteer team is withdrawn.
+        down; an ask to the volunteer team is withdrawn; an availability answer approved on Team availability waits for
+        approval again, and the hours its yes ended or replaced stand again (a program manager's only for the people in
+        My programs, `team`, as for decide).
 
         Refused with NotAllowed in plain words, nothing written (undo_refusal): another person's change when both keys
         are set (ONLY_THEIRS; with nobody signed in, another role's), a booking that has started (STARTED, by `now` and
@@ -1280,7 +1357,7 @@ class Store:
             line = self._audit_line(audit_id)
             if line is None:
                 raise NothingToUndo(NOTHING_LEFT)
-            return self._undo_one(role, line, me, now, events_by_id, own_staff_id, words)
+            return self._undo_one(role, line, me, now, events_by_id, own_staff_id, words, team)
         return self._undo_write(work)
 
     def batch_lines(self, batch: str) -> list[dict]:
@@ -1294,7 +1371,7 @@ class Store:
         return undo_rows(rows)
 
     def undo_batch(self, role: str, batch: str, *, by_key: str = "", now=None, events_by_id=None,
-                   own_staff_id: str = "", words: str = "") -> str:
+                   own_staff_id: str = "", words: str = "", team=None) -> str:
         """Take back every change one click made (its batch, batch_lines), newest first, in one transaction: all of it
         or none. A part already taken back on its own is passed over; any other refusal (undo_refusal) refuses the
         lot, nothing written. Returns what it did in words (`words`, the one change's, or "Undone: N changes")."""
@@ -1313,7 +1390,7 @@ class Store:
             if not todo:
                 raise NothingToUndo(NOTHING_LEFT)
             # Each line it writes says what the whole Undo did (`words`), so the click reads as one change.
-            said = [self._undo_one(role, line, me, now, events_by_id, own_staff_id, words) for line in todo]
+            said = [self._undo_one(role, line, me, now, events_by_id, own_staff_id, words, team) for line in todo]
             return said[0] if len(set(said)) == 1 else f"Undone: {len(said)} changes"
         return self._undo_write(work)
 
@@ -1362,6 +1439,11 @@ class Store:
             with self._lock:
                 same = ("staff_id = ? AND weekday = ? AND status = 'approved' AND id != ?",
                         (row["staff_id"], int(row["weekday"]), int(row_id)))
+                # The answers those hours came with can't be undone any more: this yes stands over them.
+                self._mark_owners_newer([int(r[0]) for r in self.conn.execute(
+                    f"SELECT id FROM availability_patterns WHERE {same[0]} AND (effective_from >= ? OR effective_to "
+                    "IS NULL OR effective_to = '' OR effective_to >= ?)", (*same[1], start.isoformat(),
+                                                                        start.isoformat())).fetchall()])
                 self.conn.execute(
                     f"UPDATE availability_patterns SET effective_to = ? WHERE {same[0]} AND effective_from < ? "
                     "AND (effective_to IS NULL OR effective_to = '' OR effective_to >= ?)",
@@ -1398,6 +1480,13 @@ class Store:
                       status="proposed", proposed_by_role=role)
         rid = self.add("availability_responses", role, f"Sent availability: {summary}" if summary else
                        "Sent availability", check=False, **values)
+        with self._lock:  # an approved answer to the same ask can't be undone now: this one is newer
+            if request_id is not None:
+                self._mark_newer("staff_id = ? AND id != ? AND request_id = ?", (staff_id, rid, int(request_id)))
+            else:
+                self._mark_newer("staff_id = ? AND id != ? AND request_id IS NULL AND substr(effective_from, 1, 10) = ?",
+                                 (staff_id, rid, str(effective_from)[:10]))
+            self.conn.commit()
         if kind == "week":
             for weekday, start, end in spans:
                 self.add("availability_patterns", role, f"Weekly availability ({summary})", check=False,
@@ -1448,6 +1537,7 @@ class Store:
             raise NotAllowed(NOT_IN_PROGRAMS)
         sub, staff_id = resp["submission_id"], resp["staff_id"]
         status = "approved" if approve else "declined"
+        restore: dict = {}  # what this yes ends or replaces, kept so its Undo can put it back (undo_restore)
         if approve and resp["kind"] == "week":
             start = str(resp["effective_from"])[:10]
             bounded = bool(resp.get("effective_to")) and not pd.isna(resp.get("effective_to"))
@@ -1455,19 +1545,29 @@ class Store:
                 day_before = date.fromordinal(date.fromisoformat(start).toordinal() - 1).isoformat()
                 with self._lock:
                     # earlier open-ended hours stop the day before; ones starting later are replaced
+                    open_ended = ("staff_id = ? AND status = 'approved' AND (effective_to IS NULL OR effective_to = '') "
+                                  "AND COALESCE(submission_id, '') != ?")
+                    ended = self.conn.execute(
+                        f"SELECT id, effective_to FROM availability_patterns WHERE {open_ended} AND effective_from < ?",
+                        (staff_id, sub, start)).fetchall()
+                    replaced = [int(r[0]) for r in self.conn.execute(
+                        f"SELECT id FROM availability_patterns WHERE {open_ended} AND effective_from >= ?",
+                        (staff_id, sub, start)).fetchall()]
+                    restore = {"ended": [[int(i), to, day_before] for i, to in ended], "replaced": replaced}
+                    self._mark_owners_newer([int(i) for i, _ in ended] + replaced)
                     self.conn.execute(
-                        "UPDATE availability_patterns SET effective_to = ? WHERE staff_id = ? AND status = 'approved' "
-                        "AND (effective_to IS NULL OR effective_to = '') AND effective_from < ? "
-                        "AND COALESCE(submission_id, '') != ?", (day_before, staff_id, start, sub))
+                        f"UPDATE availability_patterns SET effective_to = ? WHERE {open_ended} AND effective_from < ?",
+                        (day_before, staff_id, sub, start))
                     self.conn.execute(
-                        "UPDATE availability_patterns SET status = 'replaced' WHERE staff_id = ? AND status = 'approved' "
-                        "AND (effective_to IS NULL OR effective_to = '') AND effective_from >= ? "
-                        "AND COALESCE(submission_id, '') != ?", (staff_id, start, sub))
+                        f"UPDATE availability_patterns SET status = 'replaced' WHERE {open_ended} "
+                        "AND effective_from >= ?", (staff_id, sub, start))
         with self._lock:
             for table in ("availability_patterns", "availability_exceptions"):
                 self.conn.execute(f"UPDATE {table} SET status = ? WHERE submission_id = ?", (status, sub))
         self.update("availability_responses", response_id, role, summary,
-                    action="approved" if approve else "declined", check=False, status=status)
+                    action="approved" if approve else "declined", check=False, status=status,
+                    undo_restore=json.dumps(restore) if approve and (restore.get("ended") or restore.get("replaced"))
+                    else None)
 
     @_one_click
     def publish(self, role: str, table: str, ids: list[int], summary: str) -> None:

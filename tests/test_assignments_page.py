@@ -182,7 +182,7 @@ def test_the_check_line_counts_the_clear_drafts_and_the_ones_that_break_a_rule_a
     ctx = _context(db, [REC])
     items = assign.draft_items(ctx)
     assert assignments.check_line(ctx, items) == (
-        "4 drafts in Recreation · 3 clear · 1 breaks a rule · touches Arden B., Indy T. and Sky L.")
+        "4 drafts in Recreation · 3 clear · 1 breaks a rule · for Arden B., Indy T. and Sky L.")
     # Each row says the change in words, and what it breaks.
     [swap] = [it for it in items if it["event_id"] == "ar"]
     assert assignments.change_words(ctx, swap).replace(ui.NBSP, " ").replace("\u2060", "") == (

@@ -220,20 +220,58 @@ def rows_html(rows: list[dict], label: str) -> str:
 # ---------------------------------------------------------------------------
 # The page
 # ---------------------------------------------------------------------------
+def shown_week(ctx: ui.Context, weeks: list) -> date | None:
+    """The week the page shows: the one picked (the Week filter's), else the week of the day open (Utah's today),
+    else the first week with anyone on the calendars; None with none."""
+    if not weeks:
+        return None
+    picked = st.session_state.get("staff_week")
+    if picked in weeks:
+        return picked
+    default_wk = rules.week_start(ctx.default_day)
+    return default_wk if default_wk in weeks else weeks[0]
+
+
+def title_words(wk: date | None) -> str:
+    """The title row's words: "Staff & hours · Dec 28 – Jan 3" (the week shown, Monday to Sunday), or the page's
+    name alone with no week to show."""
+    if wk is None:
+        return "Staff & hours"
+    end = wk + timedelta(days=6)
+    last = f"{end.day}" if end.month == wk.month else f"{end:%b} {end.day}"
+    return f"Staff & hours · {wk:%b}\u00a0{wk.day} – {last.replace(' ', chr(160))}"  # "Dec 21" never splits
+
+
+def filters_on(default_wk: date | None) -> int:
+    """How many of the Hours filters are off their opening choice, for a phone's "Filters (N on)": another week, a
+    program, a role, or people with nothing scheduled shown."""
+    ss = st.session_state
+    week = ss.get("staff_week")
+    return (int(week is not None and default_wk is not None and week != default_wk) + int(bool(ss.get("staff_dept")))
+            + int(bool(ss.get("staff_role"))) + int(bool(ss.get("staff_idle"))))
+
+
 def render(ctx: ui.Context) -> None:
-    page_help.title(PAGE, "Staff & hours")
+    weeks = rules.staffed_weeks(ctx.snap.events)
+    # The page's own title row (help.title's key, rb_title_<page>): Help shrinks to its icon and the title to fit where
+    # the row is narrow (access.PAGE_TITLE_ROW), so a long word is never broken.
+    with page_help.title_row("rb_title_staff"):
+        # One h1 that starts with the page's name, said once ("Staff & hours · Dec 21 – 27"), its "&" plain.
+        words = html.escape(title_words(shown_week(ctx, weeks)), quote=False).replace("&amp;", "&")
+        st.markdown(f"<h1>{page_help.title_words(words)}</h1>", unsafe_allow_html=True, anchors=False)
+        page_help.button(PAGE)
     if ctx.can("privacy") and ctx.store is not None:
         # Only the open tab is worked out (picking the other reruns the page). ?tab=privacy opens the second.
         hours_tab, privacy_tab = st.tabs(list(TABS), key=TAB_KEY, on_change="rerun",
                                          default=TABS[1] if st.query_params.get("tab") == "privacy" else None)
         with hours_tab:
             if hours_tab.open:
-                _hours_page(ctx)
+                _hours_page(ctx, weeks=weeks)
         with privacy_tab:
             if privacy_tab.open:
                 _privacy_section(ctx)
     else:
-        _hours_page(ctx)
+        _hours_page(ctx, weeks=weeks)
     ui.board_clicks(PAGE)  # once: "Their week", and a person's day in the Assign pop-up (day_panel) opens Details
     if not week_clicked(PAGE):
         ui.show_details(ctx, PAGE)  # the Needs attention strip opens its lists here too
@@ -280,11 +318,11 @@ def _role_words(role: str) -> str:
     return str(role)[:1].upper() + str(role)[1:]
 
 
-def _hours_page(ctx: ui.Context) -> None:
+def _hours_page(ctx: ui.Context, weeks: list | None = None) -> None:
     from . import team_day
     answer = st.container()  # filled once the week is known: the answer line comes first
     events = ctx.snap.events
-    weeks = rules.staffed_weeks(events)
+    weeks = rules.staffed_weeks(events) if weeks is None else weeks
     if not weeks:
         first, last = ui.covered_dates(ctx)
         page_help.empty(f"Nobody is on the shared calendars from {page_help.dates(first, last)}.",
@@ -296,8 +334,14 @@ def _hours_page(ctx: ui.Context) -> None:
     today = ui.today(ctx)
     default_wk = rules.week_start(ctx.default_day)
     # The filters in one row that wraps where it must (a narrow screen or larger text puts the toggle under the
-    # pickers, never squeezed until a word breaks).
-    c = st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="staff_filters")
+    # pickers, never squeezed until a word breaks). On a phone they fold into one "Filters (N on)" pop-over (the week
+    # is on the title row), so the answer line and the first person are on the first screen.
+    if ui.is_phone():
+        n = filters_on(default_wk if default_wk in weeks else weeks[0])
+        with st.container(key="staff_filters_box"):
+            c = st.popover(f"Filters ({n} on)" if n else "Filters", icon=":material/filter_list:")
+    else:
+        c = st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="staff_filters")
     width = "stretch" if ui.is_phone() else int(200 * ui.text_scale())
     wk = c.selectbox("Week", weeks, index=weeks.index(default_wk) if default_wk in weeks else 0,
                      format_func=lambda w: _week_label(w, complete), key="staff_week", width=width,

@@ -31,11 +31,11 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import approvals, avail, fixes, icons, people as people_mod, planning, ui
+from .. import approvals, assistant, avail, fixes, icons, people as people_mod, planning, ui, words
 from .. import config as C
 from .. import help as page_help
 from . import assign, fill
-from ..store import NotAllowed
+from ..store import NotAllowed, NothingToUndo
 
 PAGE = "team"
 
@@ -49,6 +49,10 @@ TABS = [APPROVE, COVERAGE, REQUESTS]  # To approve carries its count: "To approv
 TEAM_TABS = [REQUESTS, COVERAGE]  # the volunteer team: volunteers need no approval, so it opens on Requests
 ASK_OPEN = "team_ask_open"  # the Requests tab's "Ask for availability" expander, open or shut
 SPANS = {"1 week": 7, "2 weeks": 14, "4 weeks": 28}  # how much of Coverage to show, from its first day
+PHONE_SPAN, SPAN = "1 week", "2 weeks"  # Coverage opens on one week on a phone (nothing scrolls sideways), else two
+EVERYONE = "everyone"  # Coverage's "Count" choice for the whole team, in place of one request's own people
+LATER = "_rb_team_later"  # {(table, row id)}: rows Decide later moved to the end of To approve, for this session
+SEE_APPROVE = "See To approve"  # the note's link to the tab
 VIEWS = ["By day", "By person"]  # Coverage: each part of each day, or each person's weekly hours
 SAID = "_rb_team_said"  # {where: what an Approve, Decline or Undo there did}: drawn once, in place (_show_said)
 COVER_BUTTONS = 3  # "Find cover: …" buttons under an approval before the rest are left to Open needs
@@ -60,6 +64,9 @@ CSS = """
 .rb-appr-tip { display:block; margin-top:.3rem; font-weight:600; color:var(--rb-ink); }
 .rb-appr-mark { display:inline-block; min-width:1.1rem; font-weight:700; }
 .rb-cov-short { display:block; font-size:.8rem; font-weight:600; color:var(--rb-ink); }
+.rb-appr-week { display:block; margin-top:.2rem; color:var(--rb-muted); font-size:.85rem; }
+/* Coverage grows to fit its days: no scroll box inside the page (the page scrolls, as everywhere else) */
+.rb-board-wrap.rb-cov { max-height:none !important; overflow:visible !important; }
 """
 
 
@@ -67,12 +74,37 @@ def _audience_default(ctx: ui.Context) -> str:
     return "Volunteers" if ctx.view.role in ("Volunteer team",) else "Staff"
 
 
+def filters_on(ctx: ui.Context) -> int:
+    """How many of the filters are off their opening choice, for a phone's "Filters (N on)": Who, and the Program
+    (ui.program_choice opens on My programs, else every program)."""
+    ss = st.session_state
+    who = ss.get("team_who")
+    n = int(bool(who) and who != _audience_default(ctx))
+    mine = [d for d in ctx.view.programs if d in C.DEPARTMENTS and d != C.UNASSIGNED]
+    opening = ui.MY_PROGRAMS if len(mine) > 1 else (mine[0] if mine else "Every program")
+    pick = ss.get("team_dept")
+    return n + int(pick is not None and pick != opening and who != "Volunteers")
+
+
+def filters_label(n: int) -> str:
+    """'Filters (2 on)', or 'Filters' with every filter on its opening choice (as Home's and the Calendar's)."""
+    return f"Filters ({n} on)" if n else "Filters"
+
+
 def _filters(ctx: ui.Context) -> tuple[str, list[str] | None]:
-    """Who, and which programs (None: every program; volunteers belong to every program)."""
-    with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="team_filters"):
+    """Who, and which programs (None: every program; volunteers belong to every program). On a phone they fold into
+    one "Filters (N on)" pop-over, so the first row of the open tab is on the first screen."""
+    phone = ui.is_phone()
+    box = st.container(key="team_filters_box")
+    with box:
+        holder = (st.popover(filters_label(filters_on(ctx)), icon=":material/filter_list:")
+                  if phone else st.container(horizontal=True, gap="small", vertical_alignment="bottom",
+                                             key="team_filters"))
+    with holder:
         who = st.segmented_control("Who", list(AUDIENCE), default=_audience_default(ctx),
                                    key="team_who", required=True) or _audience_default(ctx)
-        depts = ui.program_choice(ctx, "team_dept", every="Every program", width=round(320 * ui.text_scale()),
+        depts = ui.program_choice(ctx, "team_dept", every="Every program",
+                                  width="stretch" if phone else round(320 * ui.text_scale()),
                                   disabled=who == "Volunteers")
     return who, (None if who == "Volunteers" else depts)
 
@@ -278,9 +310,11 @@ def _go_ask(role: str, who: str) -> None:
 # Approvals
 # ---------------------------------------------------------------------------
 def _approve_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date | None = None) -> None:
-    """To approve: what waits, grouped (approvals.GROUPS), each with what a yes leaves uncovered and a suggested
-    answer, then Approve and Decline (ui.decision_row); "Approve the N that are clear" above them when two or more
-    are clear. With Who on the default (My programs) its items are avail.waiting_for's: the menu's number."""
+    """To approve: what waits, grouped (approvals.GROUPS), each with what a yes leaves uncovered, the person's week in
+    one line and a suggested answer, then Approve, Decline and Decide later (ui.decision_row); "Approve the N that are
+    clear" above them when two or more are clear. Decide later moves a row to "Left for later" at the end, for this
+    session, out of the clear ones. With Who on the default (My programs) its items are avail.waiting_for's: the menu's
+    number."""
     if who == "Volunteers":
         # Never a list here: a row left waiting from before would name a volunteer, and none needs a yes.
         st.markdown(f"<div class='rb-empty-state'>{icons.icon('approve')}<span>Volunteers' availability and time "
@@ -297,8 +331,10 @@ def _approve_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date | 
         assign.outside_note(ctx)
     effects = {it.id: approvals.effect_of(it, ctx.snap.events, ctx.plans, ctx.snap.staff, today=today,
                                           resources=getattr(ctx.snap, "resources", None)) for it in listed}
-    mayd = [it for it in listed if yes and avail.may_approve(it.staff_id, mine)]
+    later = st.session_state.get(LATER) or set()
+    mayd = [it for it in listed if yes and avail.may_approve(it.staff_id, mine) and it.id not in later]
     clear = approvals.clear_ones(mayd, ctx.snap.events, ctx.plans, ctx.snap.staff, effects=effects)
+    weeks = {it.id: week_words(ctx, it, today) for it in listed}
     # One keyed box, drawn every run, so the list under it never moves when the button comes or goes.
     with st.container(key="team_ap_bulk_box"):
         if len(clear) >= 2:
@@ -311,7 +347,7 @@ def _approve_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date | 
     if not listed:
         st.markdown(f"<div class='rb-empty-state'>{icons.icon('approve')}<span>Nothing waiting for approval."
                     "</span></div>", unsafe_allow_html=True)
-    shown = {kind: its for kind, _, its in groups}
+    shown = {kind: [it for it in its if it.id not in later] for kind, _, its in groups}
     for kind, _ in approvals.GROUPS:
         its = shown.get(kind, [])
         if its:
@@ -319,9 +355,37 @@ def _approve_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date | 
         for n, it in enumerate(its):
             spot = f"team-ap-{kind}-{n}"
             _show_said(ctx, spot)  # one just approved or declined: said where its row was
-            acts = ui.decision_row(item_html(ctx, it, effects[it.id]), ui.wkey("team_row", it.table, it.row["id"], n))
+            acts = ui.decision_row(item_html(ctx, it, effects[it.id], week=weeks[it.id]),
+                                   ui.wkey("team_row", it.table, it.row["id"], n))
             _buttons(ctx, acts, it, effects[it.id], n, spot, may=yes and avail.may_approve(it.staff_id, mine))
         _show_rest(ctx, f"team-ap-{kind}", len(its))
+    left = [it for it in listed if it.id in later]
+    if left:
+        ui.subsection(f"Left for later · {len(left)}")
+    for n, it in enumerate(left):
+        spot = f"team-ap-later-{n}"
+        _show_said(ctx, spot)
+        acts = ui.decision_row(item_html(ctx, it, effects[it.id], week=weeks[it.id]),
+                               ui.wkey("team_row_later", it.table, it.row["id"], n))
+        _buttons(ctx, acts, it, effects[it.id], n, spot, may=yes and avail.may_approve(it.staff_id, mine), later=False)
+    _show_rest(ctx, "team-ap-later", len(left))
+
+
+def week_words(ctx: ui.Context, it: approvals.Item, today: date) -> str:
+    """The person's week in one line, for their approval row: "32 of 41 hours this week · days off Sat, Sun", or "in
+    the week of Mon Jan 4" for a day off or hours in a later week whose bookings are loaded (assistant.week_line, as
+    Fill this booking's cards say it; a week past where the schedule's copy stops would read as empty, so this week
+    then); '' for someone not on the staff list or a volunteer (never named here)."""
+    sid = it.staff_id
+    if not sid or sid not in ctx._names or sid in ctx.volunteer_ids:
+        return ""
+    day = approvals.week_day(it, today)
+    if day - timedelta(days=day.weekday()) + timedelta(days=6) > ui.covered_dates(ctx)[1]:
+        day = today
+    try:
+        return assistant.week_line(ctx.snap.events, ctx.snap.staff, ctx.plans, sid, day, today=today)
+    except (KeyError, ValueError, TypeError):
+        return ""
 
 
 def _short(ctx: ui.Context, staff_id: str) -> str:
@@ -334,12 +398,16 @@ def _spoken(ctx: ui.Context, it: approvals.Item) -> str:
     return f"{_short(ctx, it.staff_id)}, {approvals.what(it)}"
 
 
-def item_html(ctx: ui.Context, it: approvals.Item, eff: approvals.Effect) -> str:
-    """One item's words: the Requested mark (hourglass), who and what, what a yes leaves uncovered (the first
+def item_html(ctx: ui.Context, it: approvals.Item, eff: approvals.Effect, week: str = "") -> str:
+    """One item's words: the Requested mark (hourglass), who and what, the person's week in one line (`week`,
+    week_words; it wraps between its parts, never inside a number or a day), what a yes leaves uncovered (the first
     LINES_SHOWN, then "and N more"), the notes that need nobody, and the suggested answer. Never a reason."""
     head = (f"<div class='rb-appr-head'><span class='rb-appr-req'>{icons.icon('waiting')}Requested</span>"
             f"<strong>{html.escape(ui.keep_together(_short(ctx, it.staff_id)))}</strong>"
             f"<span>{html.escape(ui.keep_together(approvals.what(it)))}</span></div>")
+    if week:
+        head += ("<span class='rb-appr-week'>"
+                 + " · ".join(html.escape(ui.keep_together(part)) for part in week.split(" · ")) + "</span>")
     lines = eff.uncovered[:LINES_SHOWN] + ([f"and {len(eff.uncovered) - LINES_SHOWN} more"]
                                            if len(eff.uncovered) > LINES_SHOWN else []) + eff.notes
     body = "".join(f"<span class='rb-fix'>{html.escape(ui.keep_together(x))}</span>" for x in lines)
@@ -357,8 +425,10 @@ def _keys(it: approvals.Item, n: int) -> tuple[str, str]:
             ui.wkey("team-pend", "no", it.table, it.row["id"], n))
 
 
-def _buttons(ctx: ui.Context, acts, it: approvals.Item, eff: approvals.Effect, n: int, spot: str, may: bool) -> None:
-    """Approve and Decline in a decision row's place for its buttons, or why there are none."""
+def _buttons(ctx: ui.Context, acts, it: approvals.Item, eff: approvals.Effect, n: int, spot: str, may: bool,
+             later: bool = True) -> None:
+    """Approve, Decline and Decide later (`later`; not on a row already left for later) in a decision row's place
+    for its buttons, all in its one keyed container, or why there are none."""
     with acts:
         if not ctx.can("approve"):
             st.caption("Waiting for a program manager")
@@ -373,6 +443,16 @@ def _buttons(ctx: ui.Context, acts, it: approvals.Item, eff: approvals.Effect, n
                          args=(ctx, pick, True, spot))
         ui.action_button("decline", "Decline", no, f"Decline: {spoken}", on_click=_decide,
                          args=(ctx, pick, False, spot))
+        if later:
+            ui.action_button("later", "Decide later", ui.wkey("team_later", it.table, it.row["id"], n),
+                             f"Decide later: {spoken}", on_click=_later, args=(it.id, pick["said"], spot))
+
+
+def _later(item_id: tuple[str, int], said: str, where: str) -> None:
+    """Decide later (a callback): the row moves to "Left for later" at the end of the tab for this session, still
+    waiting (the count doesn't change), and out of "Approve the N that are clear". Said once where it was."""
+    st.session_state.setdefault(LATER, set()).add(tuple(item_id))
+    _say(where, f"Left for later: {assign.full_stop(said)} It's at the end of the list, still waiting.")
 
 
 def _pick(ctx: ui.Context, it: approvals.Item, eff: approvals.Effect | None = None) -> dict:
@@ -413,9 +493,22 @@ def _decide(ctx: ui.Context, pick: dict, yes: bool, where: str) -> None:
     if not done:
         _say(where, f"Already decided: {pick['said']}", ok=False)
         return
+    undo = None
+    if pick["table"] == "availability_exceptions":
+        undo = (pick["table"], pick["id"], "approved" if yes else "declined", pick["said"])
+    elif yes and pick["table"] == "availability_responses":
+        line = _approved_line(ctx, pick["id"])  # the audit line the yes wrote: Store.undo takes it back
+        undo = (pick["table"], pick["id"], f"audit:{line}", pick["said"]) if line else None
+    st.session_state.get(LATER, set()).discard((pick["table"], int(pick["id"])))
     _say(where, f"{word}: {pick['said']}", cover=pick["cover"] if yes else [], staff_id=pick["staff_id"],
-         day=pick["day"], undo=(pick["table"], pick["id"], "approved" if yes else "declined", pick["said"])
-         if pick["table"] == "availability_exceptions" else None)
+         day=pick["day"], undo=undo)
+
+
+def _approved_line(ctx: ui.Context, response_id: int) -> int | None:
+    """The newest audit line that approved this availability answer (what its Undo takes back), or None."""
+    log = ctx.store.rows("audit_log", table_name="availability_responses", record_id=int(response_id),
+                         action="approved")
+    return int(log.iloc[-1]["id"]) if not log.empty else None
 
 
 def _approve_clear(ctx: ui.Context, picks: list[dict], where: str) -> None:
@@ -438,7 +531,22 @@ def _approve_clear(ctx: ui.Context, picks: list[dict], where: str) -> None:
 
 def _undo(ctx: ui.Context, table: str, row_id: int, status: str, said: str, where: str) -> None:
     """Undo an approval or a decline of time off or an extra day (a callback): it waits for a yes again, only while
-    the row is still as that click left it."""
+    the row is still as that click left it. An approved week sent in (`status` "audit:<line id>") is taken back by
+    Store.undo: it waits for a yes again and the hours its yes ended stand again; refused once a newer answer or yes
+    stands (store.NOTHING_LEFT), and for a program manager outside My programs."""
+    if status.startswith("audit:"):
+        words = f"Undone: {assign.full_stop(said)} It's waiting for approval again."
+        try:
+            ctx.store.undo(ctx.view.role, int(status.removeprefix("audit:")), words=words,
+                           team=avail.team(ctx.snap.staff, ctx.view.programs))
+        except NothingToUndo:
+            _say(where, assign.NOTHING_TO_UNDO, ok=False)
+            return
+        except NotAllowed as e:
+            _say(where, str(e), ok=False)
+            return
+        _say(where, words)
+        return
     row = ctx.store.get(table, row_id)
     if row is None or row.get("status") != status:
         _say(where, assign.NOTHING_TO_UNDO, ok=False)
@@ -512,19 +620,31 @@ def _show_rest(ctx: ui.Context, prefix: str, start: int) -> None:
 # Coverage
 # ---------------------------------------------------------------------------
 def coverage_start(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> tuple[date, dict | None]:
-    """Coverage's first day: the Monday of this week (or of the day picked, if later), so the whole week shows;
-    or the first day of an open request to this team when that comes later and none is under way, since that is
-    what is being collected. With the request that moved it (None: it didn't)."""
+    """Coverage's first day: the Monday of this week (or of the day picked, if later), so the whole week shows and
+    today is on the first screen, even with a request open for later dates (its own people are counted when it is
+    picked, and "Start on its first day" moves the grid there). The second value is kept for callers: always None,
+    since nothing moves the start on its own."""
     picked = max(today, ui.current_day(ctx))
-    start = picked - timedelta(days=picked.weekday())
+    return picked - timedelta(days=picked.weekday()), None
+
+
+def request_choices(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> dict:
+    """Coverage's "Count" choices: EVERYONE, then each open request to this team still to come, soonest due first,
+    as {key: (words, request or None)}: "Everyone on the team", "“Winter session availability” · 11 asked"."""
     reqs = _open_requests(ctx, who, depts)
-    ahead = [r for r in (reqs.to_dict("records") if not reqs.empty else [])
-             if planning._d(r["last_day"]) >= start]
-    if not ahead:
-        return start, None
-    first = min(ahead, key=lambda r: (planning._d(r["first_day"]), str(r["due_day"])))
-    day = planning._d(first["first_day"])
-    return (day, first) if day > start else (start, None)
+    live = sorted((r for r in (reqs.to_dict("records") if not reqs.empty else [])
+                   if planning._d(r["last_day"]) >= today), key=lambda r: (str(r["due_day"]), int(r["id"])))
+    out = {EVERYONE: ("Everyone on the team", None)}
+    for r in live:
+        n = len(avail.audience(ctx.snap.staff, r))
+        out[str(int(r["id"]))] = (f"“{r['title']}” · {n} asked", r)
+    return out
+
+
+def asked_ids(ctx: ui.Context, req: dict) -> list[str]:
+    """The people a request went to (avail.audience: the instructors of its program, or every volunteer), by name:
+    the people Coverage counts when it is picked, as Requests counts "8 of 11 answered"."""
+    return list(avail.audience(ctx.snap.staff, req).sort_values("name")["staff_id"])
 
 
 def nobody_on_file(cov: pd.DataFrame, ids: list[str]) -> bool:
@@ -556,16 +676,31 @@ def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date,
         _by_person(ctx, people, who, today, depts)
         return
     _shortages(ctx, who, depts, today)
-    start, asked = coverage_start(ctx, who, depts, today)
-    weeks = st.segmented_control("Show", list(SPANS), default="2 weeks", key="team_cov_days",
-                                 required=True) or "2 weeks"
+    start, _ = coverage_start(ctx, who, depts, today)
+    choices = request_choices(ctx, who, depts, today)
+    span = PHONE_SPAN if ui.is_phone() else SPAN
+    with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="team_cov_pick"):
+        weeks = st.segmented_control("Show", list(SPANS), default=span, key="team_cov_days", required=True) or span
+        if st.session_state.get("team_cov_req") not in choices:
+            st.session_state.pop("team_cov_req", None)
+        picked = st.selectbox("Count", list(choices), key="team_cov_req", format_func=lambda k: choices[k][0],
+                              width="stretch" if ui.is_phone() else round(380 * ui.text_scale()),
+                              help="Everyone on the team, or only the people one open request went to.") \
+            if len(choices) > 1 else EVERYONE
     n_days = SPANS[weeks]
-    ids = list(people["staff_id"])
+    req = choices.get(picked or EVERYONE, ("", None))[1]
+    ids = asked_ids(ctx, req) if req else list(people["staff_id"])
     if not ids:
         st.info(f"No {who.lower()} in this program.")
         return
+    asked = None
+    if req is not None:
+        first = planning._d(req["first_day"])
+        if first > start + timedelta(days=n_days - 1) and st.toggle(
+                ui.keep_together(f"Start on its first day, {first:%a %b} {first.day}"), key="team_cov_req_from"):
+            start, asked = first, req
     if asked:  # not this week: say why it starts where it does
-        st.caption(ui._md(from_line(start, asked["title"])))
+        st.caption(ui._md(from_line(planning._d(asked["first_day"]), asked["title"])))
     cov = avail.coverage(ctx.plans, ids, start, start + timedelta(days=n_days - 1))
     if nobody_on_file(cov, ids):  # a grid of zeros would read as "nobody free"; it means nothing is on file
         st.markdown(f"<div class='rb-empty-state'>{icons.icon('requests')}<span>No {NOUN[who]} has sent "
@@ -599,9 +734,18 @@ def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date,
                 f"<th scope='col'>Day</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>",
                 unsafe_allow_html=True)
     left_out = not_on_file(cov, ids, short)
-    st.caption(f"How many of {ui.plural(len(ids), 'person', 'people')} can work then"
+    st.caption(f"How many of {counted_words(ctx, ids, req)} can work then"
                + (", and who" if named else "") + ", from the availability on file (time off taken out). "
                "Bold outline: nobody free; dashed: 2 or fewer." + (f" {left_out}" if left_out else ""))
+
+
+def counted_words(ctx: ui.Context, ids: list[str], req: dict | None = None) -> str:
+    """Whom Coverage counts, in words: "14 people", or for a request picked "the 11 asked in “Winter session
+    availability” (8 answered)", the same numbers as its card under Requests."""
+    if req is None:
+        return ui.plural(len(ids), "person", "people")
+    p = avail.progress(avail.status_table(ctx.plans, ctx.snap.staff, req, names=False))
+    return f"the {len(ids)} asked in “{req['title']}” ({p['total'] - p['missing']} answered)"
 
 
 def not_on_file(cov: pd.DataFrame, ids: list[str], short: dict[str, str]) -> str:
@@ -655,28 +799,67 @@ def _keep_tab(labels: list[str]) -> None:
             st.session_state["team_tabs"] = same
 
 
+def week_title(today: date) -> str:
+    """The title row's words: the page and the week it opens on, Monday to Sunday ("Team availability · Dec 28 – Jan
+    3"), as Staff & hours writes its week; Coverage starts on that Monday and By person reads hours in effect then."""
+    monday = today - timedelta(days=today.weekday())
+    end = monday + timedelta(days=6)
+    last = f"{end.day}" if end.month == monday.month else f"{end:%b} {end.day}"
+    return f"Team availability · {monday:%b}\u00a0{monday.day} – {last.replace(' ', chr(160))}"  # "Dec 21" whole
+
+
+def opening_tab(labels: list[str], n: int, asked: bool = False) -> str | None:
+    """The tab the page opens on (a tab already open in this session, or ?tab=, is kept by st.tabs' key): To approve
+    when something waits for this role's yes or the address asks for it (?tab=approve), else Coverage; the volunteer
+    team's first tab, Requests (None), since nothing of a volunteer waits."""
+    approve = next((x for x in labels if _base(x) == APPROVE), None)
+    if approve is not None and (n or asked):
+        return approve
+    return COVERAGE if COVERAGE in labels and approve is not None else None
+
+
+def _see_approve(labels: list[str]) -> None:
+    """"See To approve" (a callback): the To approve tab opens, under its label with its count."""
+    found = next((x for x in labels if _base(x) == APPROVE), None)
+    if found is not None:
+        st.session_state["team_tabs"] = found
+
+
 def render(ctx: ui.Context) -> None:
     assign.show_done()
     st.html(f"<style>{CSS}</style>")
-    page_help.title(PAGE, "Team availability")
     today = ui.today(ctx)
+    # The page's own title row (help.title's key, rb_title_<page>): Help shrinks to its icon and the title to fit where
+    # the row is narrow (access.PAGE_TITLE_ROW), so a long word is never broken.
+    with page_help.title_row("rb_title_team"):
+        # One h1 that starts with the page's name, said once ("Team availability · Dec 21 – 27").
+        st.markdown(f"<h1>{page_help.title_words(html.escape(week_title(today), quote=False))}</h1>",
+                    unsafe_allow_html=True, anchors=False)
+        page_help.button(PAGE)
     who, dept = _filters(ctx)
     people = _people(ctx, who, dept)
     # The same count as Home's To approve, To do, Assignments and the page menu: My programs, whatever the filter.
     found = avail.waiting_for(ctx)
     n = avail.to_approve(found) if ctx.can("approve") else 0
-    if n:
-        where = f" in {ui.programs_phrase(ctx.view.programs)}" if ctx.view.programs else ""
-        head, _, kinds = avail.label(found, "to approve" + where).partition(": ")
-        st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{html.escape(head)}</strong>"
-                    + (f": {html.escape(kinds)}" if kinds else "") + ". See <em>To approve</em>.</span></div>",
-                    unsafe_allow_html=True)
-    # Home's To approve and To do open on To approve (?tab=approve). The open tab is kept (a key that tracks it),
-    # so "Ask for availability" on Coverage can open Requests, and only the open tab is worked out.
+    # Home's To approve and To do open on To approve (?tab=approve); with nothing waiting the page opens on Coverage.
+    # The open tab is kept (a key that tracks it), so "Ask for availability" on Coverage can open Requests and "See
+    # To approve" To approve, and only the open tab is worked out.
     labels = tab_labels(ctx, n)
     _keep_tab(labels)
-    asked = next((x for x in labels if _base(x) == APPROVE), None) if st.query_params.get("tab") == "approve" else None
-    tabs = st.tabs(labels, key="team_tabs", on_change="rerun", default=asked)
+    default = opening_tab(labels, n, st.query_params.get("tab") == "approve")
+    on_approve = _base(st.session_state.get("team_tabs") or default) == APPROVE
+    # On a phone the note is left out while To approve is open (its tab says the number and its groups the kinds), so
+    # the first row to decide is on the first screen.
+    if n and not (on_approve and ui.is_phone()):
+        where = f" in {ui.programs_phrase(ctx.view.programs)}" if ctx.view.programs else ""
+        head, _, kinds = avail.label(found, "to approve" + where).partition(": ")
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", key="team_note"):
+            st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{html.escape(head)}</strong>"
+                        + (f": {html.escape(kinds)}" if kinds else "") + ".</span></div>", unsafe_allow_html=True)
+            if not on_approve:  # not while it is the open tab
+                st.button(SEE_APPROVE, key="team_see_approve", type="tertiary", icon=":material/arrow_forward:",
+                          on_click=_see_approve, args=(labels,), help="Opens the To approve tab.")
+    tabs = st.tabs(labels, key="team_tabs", on_change="rerun", default=default)
     for label, tab in zip(labels, tabs):
         if not tab.open:
             continue
@@ -694,14 +877,17 @@ def render(ctx: ui.Context) -> None:
 # ---------------------------------------------------------------------------
 # Coverage, By person: the weekly hours on file, time off coming up and instructor levels
 # ---------------------------------------------------------------------------
-def asked_words(ctx: ui.Context, people: pd.DataFrame, who: str, depts: list[str] | None, today: date) -> str:
-    """'11 asked in “Winter session availability”: 8 answered.' for the soonest open request to this team, counted
-    as Requests counts it (volunteers too: counted, never named); '' with no open request."""
-    reqs = _open_requests(ctx, who, depts)
-    live = [r for r in (reqs.to_dict("records") if not reqs.empty else []) if planning._d(r["last_day"]) >= today]
-    if not live:
-        return ""
-    req = min(live, key=lambda r: str(r["due_day"]))
+def asked_words(ctx: ui.Context, people: pd.DataFrame, who: str, depts: list[str] | None, today: date,
+                req: dict | None = None) -> str:
+    """'11 asked in “Winter session availability”: 8 answered.' for `req`, or the soonest open request to this team,
+    counted as Requests counts it (volunteers too: counted, never named); '' with no open request."""
+    if req is None:
+        reqs = _open_requests(ctx, who, depts)
+        live = [r for r in (reqs.to_dict("records") if not reqs.empty else [])
+                if planning._d(r["last_day"]) >= today]
+        if not live:
+            return ""
+        req = min(live, key=lambda r: str(r["due_day"]))
     p = avail.progress(avail.status_table(ctx.plans, ctx.snap.staff, req, names=False))
     return f"{p['total']} asked in “{req['title']}”: {p['total'] - p['missing']} answered."
 
@@ -748,7 +934,7 @@ def _levels(ctx: ui.Context, people: pd.DataFrame) -> None:
     if teach.empty:
         st.caption("No instructors on this team.")
         return
-    rows = pd.DataFrame([{"Name": r["name"], "Role": r["role"], "Department": r["department"],
+    rows = pd.DataFrame([{"Name": r["name"], "Role": words.role(r["role"]), "Department": r["department"],
                           "Level": ctx.levels.get(r["staff_id"], "") or "Not set"} for r in teach.to_dict("records")])
     st.markdown(ui.table_html(rows, "Instructor levels", "rb-team-levels"), unsafe_allow_html=True)
     st.caption("Levels show next to names when choosing who to assign and on Staff & hours. The names of the "
