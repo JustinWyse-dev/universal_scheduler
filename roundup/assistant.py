@@ -435,6 +435,9 @@ def _judge(row: Row, prop: Proposed, ident: dict | None, own: dict | None, plans
         row.outside = not any(a <= start and end <= b for a, b in row.usual if a is not None and b is not None)
 
 
+STANDING_BY = ("on call", "flex")  # needs.STANDING_BY: the ski sheet's all-day markers of a day standing by
+
+
 def verdict(row: Row) -> list[tuple[str, str]]:
     """What the panel says beside a person about the proposed time, most important first: (kind, words), kind
     "ok", "busy", "info" or "no". Nothing without a proposed time. Never a reason for time off."""
@@ -451,13 +454,15 @@ def verdict(row: Row) -> list[tuple[str, str]]:
         first = row.clash[0]
         more = f" and {len(row.clash) - 1} more" if len(row.clash) > 1 else ""
         out.append(("busy", f"Busy then: {first.title}, {first.when}{more}"))
+    standing_by = any(b.event_type in STANDING_BY for b in row.all_day)  # the ski sheet's on call: a working day
     if not (row.said_no or row.on_this or row.off_then or row.clash):
-        out.insert(0, ("ok", "Free then, on their shift" if row.on_shift else "Free then"))
+        out.insert(0, ("ok", "Free then, on their shift" if row.on_shift else (
+            "Free then, on call" if standing_by else "Free then")))
     if row.asked_then:
         out.append(("info", "Asked for time off then"))
     if row.invited:
         out.append(("info", f"Invited to {row.invited[0].title} then"))
-    if row.usual is not None and row.outside:
+    if row.usual is not None and row.outside and not standing_by:
         spans = [(a, b) for a, b in row.usual if a is not None and b is not None]
         out.append(("info", "Usually off this day" if not spans else "Outside their usual hours"))
     return out

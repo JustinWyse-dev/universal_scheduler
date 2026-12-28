@@ -356,6 +356,21 @@ def test_a_page_holds_one_fewer_lesson_for_each_band():
     assert "tv-gone" in html and n == cap - 1
 
 
+def test_just_filled_says_how_many_more_are_still_needed_at_that_time():
+    """Two ski lessons at 9:00 AM on the band, one filled: "Just filled: Ski lesson, …" over "✕ Needs an instructor
+    … Ski lesson" read as one booking filled and still needed (cp3a #17). The line says how many more at that time
+    are still needed, never who took it or whom either is for; with none left, it says nothing more."""
+    start = pd.Timestamp(f"{SAT} 09:00")
+    now = pd.Timestamp(f"{SAT} 07:00").to_pydatetime()
+    gone = tv.Gone("filled", "Ski lesson", "", start, now)
+    twin = tv.Shift("s2", start, start + pd.Timedelta(hours=2), "Ski lesson", [("instructor", "Needs an instructor")])
+    other = tv.Shift("s3", start, start + pd.Timedelta(hours=2), "Barn chores", [("staff", "Needs 1 staff")])
+    said = tv_view._gone_shift(gone, now, [twin, other]).replace(tv_view.ui.NBSP, " ")
+    assert "Just filled: Ski lesson, Today 9:00 AM · 1 more still needed</p>" in said, said
+    assert "more still needed" not in tv_view._gone_shift(gone, now, [other]).replace(tv_view.ui.NBSP, " ")
+    assert "more still needed" not in tv_view._gone_shift(gone, now).replace(tv_view.ui.NBSP, " ")
+
+
 def test_offsite_says_so_once_and_a_light_row_keeps_its_line():
     """A booking whose place is only "Offsite" read "OFFSITE Offsite"; the program over a lesson with no
     instructor was pale grey on the row's pale red; and two white "Starting soon" rows ran together, their line

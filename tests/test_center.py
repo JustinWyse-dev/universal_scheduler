@@ -134,3 +134,10 @@ def test_a_phones_card_says_the_lessons_then_each_count_with_its_mark():
     head, parts = center.card_words(line("Adventure", lessons=6, ready=6))
     assert parts == [("lessons", "\u2713 All 6 lessons ready")]
     assert center.card_words(line("Camps"))[0] == "Camps \u00b7 No lessons"
+
+
+def test_the_shared_conflict_note_only_when_two_rows_count_one():
+    """'A conflict two programs share counts in both their rows.' showed even when none was shared (cp3a #22)."""
+    assert center.shared([{"conflict_keys": ["a"]}, {"conflict_keys": ["a", "b"]}])
+    assert not center.shared([{"conflict_keys": ["a"]}, {"conflict_keys": ["b"]}, {}])
+    assert not center.shared([])

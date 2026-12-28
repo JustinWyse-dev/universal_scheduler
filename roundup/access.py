@@ -322,6 +322,12 @@ FRAME_PHONE_CSS = f"""
 }}"""
 
 
+# The sidebar keeps one width (ui._frame_css' --rb-side), so at extra-large text the View as box cut its longest
+# choices ("Group reservations") by 3 px inside its 12 px side padding (cp3a #20): less padding, the same box.
+XLARGE_SIDE_CSS = ('[data-testid="stSidebar"] .st-key-view_role input { padding-left: 8px !important;'
+                   ' padding-right: 2px !important; }')
+
+
 def css(s: Settings) -> str:
     """CSS for the chosen settings. Empty when everything is at its default."""
     parts = []
@@ -330,6 +336,8 @@ def css(s: Settings) -> str:
     if s.text != "default":
         # Streamlit sizes text in rem, so this scales the whole page, and keeps the browser's own setting.
         parts.append(f"html {{ font-size: {TEXT_SIZES[s.text][1]}% !important; }}")
+        if s.text == "xlarge":
+            parts.append(XLARGE_SIDE_CSS)
     if s.readable:
         parts.append(_READABLE_CSS)
     if s.targets:

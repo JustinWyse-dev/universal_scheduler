@@ -182,6 +182,18 @@ def shift_ics(ev: dict) -> bytes:
     return ics.to_ics(pd.DataFrame([row]), cal_name=C.APP_NAME).encode("utf-8")
 
 
+def shown_here(t: todo.Todo, card, waiting) -> bool:
+    """Is a To do row already on the volunteer's Home? The next shift card's own Confirm, or any Confirm (one booking
+    or a day's) that Your shifts' "Confirm all" covers when two or more wait (`waiting`: their ids). So To do never
+    points at a far shift that Confirm all already answers (cp3a #3: "First: confirm Team Flyers, Sat, Jan 9" with
+    four sooner shifts waiting), and its "You have N things to do" counts only what is left."""
+    covered = {str(i) for i in waiting} if len(waiting) >= 2 else set()
+    eids = [str(i) for i in (t.event_ids or [])]
+    if t.action == "confirm" and eids:
+        return (card is not None and eids[0] == str(card["event_id"])) or eids[0] in covered
+    return t.action == "confirm_all" and bool(eids) and set(eids) <= covered
+
+
 def todays_shift(ctx: ui.Context, day: date) -> dict | None:
     """On today, the person's first shift today that isn't over (one under way too), or None."""
     if day != ui.today(ctx) or not ctx.view.staff_id:
@@ -265,7 +277,8 @@ def _shifts(ctx: ui.Context, day: date, mine: pd.DataFrame, gone: pd.DataFrame, 
         if said is not None:
             st.markdown(answer.done_html(said.ok, said.words), unsafe_allow_html=True)
         gone_ids = set(gone["event_id"]) if not gone.empty else set()
-        home._my_items(ctx, listed, day, dated=True, gone=gone_ids, done=done)
+        # The other volunteers counted, as the next-shift card counts them, never named here (cp3a #23).
+        home._my_items(ctx, listed, day, dated=True, gone=gone_ids, done=done, names=False)
 
 
 def render(ctx: ui.Context) -> None:
@@ -305,15 +318,10 @@ def render(ctx: ui.Context) -> None:
             _spots(ctx, found)
             if card is not None:
                 _card(ctx, card, _lead(ctx, card))
-        # To do without the spots (listed first), the card's own Confirm, or a Confirm all that Your shifts' covers.
+        # To do without the spots (listed first), the card's own Confirm, or a Confirm that Your shifts' Confirm all
+        # covers (shown_here).
         ids = waiting_ids(ctx, day, mine)
-        covered = set(ids) if len(ids) >= 2 else set()
-
-        def here(t: todo.Todo) -> bool:
-            if t.action == "confirm" and card is not None and t.event_ids:
-                return str(t.event_ids[0]) == str(card["event_id"])
-            return t.action == "confirm_all" and bool(t.event_ids) and set(map(str, t.event_ids)) <= covered
-        rest = [t for t in listing if not here(t)]
+        rest = [t for t in listing if not shown_here(t, card, ids)]
         if rest or home._todo_answer_waiting():
             home._todo_panel(ctx, rest, next_up=False)
         else:

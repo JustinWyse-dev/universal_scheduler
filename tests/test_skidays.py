@@ -305,3 +305,12 @@ def test_line_words_in_plain_words():
     words = skidays.line_words(drafts)
     assert words == "Fri Jan 1 · 2 lessons need an instructor (2 with a draft) · AM 2 · Park City Mountain 2"
     assert "red" not in words.lower() and "real time" not in words.lower()
+
+
+def test_cp3a_a_lesson_that_has_ended_needs_nobody_any_more():
+    """At 6 PM a lesson that ended at noon with no instructor isn't one to fix (the Short strip, Find someone and AUD-10
+    today count what Fix first counts): `now` leaves it out; a lesson still to come stays."""
+    lines = skidays.day_lines(_week(), THU, THU, now=pd.Timestamp(f"{THU} 12:00"))
+    assert [(x.count, x.by_half) for x in lines] == [(2, {"PM": 2})]  # the AM lesson ended at 11:30
+    assert skidays.day_lines(_week(), THU, THU, now=pd.Timestamp(f"{THU} 18:00")) == []
+    assert skidays.day_lines(_week(), THU, THU, now=pd.Timestamp(f"{THU} 06:00"))[0].count == 3

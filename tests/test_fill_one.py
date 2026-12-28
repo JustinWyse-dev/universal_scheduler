@@ -69,8 +69,12 @@ def test_b_three_cards_with_best_fit_role_state_and_hours_this_week(monkeypatch)
     assert 2 <= len(cards) == len(found) <= fill.TOP
     assert len([c for c in cards if fixes.BEST_FIT in c]) == 1
     states = set(fill.STATE_WORDS.values())
-    for card, c in zip(cards, found):
+    raw = [m.value for m in box.markdown if "rb-fill-row" in m.value]
+    for card, html_card, c in zip(cards, raw, found):
         assert card.startswith(c["name"])
+        # A person as the rest of the pop-up names them ("Isle S."), the full name only on hover (cp3a #5).
+        assert c["name"] == _short(ctx, c["value"]) and c["full"] != c["name"]
+        assert f"title='{c['full']}'" in html_card and c["full"] not in _text(html_card)
         assert c["role_words"] and _text(c["role_words"]) in card
         assert any(s in card for s in states), card
     hours = [c for c in cards if re.search(r"\d+(\.\d)? (of \d+(\.\d)? )?h this week", c)]

@@ -447,16 +447,23 @@ def test_moab_rafting_runs_spring_to_fall_and_no_other_calendar_has_seasons():
     assert [k for k, c in C.CALENDARS.items() if c.get("seasons")] == ["moab"]
 
 
+def _picker_said(key: str, day: date) -> str:
+    """The Program picker's choice for `key` in the week of `day` with nothing booked that week (programs._picker_words
+    through _program_choice). The side list that said it before is gone (cp3a #55: it was drawn nowhere)."""
+    snap = data.Snapshot("sample", Path("."), events(), staff_df(), pd.DataFrame())
+    ctx = ui.Context(snap, pd.DataFrame(), pd.DataFrame(), ui.View(), day)
+    return programs._program_choice(key, programs._picker_words(ctx, day - timedelta(days=day.weekday()), [key]))
+
+
 def test_an_empty_program_out_of_season_says_so_on_a_winter_day():
-    assert programs._program_label("moab", {}, WINTER_DAY) == "Moab Rafting · out of season"
-    assert programs._program_label("moab", {"moab": 3}, WINTER_DAY) == "Moab Rafting"  # something on it: its name
+    assert _picker_said("moab", WINTER_DAY) == "Moab Rafting · out of season"
+    assert programs._program_choice("moab", {}) == "Moab Rafting"  # nothing to say: its name
 
 
 def test_an_empty_program_in_season_says_nothing_booked():
-    assert programs._program_label("moab", {}, SUMMER_DAY) == "Moab Rafting · nothing booked"
-    assert programs._program_label("rec", {}, WINTER_DAY) == f"{C.CALENDARS['rec']['label']} · nothing booked"
-    assert not any(" · empty" in programs._program_label(k, {}, d) for k in C.CALENDARS
-                   for d in (WINTER_DAY, SUMMER_DAY))
+    assert _picker_said("moab", SUMMER_DAY) == "Moab Rafting · nothing this week"
+    assert _picker_said("rec", WINTER_DAY) == f"{C.CALENDARS['rec']['label']} · nothing this week"
+    assert not any(" · empty" in _picker_said(k, d) for k in C.CALENDARS for d in (WINTER_DAY, SUMMER_DAY))
 
 
 def test_a_calendar_with_no_seasons_is_never_out_of_season():
@@ -467,7 +474,7 @@ def test_a_calendar_with_no_seasons_is_never_out_of_season():
         if cal.get("seasons"):
             continue
         assert not programs._out_of_season(key, days), key
-        assert not any("out of season" in programs._program_label(key, {}, d) for d in days), key
+        assert not any("out of season" in _picker_said(key, d) for d in days), key
     assert not programs._out_of_season("no-such-calendar", days)
 
 

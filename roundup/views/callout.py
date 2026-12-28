@@ -639,10 +639,11 @@ def _save_all(ctx: ui.Context, staff_id: str, event_ids: list[str], publish: boo
         for r in rows:
             ev = r["ev"]
             what = ctx.staff_name(r["asg"]["value"])
-            summary = f"{what} on {ev['title']} ({assign.when(ev)})"
+            title = ui.title_words(ev, ctx) or str(ev["title"])  # in words, as Your changes reads it back
+            summary = f"{what} on {title} ({assign.when(ev)})"
             now = publish and not r["conflict"] and ctx.can("publish")
             key = f"{ALL_KEY}-{ui.wkey(r['event_id'])}"
-            got = assign.save_assignment(ctx, r["asg"], summary, what, str(ev["title"]), key, now)
+            got = assign.save_assignment(ctx, r["asg"], summary, what, title, key, now)
             for name in (assign.NOTES, assign.UNDO, assign.LINKS):  # said once, in Assign all's own line
                 st.session_state.get(name, {}).pop(f"{key}{assign.SAID}", None)
             if got.get("ok"):
@@ -737,7 +738,8 @@ def _shift_rows(on: pd.DataFrame, off: pd.DataFrame) -> str:
 
 
 def _their_day(ctx: ui.Context, staff_id: str, days: list[date], on: pd.DataFrame) -> None:
-    """Their day: the first day as a day grid (day_panel.person_panel), each later day's shifts in lines."""
+    """Their day: the first day as a day grid (day_panel.person_panel), drawn before and after they're marked out,
+    then each later day's shifts they're still on in lines."""
     from . import day_panel
     day_panel.person_panel(ctx, staff_id, days[0], key=f"callout-{staff_id}")
     later = on[on["start"].dt.date > days[0]] if not on.empty else on
@@ -1010,10 +1012,11 @@ def render(ctx: ui.Context) -> None:
         page_help.empty(f"{name} isn't on anything from {_span(days)} that's still to come.",
                         "Pick other days, or someone else.")
         return
+    # Their day under its own heading, then the button where its done line is said, then the Cover plan last (cp3a
+    # #33: a day drawn under "Cover plan" read as part of the plan).
+    _their_day(ctx, sid, days, on)
     _mark_box(ctx, sid, days, already, on)
     _plan(ctx, sid, off)
-    if not on.empty:
-        _their_day(ctx, sid, days, on)
     ui.board_clicks(PAGE)  # once: a booking in a person's day (their day, the check under a name) opens Details
     ui.show_details(ctx, PAGE)
 

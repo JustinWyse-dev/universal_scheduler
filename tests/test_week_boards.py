@@ -85,7 +85,8 @@ def test_a_conflict_sits_beside_the_status_and_never_with_ready(monkeypatch):
     ctx = _ctx(row)
     monkeypatch.setattr(ui.Context, "conflict_ids", property(lambda self: {"pb-1"}))
     label = _plain(programs._card_label(ctx.by_id["pb-1"], ctx))
-    assert label.startswith("10:30 AM Pickleball") and "⚠︎ Conflict" in label and "Ready" not in label
+    # It leads with the conflict, its status (cp3a #1: it ended the card, after the time and the place).
+    assert label.startswith("⚠︎ Conflict · 10:30 AM Pickleball") and "Ready" not in label, label
     # A vehicle the booking rides in that is double-booked is said on the program's own card.
     label = _plain(programs._card_label(ctx.by_id["pb-1"], ctx, vehicles={"pb-1": "Bus 05"}))
     assert "⚠︎ Conflict: Bus 05 is double-booked" in label
@@ -127,6 +128,43 @@ def test_the_chips_count_what_calendar_view_counts_for_the_same_records():
     assert programs._worst_words(records, ctx) == "✕\u00a01 needs an instructor"
     assert programs._worst_words([ctx.by_id["pb-2"]], ctx) == "✓ all ready"
     assert programs._worst_words([], ctx) == "nothing this week"
+
+
+def test_the_pickers_count_says_this_week_and_leaves_out_what_has_ended():
+    """The picker's count says its scope, as the Short strip's "Short today" and the Audit's "in the next 14 days"
+    do, and a lesson that ended without an instructor needs nobody now (cp3a #45: "✕ 12 need an instructor" counted
+    days gone by, beside a strip's "✕ 2" for today)."""
+    def placed(*rows):  # each booking on its calendars, as data.load_snapshot places them
+        ctx = _ctx(*rows)
+        ctx.snap.events = programs.calendars.assign(ctx.snap.events, ctx.snap.staff)
+        return ctx
+
+    ended = _session(event_id="pb-0", start="2026-12-14 10:30", end="2026-12-14 12:00")  # Monday, before NOW
+    ctx = placed(ended, _session())
+    key = ctx.snap.events.set_index("event_id").at["pb-1", "cal"]
+    assert programs._picker_words(ctx, WEEK[0], [key])[key] == "✕\u00a01 needs an instructor this week"
+    assert programs._picker_words(placed(ended), WEEK[0], [key])[key] == "nothing left this week"
+    # Another week says its count without "this week", and leaves nothing out.
+    ahead = _session(event_id="pb-2", start="2026-12-22 10:30", end="2026-12-22 12:00")
+    assert programs._picker_words(placed(ahead), date(2026, 12, 21), [key])[key] == "✕\u00a01 needs an instructor"
+
+
+def test_a_program_whose_bookings_still_to_come_need_no_staffing_is_never_nothing_left():
+    """cp3a layout check: Group estimates read "nothing left this week" beside estimates still to come, since nothing on
+    it is a staffed program. "nothing left this week" is for a program all of whose week has ended; one with bookings
+    still to come that need no staffing (here an offering nobody has booked) gives its name alone."""
+    def placed(*rows):
+        ctx = _ctx(*rows)
+        ctx.snap.events = programs.calendars.assign(ctx.snap.events, ctx.snap.staff)
+        return ctx
+
+    ended = _session(event_id="pb-0", start="2026-12-14 10:30", end="2026-12-14 12:00")  # Monday, before NOW
+    unbooked = _session(event_id="pb-3", start="2026-12-17 10:30", end="2026-12-17 12:00", booked=0)  # Thursday
+    ctx = placed(ended, unbooked)
+    key = ctx.snap.events.set_index("event_id").at["pb-3", "cal"]
+    assert programs._picker_words(ctx, WEEK[0], [key])[key] == ""
+    assert programs._program_choice(key, programs._picker_words(ctx, WEEK[0], [key])) == C.CALENDARS[key]["label"]
+    assert programs._picker_words(placed(ended), WEEK[0], [key])[key] == "nothing left this week"
 
 
 def test_the_week_board_draws_home_chips_and_filters_with_them(monkeypatch):
@@ -188,6 +226,44 @@ def test_each_choice_says_the_programs_worst_count():
     assert programs._program_choice("rec", {}) == C.CALENDARS["rec"]["label"]
 
 
+def test_a_picked_choice_shows_whole_in_its_one_line_box():
+    """cp3a layout check: the picked choice is drawn in a one-line box that can't wrap, and "Group estimates (not
+    booked) · nothing left this week" ran 32 px past it at 1366 px. A choice longer than PICKER_CHARS (measured in the
+    browser) drops the name's words in brackets, then its count's "this week"; one that fits stays whole."""
+    from roundup.views import chips
+    assert programs._program_choice("estimates", {"estimates": "nothing left this week"}) == \
+        "Group estimates · nothing left this week"
+    assert programs._program_choice("slcsd", {"slcsd": chips.label("no_instructor", 12) + " this week"}) == \
+        "SLC School District · ✕\u00a012 need an instructor"
+    assert programs._program_choice("rec", {"rec": chips.label("no_instructor", 1) + " this week"}) == \
+        "Recreation · ✕\u00a01 needs an instructor this week"
+    # Every program, with the longest words its count can take, fits.
+    longest = [chips.label(kind, 12) + " this week" for kind in chips.PROBLEMS]
+    longest += ["nothing left this week", "out of season", "✓ all ready", chips.label("no_instructor", 112)]
+    for k in C.CALENDARS:
+        for said in longest:
+            assert len(programs._program_choice(k, {k: said})) <= programs.PICKER_CHARS, (k, said)
+
+
+def test_with_the_easier_to_read_font_each_choice_is_a_name(monkeypatch):
+    """The easier-to-read font is wider and spaces its letters: as with larger text, the picked choice would be cut
+    off in its one-line box, so each choice is the program's name alone."""
+    from roundup import access
+    monkeypatch.setattr(ui, "is_phone", lambda: False)
+    shown = {}
+    monkeypatch.setattr(programs.st, "session_state", {})
+    monkeypatch.setattr(programs.st, "selectbox", lambda *a, **kw: shown.update(kw))
+    monkeypatch.setattr(programs.st, "html", lambda *a, **kw: None)
+    monkeypatch.setattr(programs, "_programs_for", lambda ctx: ["estimates", "rec"])
+    monkeypatch.setattr(programs, "_picker_words", lambda ctx, monday, keys: {k: "nothing left this week" for k in keys})
+    monkeypatch.setattr(ui, "settings", lambda: access.Settings(readable=True))
+    programs._program_picker(object(), "rec", WEEK[0])
+    assert shown["format_func"]("estimates") == "Group estimates"
+    monkeypatch.setattr(ui, "settings", lambda: access.Settings())
+    programs._program_picker(object(), "rec", WEEK[0])
+    assert shown["format_func"]("estimates") == "Group estimates · nothing left this week"
+
+
 def test_with_larger_text_each_choice_is_a_name_short_enough_to_show_whole(monkeypatch):
     """A picked choice is drawn in a one-line box that can't wrap: with larger text (or on a phone) each choice is
     the program's name alone, without its words in brackets (layout_check found "Group estimates (not booked)" cut
@@ -241,6 +317,19 @@ def test_a_day_header_sums_the_day_up_and_marks_today():
     assert "#C75B12" not in css.upper() and "orange" not in css.lower()
 
 
+def test_a_closed_day_says_so_and_never_counts_the_closure_as_a_booking(monkeypatch):
+    """Closed is closed (cp3a #1): Sun Dec 20's header read "1 booking" for "CLOSED - Building maintenance". It says
+    the closure in words (resday.closed_words), and its card names it in words too, never "CLOSED -"."""
+    at = run_page(monkeypatch, "programs", role="Program manager", query={"cal": "rec", "day": "2026-12-20"})
+    assert errors(at) == []
+    heads = [" ".join(html.unescape(re.sub(r"<[^>]+>", " ", m.value)).replace("\u00a0", " ").split())
+             for m in at.markdown if "rb-wkhead" in m.value]
+    [sunday] = [h for h in heads if h.startswith("Sun Dec 20")]
+    assert "Closed" in sunday and "booking" not in sunday, sunday
+    cards = [b.label for b in at.button if (b.key or "").startswith("evb-rec-")]
+    assert not [c for c in cards if "CLOSED -" in c], cards
+
+
 def test_the_week_has_seven_days_across_beside_the_menu_at_1366():
     """At 1366 px beside the menu the board is about 58rem wide: seven days of 7.5rem fit."""
     assert programs.WEEK_7_REM <= 7 * 7.5 + 6 * 0.5
@@ -288,6 +377,21 @@ def test_a_phones_chips_wrap_and_the_strip_comes_after_the_days_cards(monkeypatc
             assert min(finds) > min(cards)
             return
     pytest.skip("no booking with nobody teaching on the sample's Tuesday")
+
+
+def test_a_phone_has_no_needs_attention_strip_over_the_week(monkeypatch):
+    """At 375 x 812 the first card wasn't on the first screen (cp3a #5): on a phone Program schedules has no Needs
+    attention strip, since the week's chips count the same problems. A computer keeps it."""
+    def strip(at) -> list[str]:
+        return [str(b.key) for b in at.button
+                if str(b.key or "").startswith(("rb_strip_r_", "rb_strip_o_", "rb_strip_conf"))] + \
+            [m.value for m in at.markdown if "Needs attention" in m.value]
+
+    at = run_page(monkeypatch, "programs", role="Program manager", query={"cal": "rec", "day": TUE})
+    assert errors(at) == [] and strip(at)
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    at = run_page(monkeypatch, "programs", role="Program manager", query={"cal": "rec", "day": TUE})
+    assert errors(at) == [] and strip(at) == []
 
 
 def test_a_phone_day_button_carries_its_worst_mark():

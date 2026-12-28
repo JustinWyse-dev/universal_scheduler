@@ -120,12 +120,12 @@ def undo_words(ctx: ui.Context, line: dict) -> str:
         parts.append(f"the change to {_title(ctx, next(iter(eids)))} is a draft again" if len(later) == 1
                      else f"{len(later)} changes are drafts again")
     asg = [t for r, t in targets if r.get("table_name") == "assignments" and _one_click(r, t)]
-    if len(asg) == 1:
-        parts.append(ui.undo_words(ctx, asg[0], _title(ctx, str(asg[0].get("event_id")))).removeprefix("Undone: ")
-                     .removesuffix("."))
+    eids = list(dict.fromkeys(str(t.get("event_id")) for t in asg))
+    if asg and (len(asg) == 1 or len(eids) == len(asg) <= changes.NAMED_EACH):  # each named: all it takes back
+        parts += [ui.undo_words(ctx, t, _title(ctx, str(t.get("event_id")))).removeprefix("Undone: ")
+                  .removesuffix(".") for t in asg]
     elif asg:
-        eids = {str(t.get("event_id")) for t in asg}
-        parts.append(f"{_title(ctx, next(iter(eids)))} is back as it was" if len(eids) == 1
+        parts.append(f"{_title(ctx, eids[0])} is back as it was" if len(eids) == 1
                      else f"{len(asg)} assignments are off again")
     answers = [t for r, t in targets if r.get("table_name") == "confirmations"]
     if answers:
@@ -156,6 +156,34 @@ def undo_words(ctx: ui.Context, line: dict) -> str:
     return assign.full_stop(f"Undone: {said}")
 
 
+def each_words(ctx: ui.Context, line: dict) -> dict[int, str]:
+    """What Undo takes back on each row of one click, in words, by its audit line's id (Store.undo_batch's `each`):
+    the log then says, on each booking's History, only what changed on it ("Undone: Wren G. is off Fat Tire Biking ·
+    I.L. again."), never another row's words."""
+    out = {}
+    for r in rstore.undo_rows(line.get("rows") or []):
+        said = undo_words(ctx, {**line, "undo": ("row", int(r["id"]))})
+        if said:
+            out[int(r["id"])] = said
+    return out
+
+
+def named(ctx: ui.Context, text, ids=()) -> str:
+    """Saved words with each booking they're about named as Home and Details name it ("Pickleball · Q.G.", never "PB -
+    Q.G."; ui.title_words): the log keeps the words as they were saved, codes and all."""
+    out = str(text or "")
+    pairs = []
+    for i in dict.fromkeys(str(x) for x in ids or () if x):
+        ev = ctx.by_id.get(i)
+        if ev is not None:
+            raw, said = str(ev.get("title") or ""), ui.title_words(ev, ctx)
+            if raw and said and raw != said:
+                pairs.append((raw, said))
+    for raw, said in sorted(pairs, key=lambda p: -len(p[0])):  # a longer title first: never half of one
+        out = out.replace(raw, said)
+    return out
+
+
 def _assignment_ids(line: dict) -> list[int]:
     return [int(float(r["record_id"])) for r in line["rows"]
             if r.get("table_name") == "assignments" and not changes._blank(r.get("record_id"))]
@@ -173,7 +201,7 @@ def do_undo(ctx: ui.Context, line: dict, where: str) -> None:
                   own_staff_id=str(ctx.view.staff_id or ""), words=words)
     try:
         if kind == "batch":
-            said = ctx.store.undo_batch(ctx.view.role, str(value), **kwargs)
+            said = ctx.store.undo_batch(ctx.view.role, str(value), each=each_words(ctx, line), **kwargs)
         else:
             said = ctx.store.undo(ctx.view.role, int(value), **kwargs)
     except rstore.NotAllowed as e:
@@ -192,7 +220,8 @@ def line_html(ctx: ui.Context, line: dict, now: datetime, *, role: bool = False)
     Details while Roundup has it. A volunteer is "A volunteer". `role`: the role it was made as goes first (Everyone's
     changes), never a person."""
     from .changed import _volunteer_free, when_words
-    said = _volunteer_free(line.get("summary") or "", ctx).strip() or "A change"
+    said = named(ctx, _volunteer_free(line.get("summary") or "", ctx), line.get("event_ids") or ()).strip()
+    said = said or "A change"
     words = html.escape(ui.keep_together(said))
     eids = [e for e in line.get("event_ids") or [] if e in ctx.by_id]
     see = ""
@@ -236,9 +265,9 @@ def render(ctx: ui.Context, *, key: str, span: str = SPANS[0]) -> None:
             if everyone or not can_undo(ctx, line, now):
                 st.markdown(html_, unsafe_allow_html=True)
             else:
+                spoken = named(ctx, line.get("summary"), line.get("event_ids") or ()) or _title(ctx, line.get("event_id"))
                 with ui.decision_row(html_, f"{key}-chv-row-{aid}"):
-                    ui.action_button("undo", "Undo", f"{key}-chv-undo-{aid}",
-                                     f"Undo: {line.get('summary') or _title(ctx, line.get('event_id'))}",
+                    ui.action_button("undo", "Undo", f"{key}-chv-undo-{aid}", f"Undo: {spoken}",
                                      on_click=do_undo, args=(ctx, line, where))
             assign.show_done(where)  # what its Undo did, under it
     if len(found) > shown:

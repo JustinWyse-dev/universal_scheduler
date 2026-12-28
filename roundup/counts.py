@@ -134,10 +134,13 @@ def open_conflicts(violations: pd.DataFrame | None, events_by_id: dict | None, s
     return v[keep]
 
 
-def conflict_words(n: int, scope: str = "") -> str:
+def conflict_words(n: int, scope: str = "", bookings: int = 0) -> str:
     """'2 conflicts in Recreation', '2 conflicts in your programs', '1 conflict' (real plurals). `scope` is a
-    program's name, 'your programs', or '' for none."""
+    program's name, 'your programs', or '' for none. `bookings`: how many bookings they are on, said when it differs
+    ("8 conflicts on 6 bookings in Recreation"), so the count reads beside the chips' "6 with a conflict"."""
     said = _plural(int(n), "conflict", "conflicts")
+    if bookings and int(bookings) != int(n):
+        said += f" on {_plural(int(bookings), 'booking', 'bookings')}"
     return f"{said} in {scope}" if scope else said
 
 
@@ -161,7 +164,7 @@ def draft_only(ev, volunteer_ids=None) -> bool:
 # Volunteer spots (needs.volunteer_spots' frame: bookings and the ski team's shifts)
 # ---------------------------------------------------------------------------
 def _spots_on(spots: pd.DataFrame | None, day: date | None = None, programs=None,
-              shifts_only: bool = False) -> pd.DataFrame:
+              shifts_only: bool = False, now=None) -> pd.DataFrame:
     if spots is None or spots.empty:
         return pd.DataFrame(columns=["date", "program", "spots", "event_id"])
     s = spots
@@ -171,15 +174,17 @@ def _spots_on(spots: pd.DataFrame | None, day: date | None = None, programs=None
         s = s[s["program"].isin(set(programs))]
     if shifts_only:
         s = s[s["event_id"].fillna("").astype(str) == ""]
+    if now is not None and "end" in s.columns and not s.empty:  # one already over: nobody can fill it any more
+        s = s[pd.to_datetime(s["end"], errors="coerce").fillna(pd.Timestamp.max) > pd.Timestamp(now)]
     return s
 
 
 def spots_and_bookings(spots: pd.DataFrame | None, day: date | None = None, programs=None,
-                       shifts_only: bool = False) -> tuple[int, int]:
+                       shifts_only: bool = False, now=None) -> tuple[int, int]:
     """(spots still short, rows they are on): each row is a booking that asks for volunteers or a ski team shift
     that is short. On `day` when given, in `programs` when given; `shifts_only`: only the ski team's shifts (rows
-    with no event_id)."""
-    s = _spots_on(spots, day, programs, shifts_only)
+    with no event_id); `now`: none already over."""
+    s = _spots_on(spots, day, programs, shifts_only, now)
     return int(pd.to_numeric(s["spots"], errors="coerce").fillna(0).sum()), len(s)
 
 
@@ -189,9 +194,10 @@ def spots_short(spots: pd.DataFrame | None, day: date | None = None, programs=No
     return spots_and_bookings(spots, day, programs)[0]
 
 
-def shifts_short(spots: pd.DataFrame | None, day: date | None = None, programs=None) -> int:
-    """How many of the ski team's front- and back-of-house shifts are short on `day` (rows with no event_id)."""
-    return spots_and_bookings(spots, day, programs, shifts_only=True)[1]
+def shifts_short(spots: pd.DataFrame | None, day: date | None = None, programs=None, now=None) -> int:
+    """How many of the ski team's front- and back-of-house shifts are short on `day` (rows with no event_id), none
+    already over by `now` when given."""
+    return spots_and_bookings(spots, day, programs, shifts_only=True, now=now)[1]
 
 
 def spots_words(spots: int, bookings: int) -> str:

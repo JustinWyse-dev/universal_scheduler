@@ -94,9 +94,11 @@ def places_only(ctx: ui.Context) -> bool:
 
 def fillable(ctx: ui.Context, ev) -> bool:
     """Does Details offer to fill this booking: a role that assigns, on a booking Roundup may put someone on that
-    isn't over before today. Never time off, a closure, a day's banner, a meeting, an estimate or one cancelled; a
-    duty planned in Roundup is changed on Assignments → Duties. Lodge & operations (places_only) only on a booking
-    whose room or vehicle needs to change (needs_here holds a room or vehicle need)."""
+    isn't over yet (Utah's clock, todo.now_for: one that ended at noon needs nobody at 6 PM). Never time off, a
+    closure, a day's banner, a meeting, an estimate or one cancelled; a duty planned in Roundup is changed on
+    Assignments → Duties. Lodge & operations (places_only) only on a booking whose room or vehicle needs to change
+    (needs_here holds a room or vehicle need)."""
+    from ..todo import now_for
     if not (ctx.can("assignments") or ctx.can("places")) or ctx.store is None or ev is None:
         return False
     e = _d(ev)
@@ -104,7 +106,7 @@ def fillable(ctx: ui.Context, ev) -> bool:
         return False
     if e.get("source") == planning.SOURCE:
         return False
-    if pd.Timestamp(e["end"]) < pd.Timestamp(ui.today(ctx)):
+    if pd.Timestamp(e["end"]) <= pd.Timestamp(now_for(ctx.snap.mode, ui.today(ctx))):
         return False
     return not places_only(ctx) or bool(needs_here(ctx, ev))
 
@@ -132,6 +134,23 @@ def _name(ctx: ui.Context, kind: str, value: str, short: bool = True) -> str:
     if kind in ("room", "vehicle"):
         return str(ctx.resource_name(value))
     return str(value)
+
+
+def _named(ctx: ui.Context, kind: str, value: str) -> dict:
+    """A pick's name as the pop-up says it everywhere ("Wren G.", as the check under it, Open needs' "Best fit:" and
+    the done line say it), and a person's full name for the card's hover text (`full`)."""
+    if kind != "staff":
+        return {"name": _name(ctx, kind, value, short=False)}
+    full = _name(ctx, "staff", value, short=False)
+    return {"name": people.short_name(full), "full": full}
+
+
+def _name_html(c: dict) -> str:
+    """A pick's name in bold, with the full name as its hover text where it differs ("Wren G." / "Wren Gale")."""
+    name = html.escape(ui.keep_together(c["name"]))
+    full = str(c.get("full") or "")
+    hover = f" title='{html.escape(full, quote=True)}'" if full and full != c["name"] else ""
+    return f"<strong{hover}>{name}</strong>"
 
 
 def button_words(ctx: ui.Context, need: dict) -> str:
@@ -317,7 +336,7 @@ def _person(ctx: ui.Context, ev: dict, need: dict, p: dict, limits: dict) -> dic
         week = date.fromisoformat(week[:10])
     elif isinstance(week, pd.Timestamp):
         week = week.date()
-    c = {"value": sid, "name": _name(ctx, "staff", sid, short=False), "why": str(p.get("why") or ""),
+    c = {"value": sid, **_named(ctx, "staff", sid), "why": str(p.get("why") or ""),
          "role_words": role_words(ctx, p, lesson), "state": state_words(p),
          "hours": float(hours) if hours is not None and pd.notna(hours) else None,
          "limit": float(limit) if limit else None, "week_of": week,
@@ -379,7 +398,7 @@ def _ordered(ctx: ui.Context, ev: dict, need: dict, everyone: list[dict], hit: s
     """`everyone`, with the conflict's own ready-made fixes for this booking first (_from_hit), each once."""
     kind = fixes.FORM_KIND[need["kind"]]
     by = {c["value"]: c for c in everyone}
-    return [by.get(v) or {"value": v, "name": _name(ctx, kind, v, short=False), "why": FROM_HIT}
+    return [by.get(v) or {"value": v, **_named(ctx, kind, v), "why": FROM_HIT}
             for v in dict.fromkeys([*_from_hit(ctx, ev, need, hit), *by])]
 
 
@@ -390,7 +409,7 @@ def _picked_one(ctx: ui.Context, ev: dict, need: dict, pick: str, everyone: list
     found = next((c for c in everyone if c["value"] == pick), None)
     if found is not None:
         return found
-    row = {"value": pick, "name": _name(ctx, kind, pick, short=False), "why": NOT_LISTED}
+    row = {"value": pick, **_named(ctx, kind, pick), "why": NOT_LISTED}
     if kind == "staff":
         staff = ctx.snap.staff
         hit = staff[staff["staff_id"].astype(str) == pick] if staff is not None and not staff.empty else staff
@@ -512,8 +531,8 @@ def _gather(ctx: ui.Context, evd: dict, need: dict, pick: str, hit: str) -> dict
     best = next((c for c in chosen if not c["breaks"]), chosen[0] if chosen else None)
     shown = {c["value"] for c in chosen} | {c["value"] for c in dropped}
     more = [c for c in ordered[seen:] if c["value"] not in shown] if kind in ("staff", *rstore.PLACE_KINDS) else []
-    left = [{"value": c["value"], "name": c["name"], "role_words": c.get("role_words", ""), "state": c["state"],
-             "why": c["why"]} for c in dropped]
+    left = [{"value": c["value"], "name": c["name"], "full": c.get("full", ""), "role_words": c.get("role_words", ""),
+             "state": c["state"], "why": c["why"]} for c in dropped]
     if kind in rstore.PLACE_KINDS:  # a lodge room, a room only meetings use, a trailer, one booked then: and why
         left += [{"value": c["value"], "name": c["name"], "role_words": "", "state": c["why"], "why": c["why"]}
                  for c in _place_order(ctx, evd, need)[1] if c["value"] not in shown]
@@ -524,7 +543,7 @@ def _gather(ctx: ui.Context, evd: dict, need: dict, pick: str, hit: str) -> dict
             sid = str(p["staff_id"])
             if sid in shown:
                 continue
-            left.append({"value": sid, "name": _name(ctx, "staff", sid, short=False),
+            left.append({"value": sid, **_named(ctx, "staff", sid),
                          "role_words": role_words(ctx, p, need["kind"] == "instructor"), "state": left_state(p, why),
                          "why": str(why)})
     return {"picks": [{**c, "best": c is best} for c in chosen], "more": more, "left": left}
@@ -806,8 +825,8 @@ def _row_html(c: dict, picked: bool) -> str:
     if c.get("group") and c.get("lessons_words"):  # a ski lesson's people: their week of lessons
         week = f"<div class='rb-muted'>{html.escape(ui.keep_counts(c['lessons_words']))}</div>"
     cls = "rb-fill-row rb-fill-picked" if picked else "rb-fill-row"
-    return (f"<div class='{cls}'><div class='rb-fill-name'><strong>{html.escape(ui.keep_together(c['name']))}"
-            f"</strong>{best}{group}</div>{meta_html}{_hours_html(c)}{week}{_settles_html(c)}</div>")
+    return (f"<div class='{cls}'><div class='rb-fill-name'>{_name_html(c)}"
+            f"{best}{group}</div>{meta_html}{_hours_html(c)}{week}{_settles_html(c)}</div>")
 
 
 CSS = """
@@ -855,7 +874,7 @@ def _rows(ctx: ui.Context, ev, need: dict, found: list[dict], key: str, picked: 
 def _more_line(c: dict) -> str:
     bits = " · ".join(x for x in (c.get("role_words") or "", c.get("state") or "", c.get("hours_text") or "",
                                   c.get("group") or "") if x) or str(c.get("why") or "")
-    return (f"<div class='rb-fill-more'><strong>{html.escape(ui.keep_together(c['name']))}</strong>"
+    return (f"<div class='rb-fill-more'>{_name_html(c)}"
             + (f"{ui.NBSP}· {html.escape(ui.keep_together(bits))}" if bits else "") + "</div>")
 
 
@@ -890,7 +909,7 @@ def _left(left: list[dict]) -> None:
             why = str(c.get("why") or "")
             long = f"<div class='rb-muted'>{html.escape(ui.keep_together(why))}</div>" \
                 if why and why.casefold() != str(c.get("state") or "").casefold() else ""
-            lines.append(f"<div class='rb-fill-more'><strong>{html.escape(ui.keep_together(c['name']))}</strong>"
+            lines.append(f"<div class='rb-fill-more'>{_name_html(c)}"
                          + (f"{ui.NBSP}· {html.escape(ui.keep_together(bits))}" if bits else "") + f"{long}</div>")
         st.markdown("".join(lines), unsafe_allow_html=True)
 
@@ -949,9 +968,10 @@ def _footer(ctx: ui.Context, ev, need: dict, c: dict, key: str) -> None:
     evd = _d(ev)
     kind = fixes.FORM_KIND[need["kind"]]
     repl = need.get("replaces") or ""
-    what = c["name"] + (f" instead of {_name(ctx, kind, repl, short=False)}" if repl else "")
-    summary = f"{what} on {evd['title']} ({assign.when(evd)})"
-    args = (ctx, c["row"], summary, what, str(evd["title"]), key)
+    what = (c.get("full") or c["name"]) + (f" instead of {_name(ctx, kind, repl, short=False)}" if repl else "")
+    title = ui.title_words(evd, ctx) or str(evd["title"])  # in words, as Your changes reads it back
+    summary = f"{what} on {title} ({assign.when(evd)})"
+    args = (ctx, c["row"], summary, what, title, key)
     with st.container(key="rb_fill_footer"):
         assign.show_done(f"{key}-said")  # a refusal, where the buttons are
         with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_fill_foot_{key}"):
@@ -1061,9 +1081,13 @@ def draw(ctx: ui.Context, asked: dict) -> None:
         return
     need, found = _the_need(ctx, ev, asked)
     done = filled(eid)
-    if done is not None and need is not None and (fixes.FORM_KIND[need["kind"]] != done["kind"]
-                                                  or not done["published"]):
-        need = None  # what it was opened for is filled (or drafted): the done line, the rest under "Also needs"
+    if done is not None:
+        # A save never turns the pop-up to a check its own pick raised ("ⓘ Check: … isn't working then"): only what
+        # the booking still needs stays, under "Also needs".
+        found = [n for n in found if not n.get("check")]
+        if need is not None and (need.get("check") or fixes.FORM_KIND[need["kind"]] != done["kind"]
+                                 or not done["published"]):
+            need = None  # what it was opened for is filled (or drafted): the done line, the rest under "Also needs"
     st.markdown(top_html(ctx, ev, need), unsafe_allow_html=True)
     box = f"rb_fill_dlg_done_{ui.wkey(eid)}"
     with st.container(key=box):
@@ -1114,10 +1138,11 @@ def draw(ctx: ui.Context, asked: dict) -> None:
                           on_click=_switch, args=(eid, fixes.FORM_KIND[n["kind"]], n["replaces"], n["why"]))
     if done is None:
         _offers(ctx, ev, here, key)
-    # Anyone or anything else: the whole Assign form, its keys as they always were (dlg-<event id>).
+    # Anyone or anything else: the whole Assign form, its keys as they always were (dlg-<event id>). After a save
+    # that filled what it was opened for, only the done line and its links: nothing more to pick.
     if need is None and done is None:
         assign.assign_form(ctx, eid, kind, key=f"dlg-{eid}", replaces=repl, heading=False, on_save=_save)
-    else:
+    elif need is not None:
         with st.expander("Someone or something else", icon=":material/person_add:"):
             assign.assign_form(ctx, eid, kind, key=f"dlg-{eid}", replaces=repl, heading=False, on_save=_save)
     if chosen_row is not None:
@@ -1368,9 +1393,10 @@ def confirm_under(ctx: ui.Context, ev, staff_id: str, list_key: str, replaces: s
                                                 "checks.", ctx), unsafe_allow_html=True)
         conflicts = int((found["severity"] == "conflict").sum()) if not found.empty else 0
         what = name + (f" instead of {_name(ctx, 'staff', replaces, short=False)}" if replaces else "")
-        summary = f"{what} on {evd['title']} ({assign.when(evd)})"
+        title = ui.title_words(evd, ctx) or str(evd["title"])
+        summary = f"{what} on {title} ({assign.when(evd)})"
         assign.show_done(f"{key}-said")
-        assign.save_buttons(ctx, asg, summary, what, str(evd["title"]), key, conflicts, on_save=_save)
+        assign.save_buttons(ctx, asg, summary, what, title, key, conflicts, on_save=_save)
     _scroll_once(list_key, staff_id, box)
 
 

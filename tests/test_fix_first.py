@@ -119,3 +119,20 @@ def test_lodge_keeps_only_its_own_rules_hits(no_session):
     every = fixfirst._hits(ctx, DAY, fixfirst.PROGRAM, None)
     assert sorted(h["key"] for h in every) == ["hours", "room", "van"]
     assert set(ui.LODGE_RULES) >= {"room_closed", "vehicle_double_booked"}
+
+
+def test_a_closed_room_hit_leads_with_the_booking_in_it_never_the_closure():
+    """Lodge's Fix first #1 named the closure ("Unavailable: MPR2, MPR3, all day"), not the booking in the closed room
+    (cp3a #22): closed is closed, so the booking is what to move, and its bar carries the pin."""
+    events = _by_id(
+        ev("Unavailable: MPR2, MPR3", start=f"{WED} 00:00", end=f"{WED} 23:59", event_id="shut",
+           event_type=rules.CLOSURE, all_day=True, rooms=["MPR2", "MPR3"]),
+        ev("Sample room booking", start=f"{WED} 10:00", end=f"{WED} 11:00", event_id="in-room", rooms=["MPR2"]))
+    hit = _hit("k3", ("shut", "in-room"), rule_id="room_closed")
+    [item] = fixfirst.order([], [], [hit], events, DAY, pd.Timestamp(f"{WED} 07:00"))
+    assert item.event_ids[0] == "in-room" and item.head == "Sample room booking, 10:00 AM"
+    assert fixfirst.pins([item]) == {"in-room": 1}
+    # The booking already listed under a need: the closure alone is never a second item.
+    items = fixfirst.order([], [{"event_id": "in-room", "kind": "instructor"}], [hit], events, DAY,
+                           pd.Timestamp(f"{WED} 07:00"))
+    assert [it.kind for it in items] == ["instructor"]

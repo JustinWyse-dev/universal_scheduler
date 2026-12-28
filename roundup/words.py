@@ -58,6 +58,23 @@ def program(code) -> str:
 _LEAD_RE = re.compile(r"^(?P<code>[A-Z]{1,4}\d{0,3})(?:\s*[-–]\s+|:\s+|\s*$)(?P<rest>.*)$")
 # The codes NAC's titles start with for a kind of booking -> that kind (event types).
 _KIND_CODES = {"GF": "GF shift", "MOD": "MOD"}
+# Titles that lead with a team's or a kind's own words rather than a code (cp3a #26, #39, #56): (pattern, the event
+# type it must be, or '' for any but a vehicle trip, the words it reads as). "CLOSED - MPR2: floor refinishing" ->
+# "Closed · MPR2: floor refinishing"; "Comp team - Sample Para Alpine Gate Training" -> "Competition team · Sample
+# Para Alpine Gate Training"; "PC ALL - Winter Club" -> "Camps · Winter Club" (the Camps calendar's own subjects).
+_LEAD_WORDS = ((re.compile(r"^CLOSED\s*[-–]\s*(?P<rest>\S.*)$", re.I), "closure", "Closed"),
+               (re.compile(r"^Comp team\s*[-–]\s*(?P<rest>\S.*)$", re.I), "", "Competition team"),
+               (re.compile(r"^PC ALL\s*[-–]\s*(?P<rest>\S.*)$"), "", "camps"))
+# Whole titles that are a shift's code in capitals -> the shift in words.
+_WHOLE_TITLES = {"REC SUPPORT": "Recreation support"}
+
+
+def leads_with_words(ev) -> bool:
+    """Does the title lead with a team's or a kind's own words (_LEAD_WORDS: "Comp team - ", "PC ALL - ", "CLOSED - ")
+    rather than a program code? Then what follows says what it is ("Winter Club gear check"), never a group taking
+    part, so Details has no Participating row repeating it (cp3a #38)."""
+    raw, etype = _text(_get(ev, "title")), _text(_get(ev, "event_type"))
+    return any(p.match(raw) and (etype == wanted if wanted else etype != "vehicle") for p, wanted, _ in _LEAD_WORDS)
 
 
 def title(ev, resources=None) -> str:
@@ -65,9 +82,11 @@ def title(ev, resources=None) -> str:
     Group", readiness.named_title), a vehicle trip's vehicle ("B05- Sample School pickup" -> "Bus 05 · Sample School
     pickup") and the code for its kind ("GF - Sample Veterans Retreat" -> "Group facilitator shift · Sample Veterans
     Retreat", "MOD: Dakota" -> "Manager on duty · Dakota"), and a program code leading the title of a booking with no
-    program code of its own ("EAL · Sample Elementary School" on the session sheet). Only a title that starts with
-    the booking's own code changes; any other title ("SOAR · J.S.", "PC ALL - Winter Club") stays exactly as it
-    is, and initials are never touched. Takes a dict or a row; `resources` (the resources frame) names a vehicle by
+    program code of its own ("EAL · Sample Elementary School" on the session sheet), and the words some titles lead
+    with (_LEAD_WORDS: "CLOSED - MPR2: floor refinishing" -> "Closed · MPR2: floor refinishing", "Comp team - ..." ->
+    "Competition team · ...", "PC ALL - Winter Club" -> "Camps · Winter Club"; "REC SUPPORT" -> "Recreation
+    support"). Only a title that starts with the booking's own code or such words changes; any other title ("SOAR ·
+    J.S.") stays exactly as it is, and initials are never touched. Takes a dict or a row; `resources` (the resources frame) names a vehicle by
     its own name."""
     from roundup import readiness
     raw = _text(_get(ev, "title"))
@@ -79,11 +98,19 @@ def title(ev, resources=None) -> str:
     lead = readiness._CODE_TITLE_RE.match(raw)
     if lead and not _text(_get(ev, "program_code")) and readiness.programs_said(lead.group("code")):
         return readiness.named_title({"title": raw, "program_code": lead.group("code")})
+    etype = _text(_get(ev, "event_type"))
+    for pattern, wanted, name in _LEAD_WORDS:
+        lead_words = pattern.match(raw)
+        if lead_words and (etype == wanted if wanted else etype != "vehicle"):
+            if name == "camps":  # the Camps calendar's name, as My calendars says it
+                name = str((C.CALENDARS.get("camps") or {}).get("label") or "Camps")
+            return f"{name} · {lead_words.group('rest').strip()}"
+    if raw.upper() in _WHOLE_TITLES:
+        return _WHOLE_TITLES[raw.upper()]
     found = _LEAD_RE.match(raw)
     if not found:
         return raw
     code, rest = found.group("code"), found.group("rest").strip()
-    etype = _text(_get(ev, "event_type"))
     if etype == "vehicle" and re.fullmatch(C.VEHICLE_PATTERN, code):
         name = vehicle(code, resources)
         # The trip's words may lead with the program it carries ("B05- SH Winter Session 1 transport"): that

@@ -482,7 +482,11 @@ def test_the_view_lists_yours_with_undo_and_says_what_undo_did(monkeypatch):
     assert said["here"] == (True, "Undone: Ash R. is back on 2 shifts, and time off on Thu Dec 17 is gone.")
     assert db.rows("confirmations").empty and db.rows("availability_exceptions").empty
     after = changes_view.lines_for(context(face), now=NOW)
-    assert after[0]["summary"] == said["here"][1]  # the Undo is one line, in its own words
+    # The Undo is one line in its own words: what it took back on each row, as one sentence (each booking's History
+    # keeps only its own row's words, cp3a), never "(and 2 more)" or "Undone: 3 changes".
+    assert after[0]["summary"].startswith("Undone: Ash R. is back on ")
+    assert after[0]["summary"].endswith(", and time off on Thu Dec 17 is gone.")
+    assert "(and" not in after[0]["summary"] and "changes" not in after[0]["summary"]
     assert not any(changes_view.can_undo(ctx, x, NOW) for x in after)  # its line and the Undo's own: no Undo
 
 
@@ -644,3 +648,73 @@ def test_two_program_managers_signed_in_to_the_running_app_write_with_different_
     before = len(faces)
     run(None)
     assert all(face == "" for face in faces[before:])  # nobody signed in: the plain store, no face with a tag
+
+
+# ---------------------------------------------------------------------------
+# cp3a: one click is one unit, in every program it touched; words, not codes
+# ---------------------------------------------------------------------------
+def _assign_all_across_two_programs(db: Store) -> str:
+    """A Recreation manager's "Assign all 2 best fits": one on their own program's booking, one on Equestrian's, in
+    one click, each saved and published as the Assign form saves it."""
+    with db.batch() as click:
+        for eid, who, title in (("group", "bay-cedar", "AR - Morning Group"), ("barn", "ash-ridge", "EQ - Barn Lesson")):
+            rid = db.add("assignments", PM, f"Draft: {who} on {title}", event_id=eid, kind="staff", value=who,
+                         status="draft", created_by_role=PM)
+            db.publish(PM, "assignments", [rid], f"Published: {who} on {title}")
+    return click
+
+
+def test_cp3a_a_click_across_two_programs_is_one_line_that_counts_and_names_both():
+    db = fresh()
+    _assign_all_across_two_programs(db)
+    found = changes.lines(changes.mine(read(db), role=PM, programs=["Recreation"], events_by_id=by_id(), now=NOW))
+    assert len(found) == 1 and found[0]["count"] == 2
+    said = found[0]["summary"]
+    assert said.startswith("Published 2 assignments: ") and "AR - Morning Group" in said and "EQ - Barn Lesson" in said
+    assert set(found[0]["event_ids"]) == {"group", "barn"}
+
+
+def test_cp3a_undo_of_that_line_names_both_and_each_booking_keeps_its_own_words():
+    db = fresh()
+    _assign_all_across_two_programs(db)
+    ctx = context(db, PM, ["Recreation"])
+    [line] = changes_view.lines_for(ctx, now=NOW)
+    words = changes_view.undo_words(ctx, line)
+    assert "Bay C" in words and "Ash R" in words  # both people it takes off, never only the first
+    each = changes_view.each_words(ctx, line)
+    assert len(each) == 2 and len(set(each.values())) == 2
+    said = db.undo_batch(PM, line["batch"], now=NOW, events_by_id=by_id(), words=words, each=each)
+    assert said == words
+    assert "bay-cedar" not in staff_on(db, "group") and "ash-ridge" not in staff_on(db, "barn")
+    undone = db.rows("audit_log").tail(2)
+    for _, row in undone.iterrows():  # each booking's History says only what changed on it
+        other = "Ash R" if row["event_id"] == "group" else "Bay C"
+        assert other not in str(row["summary"]), row["summary"]
+
+
+def test_cp3a_your_changes_and_changed_since_name_bookings_in_words():
+    db = fresh()
+    rid = assign_staff(db)
+    db.publish(PM, "assignments", [rid], "Published: Bay C. on AR - Morning Group")
+    ctx = context(db, PM)
+    [line] = changes_view.lines_for(ctx, now=NOW)
+    shown = changes_view.line_html(ctx, line, NOW)
+    assert "AR - Morning Group" not in shown and "Archery" in shown
+    from roundup.views import changed
+    body = changed.body_html(ctx, NOW.date(), since=datetime(2026, 12, 16, 0, 0), first=True, now=NOW)
+    assert "AR - Morning Group" not in body and "Archery" in body
+
+
+def test_cp3a_a_line_about_no_booking_that_names_only_another_program_is_not_yours():
+    db = fresh()
+    db.add("availability_requests", PM, "Asked Ski & Snowboard instructors for their January availability",
+           title="January", audience="instructors", department="Ski & Snowboard", first_day="2027-01-01",
+           last_day="2027-01-31", due_day="2026-12-20", created_by_role=PM)
+    db.propose_availability(PM, "", "ash-ridge", "Added Ash Ridge: time off", "availability_exceptions",
+                            day="2026-12-19", kind="off", start_time=None, end_time=None)
+    mine = changes.mine(read(db), role=PM, programs=["Recreation"], events_by_id=by_id(), now=NOW)
+    said = list(mine["summary"])
+    assert "Added Ash Ridge: time off" in said  # about no program: still this role's
+    assert not any("Ski & Snowboard" in s for s in said)
+    everyone = changes.mine(read(db), role=PM, programs=["Ski & Snowboard"], events_by_id=by_id(), now=NOW)
+    assert any("Ski & Snowboard" in s for s in everyone["summary"])

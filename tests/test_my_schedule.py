@@ -237,7 +237,7 @@ def test_confirm_all_confirms_every_shift_still_waiting(monkeypatch):
     assert errors(at) == []
     assert len(yeses(at)) == len(ids)
     every = at.button(key="my-all")
-    assert every.label == answer.confirm_all_label(len(ids)) == f"Confirm all {len(ids)} shifts"
+    assert every.label == answer.confirm_all_label(len(ids)) == f"Confirm all {len(ids)} bookings"
     every.click().run()
     assert errors(at) == []
     plans = planning.Plans.from_store(_store(at))

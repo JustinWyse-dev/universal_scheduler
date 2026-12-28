@@ -397,12 +397,16 @@ def what_to_do(ctx: ui.Context, ev, key: str, *, fit: bool, v: pd.DataFrame, a: 
     elif st_.rule_id == "need_horse":
         st.markdown(f"<strong>How to fix:</strong> {ui.plural(st_.count, 'more horse')} needed. "
                     "The Horses tab on the Equestrian page shows which horses are free.", unsafe_allow_html=True)
+    # A conflict: What to do starts with its fix, since the status line above already names it (cp3a #37); the
+    # other hits and checks follow, each once.
+    if conflicts:
+        _conflict_fix(ctx, conflicts[0], key, where)
+        if not v.empty and "key" in v.columns:
+            v = v[v["key"].astype(str) != str(conflicts[0].get("key"))]
     if not v.empty or not a.empty:
         st.markdown(ui._problems_html(named_frame(ctx, v), named_frame(ctx, a), steps=not conflicts),
                     unsafe_allow_html=True)
-    if conflicts:
-        _conflict_fix(ctx, conflicts[0], key, where)
-    else:
+    if not conflicts:
         assign.show_done(where)
     label, url = ui.sheet_link(ev)
     if url:
@@ -534,7 +538,7 @@ def fact_rows(ctx: ui.Context, ev) -> list[tuple[str, str]]:
         label = {"ski_schedule": "On the roster", "equestrian_schedule": "Riders"}.get(ev["source"], "People")
         rows.append((label, f"{int(ev['booked'])}" + (" (estimate)" if ev["status"] == "estimate" else "")))
     rows += total
-    if ev["group_name"]:
+    if ev["group_name"] and not words.leads_with_words(ev):  # "PC ALL - Winter Club gear check": no group takes part
         rows.append((people.WORDS["part"], ev["group_name"]))
     program = words.program(ev.get("program_code")) if "program_code" in ev else ""
     program = program or (ev["program"] if ev["program"] and ev["program"] != ev["title"] else "")

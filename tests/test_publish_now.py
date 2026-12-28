@@ -98,7 +98,8 @@ def test_a_draft_change_to_a_published_duty_never_takes_it_out_of_sight(monkeypa
     picks = [_sample_id(o) for o in at.selectbox(key="dlg-duty-4-who").options]
     assert len(picks) >= 2
     for sid in picks[:2]:  # a draft, then another draft for the same duty
-        if "_rb_assign" not in at.session_state:  # the pop-up closes after a save: open it again
+        # After a save the pop-up holds only its done line (cp3a #31): open it again for the next pick.
+        if "_rb_assign" not in at.session_state or not [s for s in at.selectbox if s.key == "dlg-duty-4-who"]:
             at = run_page(monkeypatch, "assign", PM, {"event": "duty-4"})
         at.selectbox(key="dlg-duty-4-who").set_value(sid).run()
         _button(at, "dlg-duty-4-add").click().run()  # Save as a draft (Add as a draft anyway, with a conflict)

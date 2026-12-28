@@ -52,7 +52,8 @@ MORE = "_rb_td_more"  # {program and day: True}: the Team days whose folded rows
 PERSON_MARK = "rb-person:"  # a name's click carries this and the person's id and day, never a name
 # Word steps: the narrowest bucket (in characters) that holds a step's words, each EM_PER_CHAR wide, plus PAD_EM to
 # spare. A step longer than the widest bucket never shows (its words are in the bar's title and aria-label).
-BUCKETS = (2, 4, 6, 9, 12, 16, 22, 30, 40, 56)
+BUCKETS = (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 26, 30, 35, 40, 48, 56)  # a step a character
+# apart at the short end, so a program's word alone ("Archery") shows where its mark and word ("✓ Archery") can't
 EM_PER_CHAR = 0.62
 PAD_EM = 0.2
 _UNSEEN = "\ufe0e\ufe0f\u2060\u200b"  # characters that take no room on screen
@@ -161,7 +162,8 @@ def named(ctx: ui.Context, event_id: str, title: str) -> str:
 def word_steps(mark: str, title: str, time: str, tail: str = "") -> list[str]:
     """A bar's words, longest first, each once: "<mark> <title> <time> · <tail>", "<mark> <title> <time>",
     "<mark> <title>", "<mark>". A named title ("Archery · Morning Group") also gives its program's name alone
-    ("<mark> Archery 10:30 AM", "<mark> Archery"), so a short bar still says what it is."""
+    ("<mark> Archery 10:30 AM", "<mark> Archery"), so a short bar still says what it is, and before the bare mark the
+    program's word without it ("Archery": the bar's look and its spoken name keep the status)."""
     def join(*bits):
         return " ".join(b for b in bits if b)
     changed = title.startswith(f"{CHANGED} ")
@@ -171,6 +173,9 @@ def word_steps(mark: str, title: str, time: str, tail: str = "") -> list[str]:
              mark]
     if short:
         steps += [join(mark, short, time), join(mark, short)]
+    word = short or join(CHANGED if changed else "", rest)
+    if mark and word:
+        steps.append(word)
     found = [s for s in dict.fromkeys(s.strip() for s in steps) if s]
     return sorted(found, key=chars, reverse=True)  # a stable sort: the longest that fits shows
 
@@ -260,7 +265,7 @@ def hours_html(hours: float, limit: float | None, when: str = "this week") -> st
     over = bool(limit) and float(hours or 0.0) - float(limit) > 0.05
     clock = icons.icon("time") if over else ""
     return (f'<span class="rb-hrs{" rb-hrs-over" if over else ""}" role="img" aria-label="{html.escape(said, quote=True)}">'
-            f'{bar}<span class="rb-hrs-w" aria-hidden="true">{clock}{html.escape(shown)}</span></span>')
+            f'{bar}<span class="rb-hrs-w" aria-hidden="true">{clock}{html.escape(ui.keep_together(shown))}</span></span>')
 
 
 HOURS_CSS = """

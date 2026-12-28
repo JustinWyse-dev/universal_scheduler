@@ -537,10 +537,12 @@ class Context:
     @cached_property
     def conflict_ids(self) -> set[str]:
         """Events in a conflict that is still open (the ⚠ badge on any card); a conflict on a hidden Salesforce
-        twin marks the row that shows it too."""
+        twin marks the row that shows it too. Never a closure (rules.CLOSURE): closed is closed, so the booking in
+        the closed room carries the mark, not the closure's own card (cp3a #26)."""
         v = active_violations(self)
         ids = {i for ids in v["event_ids"] for i in ids} if not v.empty else set()
-        return ids | {self.twin_of[i] for i in ids if i in self.twin_of}
+        ids = ids | {self.twin_of[i] for i in ids if i in self.twin_of}
+        return {i for i in ids if str((self.by_id.get(i) or {}).get("event_type") or "") != rules.CLOSURE}
 
     @property
     def volunteer_names_ok(self) -> bool:
@@ -2881,9 +2883,11 @@ def sources_html(times: list) -> str:
 # What still needs people, on every page (under the header)
 # ---------------------------------------------------------------------------
 def day_needs(ctx: "Context", day: date) -> pd.DataFrame:
-    """Open needs on one day in this view, each ski lesson once."""
+    """Open needs on one day in this view, each ski lesson once; none that has ended (Utah's clock)."""
     from . import needs as needs_mod
-    return needs_mod.open_needs(ctx.fold_ski(on_day(ctx.events, day)), day, day)
+    from .todo import now_for
+    return needs_mod.open_needs(ctx.fold_ski(on_day(ctx.events, day)), day, day,
+                                now=now_for(ctx.snap.mode, today(ctx)))
 
 
 # The strip is for the people who plan, on the pages where they plan; Home, the personal pages and the
@@ -2901,6 +2905,8 @@ def attention_strip(ctx: "Context", page: str = "") -> None:
     everything under it into another's place, and the page would jump while it is drawn again."""
     if ctx.view.role not in STRIP_ROLES or page not in STRIP_PAGES:
         return
+    if page == "programs" and is_phone():
+        return  # its week's chips count the same problems, and the first card stays on a phone's first screen (cp3a #6)
     with st.container(key="rb_strip_box"):
         if not _strip(ctx, page):
             # The links' place is always taken: a run that drew none left the last day's links on screen until
@@ -2933,14 +2939,19 @@ def _strip(ctx: "Context", page: str) -> bool:
     mine = [d for d in ctx.view.programs if d in C.DEPARTMENTS and d != C.UNASSIGNED]
     shown = on_day(ctx.snap.events, day) if mine else on_day(ctx.events, day)
     shown = shown[shown["department"].isin(mine)] if mine else shown
-    found = needs_mod.open_needs(ctx.fold_ski(shown), day, day, needs_for=ctx.needs_of)
+    from .todo import now_for  # what has ended needs nobody any more, as Fix first and Open needs leave it out
+    found = needs_mod.open_needs(ctx.fold_ski(shown), day, day, needs_for=ctx.needs_of,
+                                 now=now_for(ctx.snap.mode, today(ctx)))
     counts = needs_mod.counts(found)
     hits, scope = strip_conflicts(ctx, day)
     n_conf = len(hits)
+    conf_ids = list(dict.fromkeys(i for ids_ in hits["event_ids"] for i in ids_)) if n_conf else []
+    # In the chips' unit too (cp3a #13: "8 conflicts" beside "7 with a conflict"): how many bookings they are on.
+    # Every program's strip names the programs it counts, as a program manager's says "in Recreation".
+    conf_words = counts_mod.conflict_words(n_conf, scope or _strip_programs(ctx, conf_ids), bookings=len(conf_ids))
     items = []
     if n_conf:
-        items.append(f"<span class='rb-strip-item'>{icons.icon('warning')}"
-                     f"{html.escape(counts_mod.conflict_words(n_conf, scope))}</span>")
+        items.append(f"<span class='rb-strip-item'>{icons.icon('warning')}{html.escape(conf_words)}</span>")
     for kind, n in counts.items():
         if n:
             k = needs_mod.KINDS[kind]
@@ -2956,18 +2967,19 @@ def _strip(ctx: "Context", page: str) -> bool:
                     "</div>", unsafe_allow_html=True)
         return False
     if not items:
+        # The all-clear names what it checked (cp3a #47): a program manager's My programs, else every program.
+        checked = programs_phrase(mine) if mine else "Every program"
         st.markdown(f"<div class='rb-strip rb-strip-ok' role='region' aria-label='Needs attention'>"
-                    f"<span class='rb-strip-day'>{html.escape(label)}</span> {icons.icon('ok')}Every program is staffed and "
-                    "nothing is double-booked.</div>", unsafe_allow_html=True)
+                    f"<span class='rb-strip-day'>{html.escape(label)}</span> {icons.icon('ok')}"
+                    f"{html.escape(checked)}: every booking is staffed, with no conflicts.</div>", unsafe_allow_html=True)
         return False
     # Every count is a button that opens the list of what it counts (no number is a dead end); each
     # event in the list opens with what's wrong and how to fix it.
     with st.container(key="rb_strip", horizontal=True, gap="small", vertical_alignment="center"):
         st.markdown(f"<span class='rb-strip-day'>Needs attention {html.escape(label)}:</span>", unsafe_allow_html=True)
         if n_conf:
-            ids = list(dict.fromkeys(i for ids_ in hits["event_ids"] for i in ids_))
-            st.button(f"\u26a0\ufe0e {counts_mod.conflict_words(n_conf, scope)}", key="rb_strip_conflict",
-                      on_click=open_details, args=(ids, page, f"Conflicts · {label}"),
+            st.button(f"\u26a0\ufe0e {conf_words}", key="rb_strip_conflict",
+                      on_click=open_details, args=(conf_ids, page, f"Conflicts · {label}"),
                       help="Open the events in a conflict on this day, each with the rule and how to fix it.")
         for kind, n in counts.items():
             if not n:
@@ -2978,7 +2990,9 @@ def _strip(ctx: "Context", page: str) -> bool:
             worst, _ = ctx.worst(ids)
             loud = "r" if worst is not None and worst.key == readiness.NO_INSTRUCTOR else "o"
             icon = "\u2715" if loud == "r" else "!"
-            st.button(f"{icon} {needs_mod.phrase(kind, n)}", key=f"rb_strip_{loud}_{kind}",
+            where = "" if mine else _strip_programs(ctx, ids)
+            st.button(f"{icon} {needs_mod.phrase(kind, n)}" + (f" in {where}" if where else ""),
+                      key=f"rb_strip_{loud}_{kind}",
                       on_click=open_details, args=(ids, page, f"{needs_mod.KINDS[kind]['head']} · {label}"),
                       help="Open the list: each one says what's missing and who could fill it.")
     links = []
@@ -2999,6 +3013,14 @@ def _strip(ctx: "Context", page: str) -> bool:
             for target, text, icon, go in links:
                 st.page_link(target, label=text, icon=icon, **({"query_params": go} if go else {}))
     return bool(links)
+
+
+def _strip_programs(ctx: "Context", ids: list[str]) -> str:
+    """The programs a strip's count is about, for a strip that counts every program: "Ski & Snowboard", "Recreation
+    and Equestrian", "Recreation, Equestrian and 2 more"; "" when its bookings name none."""
+    depts = [str(d) for d in dict.fromkeys((ctx.by_id.get(i) or {}).get("department") for i in ids)
+             if d and str(d) in C.DEPARTMENTS and d != C.UNASSIGNED]
+    return programs_phrase(depts)
 
 
 # Lodge & operations answers for vehicles, rooms (a booking in a closed room too), shared equipment and lodge
@@ -3427,8 +3449,9 @@ def _best_fit(ctx: Context, ev, key: str) -> bool:
                                           + " breaks no rule Roundup checks.", ctx), unsafe_allow_html=True)
     asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": instead}
     what = name + (f" instead of {name_or_someone(ctx, instead, short=False)}" if instead else "")
-    summary = f"{what} on {ev['title']} ({assign_view.when(ev)})"
-    assign_view.save_buttons(ctx, asg, summary, what, str(ev["title"]), _fit_key(key, ev), int(f.breaks_conflict))
+    title = title_words(ev, ctx) or str(ev["title"])  # in words, as Your changes reads it back
+    summary = f"{what} on {title} ({assign_view.when(ev)})"
+    assign_view.save_buttons(ctx, asg, summary, what, title, _fit_key(key, ev), int(f.breaks_conflict))
     return True
 
 
@@ -4205,10 +4228,12 @@ def status_chip(st_: readiness.Status | None, conflict: bool = False) -> str:
     """The status as a pill (icon and words, never color alone), plus a conflict pill. HTML."""
     out = ""
     if st_ is not None and st_.applies:
-        out += (f"<span class='rb-st rb-st-{st_.key}'><span aria-hidden='true'>{html.escape(st_.icon)}</span>"
+        # A real space after the mark (cp3a #56: "✕No instructor" where the pill's own gap doesn't reach, a copy, a
+        # reader's text); inside the pill the gap still sets it, the space adds nothing.
+        out += (f"<span class='rb-st rb-st-{st_.key}'><span aria-hidden='true'>{html.escape(st_.icon)}</span> "
                 f"{html.escape(st_.label)}</span>")
     if conflict:
-        out += " <span class='rb-st rb-st-conflict'><span aria-hidden='true'>\u26a0\ufe0e</span>Conflict</span>"
+        out += " <span class='rb-st rb-st-conflict'><span aria-hidden='true'>\u26a0\ufe0e</span> Conflict</span>"
     return out
 
 
@@ -4222,7 +4247,13 @@ def card_text(ev, ctx: Context, *, when: str = "", names: bool = False, sep: str
     bits = readiness.card_bits(ev, who(ev, ctx), st_, vol_names=names and ctx.volunteer_names_ok, when=when,
                                roster=ctx.roster, named=named)
     if ev["event_id"] in ctx.conflict_ids:
-        bits.insert(min(len(bits), (2 if when else 1) + int(st_.applies)), "⚠︎ Conflict")
+        at = (2 if when else 1) + int(st_.applies)
+        if st_.applies and st_.key == readiness.READY and at - 1 < len(bits) and bits[at - 1] == st_.chip:
+            # Never Ready beside a conflict (cp3a #14): one status, the conflict, as the week boards and the chips
+            # count it (programs._card_label, calendar_view.chip_kinds).
+            bits[at - 1] = "⚠︎ Conflict"
+        else:
+            bits.insert(min(len(bits), at), "⚠︎ Conflict")
     return sep.join(bits)
 
 
@@ -5370,14 +5401,19 @@ def next_start(items: list[dict], it: dict, end, now=None) -> pd.Timestamp:
 
 
 def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_lanes: int = 3,
-                 height_step: int = 30) -> None:
-    """The day at a glance: a row per calendar, bars in calendar colors, click a bar for details."""
+                 height_step: int = 30, empty=None) -> None:
+    """The day at a glance: a row per calendar, bars in calendar colors, click a bar for details. `empty`: what to
+    draw in place of the chart when nothing on it has a start and end time (Home's chips picked: they say so, with
+    Show all, never "the calendars that are switched on")."""
     import altair as alt
 
     items, all_day = timeline_items(events, day, ctx, max_lanes)
     _allday_strip(all_day, page, day, ctx)
     if not items:
-        st.info("Nothing with a start and end time on the calendars that are switched on.")
+        if empty is not None:
+            empty()
+        else:
+            st.info("Nothing with a start and end time on the calendars that are switched on.")
         return
     k = text_scale()
     readable = settings().readable

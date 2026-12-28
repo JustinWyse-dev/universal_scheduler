@@ -51,9 +51,6 @@ CSS = """<style>
 .rb-asg-what { display: block; }
 .rb-asg-what .rb-status { margin-right: .4rem; }
 .rb-asg-break { display: block; margin-top: .25rem; }
-/* "1 draft to publish" greyed out while the drafts are open: the plain arrow, never the red "not allowed" sign */
-.st-key-asg_links [data-testid="stPageLink-NavLink"][disabled],
-.st-key-asg_links [data-testid="stPageLink-NavLink"][disabled] * { cursor: default !important; }
 @media (max-width: 640px) {
   [class*="st-key-rb_decide_asgd-"], .st-key-asg_bulk { flex-direction: column !important; align-items: stretch !important; }
   [class*="st-key-rb_decide_asgd-"] > div, .st-key-asg_bulk > div { width: 100% !important; }
@@ -246,12 +243,19 @@ def short_words(ctx: ui.Context, it: dict) -> str:
         return f"{prog} asks for {ui.plural(int(float(value)), 'volunteer')} ({wd})"
     off = planning.taken_off(kind)
     if off:
-        what = _who(ctx, value) if off == "staff" else ctx.resource_name(str(value))
+        what = _who(ctx, value) if off == "staff" else _thing(ctx, off, value)
         return f"{what} off {prog} ({wd})"
     if kind == planning.VOLUNTEER:
         return f"A volunteer on {prog} ({wd})"
-    what = _who(ctx, value) if kind == "staff" else ctx.resource_name(str(value))
+    what = _who(ctx, value) if kind == "staff" else _thing(ctx, kind, value)
     return f"{what} on {prog} ({wd})"
+
+
+def _thing(ctx: ui.Context, kind: str, value) -> str:
+    """A room, vehicle or horse by its name; a horse says so ("Bramble (horse)", cp3a #56), as a name alone could be
+    anyone's."""
+    name = str(ctx.resource_name(str(value)))
+    return f"{name} (horse)" if kind == "horse" and "horse" not in name.casefold() else name
 
 
 def _puts_people_on(ctx: ui.Context, items: list[dict]) -> int:
@@ -275,8 +279,11 @@ def published_line(ctx: ui.Context, items: list[dict]) -> str:
     head = "Published: " if len(items) == 1 else f"Published {len(items)}: "
     line = head + assign.full_stop(body)
     people = _puts_people_on(ctx, items)
-    if people:
+    if people and people == len(items):
         line += f" They’ll see {'it' if len(items) == 1 else 'them'} on Home to confirm."
+    elif people:  # a horse, a room or a van confirms nothing: only the people put on are asked (cp3a #56)
+        line += (f" The {people} people put on will see it on Home to confirm." if people > 1
+                 else " The person put on will see it on Home to confirm.")
     return line
 
 
@@ -662,14 +669,14 @@ def render(ctx: ui.Context) -> None:
     opened = _pick_tab(labels)
     drafts_label = next((x for x in labels if x.startswith(DRAFTS)), None)
     approvals = avail.to_approve(found) and ctx.can("approve") and ui.PAGES.get("team") is not None
-    to_drafts = bool(mine and drafts_label) and ui.PAGES.get(PAGE) is not None
+    # "3 drafts to publish" only while the drafts aren't open: a greyed link to the tab on screen said nothing (cp3a #21)
+    to_drafts = bool(mine and drafts_label) and ui.PAGES.get(PAGE) is not None and opened != drafts_label
     if to_drafts or approvals:
         with st.container(horizontal=True, gap="small", vertical_alignment="center", key="asg_links"):
             if to_drafts:
                 # A link, as Home's "1 draft to publish" is (a button would read like a decision): ?tab=drafts
                 st.page_link(ui.PAGES[PAGE], label=f"{ui.plural(len(mine), 'draft')} to publish",
-                             icon=":material/edit_note:", query_params={"tab": "drafts"},
-                             disabled=opened == drafts_label)
+                             icon=":material/edit_note:", query_params={"tab": "drafts"})
             if approvals:
                 # Short, so the tabs stay on a phone's first screen; the kinds are in its hover text.
                 st.page_link(ui.PAGES["team"], label=f"{avail.to_approve(found)} waiting for approval",

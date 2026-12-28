@@ -495,8 +495,9 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     what = ctx.staff_name(value) if kind == "staff" else ctx.resource_name(value)
     if instead:
         what += f" instead of {dict(current).get(instead, instead)}"
-    summary = f"{what} on {ev['title']} ({when(ev)})"
-    save_buttons(ctx, asg, summary, what, str(ev["title"]), key, conflicts, on_save=on_save)
+    title = ui.title_words(ev, ctx) or str(ev["title"])  # the booking in words, as Home and Details name it
+    summary = f"{what} on {title} ({when(ev)})"
+    save_buttons(ctx, asg, summary, what, title, key, conflicts, on_save=on_save)
 
 
 def save_buttons(ctx: ui.Context, asg: dict, summary: str, what: str, title: str, key: str, conflicts: int,
@@ -1101,16 +1102,19 @@ def cover_html(ctx: ui.Context, staff_id: str, found: pd.DataFrame, days: list[d
 
 
 def _booking_line(ev: dict) -> str:
-    """'Wed Dec 23, 8:30 AM–3:30 PM · Ski lesson', HTML. The date and each time stay whole; the line may break
-    after the range's dash and between the title's words (each "·" stays with the word before it), so it fits My
-    schedule's narrow side column at any text size without breaking a word, and never starts with "·"."""
+    """'Wed Dec 23, 8:30 AM–3:30 PM · Ski lesson', HTML, the program in words. The date and each time stay whole;
+    the line may break after the range's dash and between the title's words (each "·" stays with the word before
+    it), so it fits My schedule's narrow side column at any text size without breaking a word, and never starts
+    with "·"."""
     s, e = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
     day = html.escape(ui.keep_together(f"{s:%a %b} {s.day}"))
     if bool(ev.get("all_day")) or e - s >= pd.Timedelta(hours=14):
         when = "all day"
     else:
         when = "–<wbr>".join(html.escape(ui.keep_together(rules.fmt_time(t))) for t in (s, e))
-    title = html.escape(str(ev["title"]).replace(" · ", f"{ui.NBSP}· "))
+    # The program in words ("Indoor Climbing · Sample Adult Day Program", never "IC - …": cp3a #33), as Home says it.
+    from .. import readiness
+    title = html.escape((readiness.named_title(ev) or str(ev["title"])).replace(" · ", f"{ui.NBSP}· "))
     return f"{day}, {when}{ui.NBSP}· {title}"
 
 
@@ -1453,132 +1457,4 @@ def planning_right(table: str) -> str:
 # ---------------------------------------------------------------------------
 # Tab: Your changes
 # ---------------------------------------------------------------------------
-CHANGES = "Your changes"
-CHANGE_SPANS = ("Today", "This week")
-SAME_CLICK = timedelta(seconds=60)  # a draft published this soon after it was added was one click: Assign and publish
-CHANGES_SHOWN = 30  # rows before "Show more"
-MORE_CHANGES = "_rb_changes_shown"
-# Under Your changes: only what holds (the log keeps the role, the words saved with each change; volunteers are
-# "A volunteer" there, and no reason for time off is ever kept).
-CHANGES_NOTE = ("Volunteers are never named here, and no reason for time off is kept. The words are the ones saved "
-                "with each change.")
-# The tables whose rows name the booking they are about (event_id): a line about one opens it in Details.
-EVENT_TABLES = ("assignments", "confirmations", "shift_offers", "help_offers", "volunteer_needs", "offer_asks")
-
-
-def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = None, *, since=None,
-                 everyone: bool = False) -> list[dict]:
-    """What was changed in Roundup as this role (ctx.view.role; an admin's change made viewing as it too, its words
-    ending "(admin)"), newest first: today's, or this week's from Monday, by Utah's clock. Never a line stamped
-    after now (the sample's seed plants some ahead of its clock). Each is an audit-log line (at, action, table_name,
-    record_id, summary, by_admin) with "event_id", the booking it is about while Roundup still has it (the row opens
-    it in Details; "" otherwise), and "undo", the assignment Undo takes back (ui._undoable), on the newest line about
-    it only. The words are the log's own: volunteers are never named there and no reason for time off is kept.
-    "Assign and publish" adds a draft and publishes it in one click: that is one change, said once ("Published:
-    …"), so the draft's own line is left out when its publish follows within SAME_CLICK. Change this booking saves
-    several parts as one (Store.change_booking: a line per part, each with the whole change's words): said once, its
-    "undo" the first part and "also" the rest, so one Undo takes back all of it (_undo_change).
-    `since` (a time): the lines at or after it, in place of the span's start (Changed since you looked,
-    views/changed.py). `everyone`: every role's lines, not only this role's. Writes to store.QUIET_TABLES
-    (check-ins at the front desk) are no change a person reviews and are left out."""
-    if ctx.store is None:
-        return []
-    now = now or data.mountain_now()
-    first = datetime.combine(now.date() - timedelta(days=now.weekday() if span == CHANGE_SPANS[1] else 0), time(0, 0))
-    if since is not None:
-        first = pd.Timestamp(since).to_pydatetime()
-    log = ctx.store.rows("audit_log") if everyone else ctx.store.rows("audit_log", role=ctx.view.role)
-    log = log[~log["table_name"].astype(str).isin(QUIET_TABLES)]  # a tap at the front desk is no change to review
-    if log.empty:
-        return []
-    log = log.assign(at=pd.to_datetime(log["at"], errors="coerce"))
-    log = log[(log["at"] >= pd.Timestamp(first)) & (log["at"] <= pd.Timestamp(now))]
-    if log.empty:
-        return []
-    log = log.sort_values(["at", "id"], ascending=False)
-    # Each assignment's publishes (a store file from before ids were kept from being given again may hold two rows
-    # with one id): a draft's line is left out only when a publish of that row follows it within SAME_CLICK.
-    published: dict[int, list] = {}
-    for r in log.to_dict("records"):
-        if r["action"] == "published" and str(r["table_name"]) == "assignments" and not planning.blank(r.get("record_id")):
-            published.setdefault(int(r["record_id"]), []).append(r["at"])
-    tables = set(log["table_name"].astype(str))
-    about: dict[str, dict[int, str]] = {}
-    live: dict[int, dict] = {}
-    for t in [t for t in EVENT_TABLES if t in tables]:
-        rows = ctx.store.rows(t)
-        about[t] = {} if rows.empty else dict(zip(rows["id"].astype(int), rows["event_id"].astype(str)))
-        if t == "assignments" and not rows.empty:
-            live = {int(r["id"]): r for r in rows.to_dict("records")}
-    lines: list[dict] = []
-    for r in log.to_dict("records"):
-        rid = None if planning.blank(r.get("record_id")) else int(r["record_id"])
-        table = str(r["table_name"])
-        if (table == "assignments" and r["action"] == "added"
-                and any(timedelta(0) <= at - r["at"] <= SAME_CLICK for at in published.get(rid, ()))):
-            continue  # its publish, a moment later, says it
-        eid = "" if rid is None else f"duty-{rid}" if table == "duties" else about.get(table, {}).get(rid, "")
-        # Change this booking saves its parts as one (Store.change_booking): a line per part, all with the change's
-        # words. They are one change, said once, with one Undo for all of it.
-        same = ((table, str(r["action"]), str(r.get("summary") or ""), str(r.get("by_admin")), eid)
-                if table == "assignments" and rid is not None and r["action"] in ("added", "published") else None)
-        last = lines[-1] if lines else None
-        if (same is not None and last is not None and last["_same"] == same
-                and timedelta(0) <= last["at"] - r["at"] <= SAME_CLICK):
-            last["_rids"].append(rid)
-            continue
-        lines.append({**r, "event_id": eid, "_same": same,
-                      "_rids": [rid] if table == "assignments" and rid is not None else []})
-    out, seen = [], set()
-    for line in lines:
-        rids = line.pop("_rids")
-        line.pop("_same")
-        undo, also = None, []
-        if rids and not seen & set(rids):  # Undo on the newest line about it only
-            rows = [live[i] for i in rids if i in live]
-            if rows and all(ui._undoable(ctx, x) for x in rows):
-                undo, also = rows[0], rows[1:]
-        seen.update(rids)
-        eid = line["event_id"]
-        out.append({**line, "event_id": eid if eid in ctx.by_id else "", "undo": undo, "also": also})
-    return out
-
-
-def _undo_change(ctx: ui.Context, rows: list[dict], title: str, where: str) -> None:
-    """Undo beside a line of Your changes that is one change in several parts (Change this booking: a new time and
-    a room, say): every part comes off (store.remove each, through store.RIGHTS, in the audit log), as the pop-up's
-    own Undo does (views/edit.undo). Only the rows as they were saved (store.saved_row): one changed or taken back
-    since is left alone. A callback."""
-    gone = []
-    try:
-        for row in rows:
-            if ctx.store.remove("assignments", int(row["id"]), ctx.view.role,
-                                ui.undo_words(ctx, row, title).removesuffix("."), expect=rstore.saved_row(row)):
-                gone.append(int(row["id"]))
-    except NotAllowed as e:
-        note(str(e), where, ok=False)
-        return
-    if not gone:
-        note(NOTHING_TO_UNDO, where, ok=False)
-        return
-    forget_undone(gone)
-    note(f"Undone: {full_stop(title)} It's back as it was.", where)
-
-
-def change_html(ctx: ui.Context, r: dict, now: datetime) -> str:
-    """One line of Your changes: when ("10:45 AM", or "Mon Dec 21, 4:10 PM" on another day), what it said, and what
-    it changed ("assignment", TABLE_WORDS). Its words are a button that opens the booking in Details (ui.open_attr;
-    ui.board_clicks hands the click on) while Roundup has it. Times and names stay whole (ui.keep_together)."""
-    table = str(r.get("table_name") or "")
-    kind = TABLE_WORDS.get(table, table.replace("_", " "))
-    said = str(r.get("summary") or "").strip() or f"{str(r.get('action') or 'changed').capitalize()}: {kind}"
-    words = html.escape(ui.keep_together(said))
-    if r.get("event_id"):
-        ev = ctx.by_id[r["event_id"]]
-        words = (f"<button type='button' class='rb-who rb-yc-what'{ui.open_attr([r['event_id']], str(ev['title']))}>"
-                 f"{words}</button>")
-    else:
-        words = f"<span class='rb-yc-what'>{words}</span>"
-    when_ = html.escape(ui.keep_together(planning.when_words(r["at"], now)))
-    return (f"<div class='rb-yc'><span class='rb-yc-when'>{when_}</span>{words}"
-            f"<span class='rb-yc-kind'>{html.escape(kind)}</span></div>")
+CHANGES = "Your changes"  # its tab's label (views/changes_view.py draws it)

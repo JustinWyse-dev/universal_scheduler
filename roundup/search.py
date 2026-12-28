@@ -724,10 +724,15 @@ class Finder:
     def booking_result(self, ev: dict, today: date, now: pd.Timestamp, day: date | None,
                        exact: bool = False) -> Result:
         kind = _TYPE_WHAT.get(ev["event_type"], words.kind(ev["event_type"]) or "Booking")
+        # Its title in words ("AR - Morning Group" reads "Archery · Morning Group", "B05- Sample School pickup" "Bus
+        # 05 · Sample School pickup"); what it's found by is unchanged, so typing "AR" or "B05" still finds it.
+        eid, title = _text(ev["event_id"]), words.title(ev, self.resource_frame) or _text(ev["title"])
         # What it's about: its program, else its department, never one that says the kind again ("Lesson · Ski &
-        # Snowboard", not "Lesson · Ski & Snowboard Lesson").
+        # Snowboard", not "Lesson · Ski & Snowboard Lesson"), nor its title again (a duty's program is its own name:
+        # "Duty · Equestrian", never "Barn chores" over "Duty · Barn chores", cp3a #22).
         about = next((a for a in (_text(ev["program"]), _text(ev["department"]))
-                      if a and a != C.UNASSIGNED and not set(words_of(kind)) <= set(words_of(a))), "")
+                      if a and a != C.UNASSIGNED and not set(words_of(kind)) <= set(words_of(a))
+                      and words_of(a) != words_of(title)), "")
         what = f"{kind} · {about}" if about else kind
         bits = []
         status = _text(ev["status"])
@@ -750,9 +755,6 @@ class Finder:
                 if self.names.get(s) and s not in self.vols]  # volunteers are never listed here
         if crew:
             bits.append(_and(crew) if len(crew) <= 2 else f"{crew[0]}, {crew[1]} and {len(crew) - 2} more")
-        # Its title in words ("AR - Morning Group" reads "Archery · Morning Group", "B05- Sample School pickup" "Bus
-        # 05 · Sample School pickup"); what it's found by is unchanged, so typing "AR" or "B05" still finds it.
-        eid, title = _text(ev["event_id"]), words.title(ev, self.resource_frame) or _text(ev["title"])
         if title.startswith(f"{kind} · "):  # "Group facilitator shift · Sample Retreat": its line says the kind
             title = title[len(kind) + 3:]
         return Result("booking", eid, title, what, " · ".join(bits), (eid,), title, day, exact)

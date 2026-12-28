@@ -532,6 +532,18 @@ def _words(at) -> str:
     return " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + [b.label for b in at.button])
 
 
+def test_a_phone_gets_a_placeholder_that_fits_its_box(monkeypatch):
+    """The box's hint was cut on a phone ("…or a day lik", cp3a #19): a phone gets a short one, a computer the long."""
+    from roundup import ui
+    from roundup.views import search as page
+    at = run_page(monkeypatch, "find", PM)
+    assert errors(at) == [] and at.text_input(key="find_q").proto.placeholder == page.PLACEHOLDER
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    at = run_page(monkeypatch, "find", PM)
+    assert errors(at) == [] and at.text_input(key="find_q").proto.placeholder == page.PHONE_PLACEHOLDER
+    assert len(page.PHONE_PLACEHOLDER) <= 32
+
+
 def test_a_program_manager_finds_a_person_and_a_group_in_one_step(monkeypatch, pinned, sample_snapshot):
     at = run_page(monkeypatch, "find", PM)
     assert errors(at) == [] and h1s(at) == ["Find"]
@@ -692,3 +704,14 @@ def test_a_result_wraps_after_a_slash_never_mid_word(monkeypatch, pinned):
     for label in slashed:
         assert not re.search(r"[A-Za-z]{3}/[A-Za-z]{3}", label), label
         assert "/\u200b" in label, label
+
+
+def test_a_duty_never_says_its_name_twice():
+    """Find read "Barn chores" over "Duty · Barn chores · ..." (cp3a #22): a duty's program is its own name, so its
+    line names its department instead."""
+    evs = events(ev("Barn chores", start="2026-12-15 07:30", end="2026-12-15 08:30", event_type="duty",
+                    department="Equestrian", location="Equestrian Center", event_id="barn-tue", code="",
+                    group_name=""))
+    evs["program"] = "Barn chores"
+    [r] = [r for r in find("barn chores", evs=evs) if r.key == "barn-tue"]
+    assert r.title == "Barn chores" and r.what == "Duty · Equestrian", (r.title, r.what)

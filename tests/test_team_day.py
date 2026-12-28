@@ -225,24 +225,29 @@ def test_a_pin_sits_on_its_bar_and_the_filter_dims_the_rest():
 
 # f. words that always fit ---------------------------------------------------------------------------------------
 def test_the_step_classes_follow_the_words_length():
-    assert team_day.bucket("✕ A") == 4 and team_day.bucket("abc") == 4
+    assert team_day.bucket("✕ A") == 3 and team_day.bucket("abcd") == 4
     forty = "x" * 40
-    assert team_day.bucket(forty) == 40 and team_day.bucket(forty + "x") == 56 and team_day.bucket("x" * 57) is None
+    assert team_day.bucket(forty) == 40 and team_day.bucket(forty + "x") == 48 and team_day.bucket("x" * 57) is None
     assert team_day.bucket("⚠︎") == 2  # a variation selector takes no room
     steps = team_day.word_steps("✓", "Archery · Morning Group", "10:30 AM", "? Not confirmed")
     # A named title also gives its program's name alone, so a short bar still says what it is ("✓ Archery").
+    # Before the bare mark, the program's word alone (cp3a #34: a narrow bar says what it is, not only "✓").
     assert steps == ["✓ Archery · Morning Group 10:30 AM · ? Not confirmed", "✓ Archery · Morning Group 10:30 AM",
-                     "✓ Archery · Morning Group", "✓ Archery 10:30 AM", "✓ Archery", "✓"]
+                     "✓ Archery · Morning Group", "✓ Archery 10:30 AM", "✓ Archery", "Archery", "✓"]
     classes = team_day.step_classes(steps)
-    assert classes == ["rb-tw rb-tw-b56", "rb-tw rb-tw-b40 rb-tw-p56", "rb-tw rb-tw-b30 rb-tw-p40",
-                       "rb-tw rb-tw-b22 rb-tw-p30", "rb-tw rb-tw-b9 rb-tw-p22", "rb-tw rb-tw-b2 rb-tw-p9"]
+    assert classes == ["rb-tw rb-tw-b56", "rb-tw rb-tw-b35 rb-tw-p56", "rb-tw rb-tw-b26 rb-tw-p35",
+                       "rb-tw rb-tw-b18 rb-tw-p26", "rb-tw rb-tw-b9 rb-tw-p18", "rb-tw rb-tw-b7 rb-tw-p9",
+                       "rb-tw rb-tw-b2 rb-tw-p7"]
     assert team_day.word_steps("✓", "✎ Archery · Morning Group", "10:30 AM")[2:] == ["✓ ✎ Archery 10:30 AM",
-                                                                                     "✓ ✎ Archery", "✓"]
+                                                                                     "✓ ✎ Archery", "✎ Archery", "✓"]
+    assert team_day.word_steps("✓", "Nordic", "10:30 AM") == ["✓ Nordic 10:30 AM", "✓ Nordic", "Nordic", "✓"]
+    # A week that isn't this one keeps its date together in the hours line ("Mon Dec 28" never splits).
+    assert f"week of Mon{ui.NBSP}Dec{ui.NBSP}28" in team_day.hours_html(8.8, 41, "in the week of Mon Dec 28")
     assert team_day.word_steps("", "Staff meeting", "9:00 AM") == ["Staff meeting 9:00 AM", "Staff meeting"]
     # The widths at which each step of that bar shows: from its own bucket's up to the longer step's.
     widths = [team_day.room_em(int(c.split("rb-tw-b")[1].split()[0])) for c in classes]
     assert widths == sorted(widths, reverse=True) and widths[-1] < 1.5
-    assert team_day.step_classes(["x" * 60, "abc"]) == ["rb-tw rb-tw-x", "rb-tw rb-tw-b4"]
+    assert team_day.step_classes(["x" * 60, "abc"]) == ["rb-tw rb-tw-x", "rb-tw rb-tw-b3"]
     # Each bucket shows its own steps from its width on, and hides the shorter step after one from the same width.
     for k in team_day.BUCKETS:
         rule = (f"@container (min-width: {team_day.room_em(k)}em) {{ .rb-tw.rb-tw-b{k} {{ display:inline; }} "
@@ -260,7 +265,7 @@ def test_a_bar_says_every_word_in_its_title_and_aria_label():
     assert label.startswith("Archery · Morning Group, 9:00") and label == html.unescape(
         re.search(r'title="([^"]*)"', bar).group(1))
     shown = [html.unescape(s) for s in re.findall(r'<span class="rb-tw[^"]*">(.*?)</span>', bar)]
-    assert shown[0].startswith("✓ Archery · Morning Group 9:00 AM") and shown[-3:] == ["✓ Archery 9:00 AM", "✓ Archery", "✓"]
+    assert shown[0].startswith("✓ Archery · Morning Group 9:00 AM") and shown[-4:] == ["✓ Archery 9:00 AM", "✓ Archery", "Archery", "✓"]
     assert "Ready" in label
     assert "white-space:nowrap" in team_day.STEP_CSS and "…" not in markup and "ellipsis" not in team_day.CSS
 

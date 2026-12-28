@@ -330,7 +330,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `ui.volunteering_words` in Details and `tv._volunteers` on the TV board),
   `roundup/overlay.py` (Home's time-block grid), `roundup/reconcile.py` (Recreation classes in Salesforce
   against the Adventure Schedule, both ways). The "Needs attention" strip under the header (planning roles,
-  on `ui.STRIP_PAGES`) is `ui.attention_strip`: it counts what Open needs lists for the day, and its link
+  on `ui.STRIP_PAGES`; not over Program schedules on a phone, whose chips count the same problems) is
+  `ui.attention_strip`: it counts what Open needs lists for the day, and its link
   carries `?day=` and, with one booking short, `?offer=`; its conflicts are Home's (`ui.strip_conflicts`: "2
   conflicts in Recreation", every program for Leadership; Lodge & operations' `ui.lodge_strip_hits`, as Lodge's
   Home counts). Each source's "as of" is `data.source_times`. Tests: `tests/test_needs.py`.
@@ -385,11 +386,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   dark (contrast, color-blind separation, never mistaken for Moab Orange); see `docs/BRANDING.md`.
 - **Calendar page**: `roundup/views/calendar_view.py`. Chips above the calendar start "On screen:" in Home's one
   chip look, words and order (`views/chips.py` through `HOME_KINDS`), then the Calendar's own Cancelled and "✎ Changed
-  in Roundup"; a problem with nothing on screen is a quiet zero. They are its key, and picking chips shows only those
+  in Roundup"; a problem with nothing on screen is a quiet zero. On a computer they sit beside "On screen:" and wrap in
+  the room left (`legend_css`), never under it on a line of their own. They are its key, and picking chips shows only those
   cards (session key `cal_show`; Show all clears it); Leadership's Week opens once a session with the problem chips
   picked (`preset_attention`). In Day, Work week and Week one line under each day's name sums it up (`DayLine`: "14
-  lessons · ✕ 2 need an instructor · 18 of 24 volunteers", or "✓ All ready"), and a day with problems gets a "3 to fix"
-  chip at the top of its all-day row, as in Month, that lists them (`fix_chips`); chips, day lines and "to fix" count
+  lessons · ✕ 2 need an instructor · 18 of 24 volunteers", or "✓ All ready"; Work week's and Week's narrow days say a
+  problem as its mark and count, "✕ 2", `DayLine.short_text`, read out in words), and a day with problems, from today
+  on, gets a "3 to fix" chip at the top of its all-day row, as in Month, that lists them (`fix_chips`; a day gone by
+  has nothing left to fix); Day over an empty grid says "Nothing booked in Recreation on Sun Dec 27."
+  (`nothing_booked`); chips, day lines and "to fix" count
   only `overview.is_lesson` bookings (`counts_as_lesson`), as Home and the TV do. Every card leads with one status in
   an icon and words (`status_line`: a conflict adds "⚠︎" beside the status's mark, never Ready with Conflict), then the
   booking in words (`readiness.named_title`), who teaches, "6 of 8 signed up" (`signed_up`), volunteers and the place;
@@ -404,10 +409,14 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`readiness.volunteers_needed`). One calendar per view (`calendar_key`; Month five weeks from this Monday,
   `MONTH_WEEKS`, Back and Forward moving 4 weeks; a phone's list one per range): Back, Forward and Today move it
   through its options (`validRange`, Agenda's `visibleRange`), never draw a new one. Month's cards grow to fit, and
-  only a word wider than its card ends in "…"; a time stays whole, and a card too narrow for it leaves it out. Agenda
+  only a word wider than its card ends in "…"; a time stays whole, and a card too narrow for it leaves it out. A time
+  grid card holds what fits in whole words (`CARD_FIT_JS`: its last line's parts go first, then the time, the status's
+  second part and the title's last words), its spoken name and hover text saying it all. Agenda
   is in strict time order. The time grid opens on the first booking shown, or an hour before now when today is on
   screen (`scroll_hour`). On a phone the Calendar opens on Agenda, one line a booking (`phone_line`), and a "Filters (N
-  on)" pop-over holds the chips, search, calendars, filters and Download; Month shows marks only. A week's days are
+  on)" pop-over holds the chips, search, calendars, filters and Download; Month shows marks only; Day's title names its
+  month short, "Sunday, Dec 27, 2026" (`title_for(short=True)`: a date never breaks, so whole it was wider than the
+  line at extra-large text). A week's days are
   10rem (the grid scrolls sideways past that),
   narrowing to 7.5rem only in a frame that then holds the whole week (`DAY_FIT_REM`: 1366 px beside the menu).
   The calendar gets the height (Dec 21, 2026): no "Needs attention" strip here (not in `ui.STRIP_PAGES`; the
@@ -528,9 +537,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (one row per booking, each day's volunteers and a daily total) and names nobody. A week puts 7, 4, 2 or
   1 days to a row by the room it has (`WEEK_CSS`, `WEEK_7_REM` and the rest). Wave 16: on a computer a Program
   picker (`programs._program_picker`, key `prog_pick`) comes first in the week toolbar, each choice "Program · its
-  worst count" for the week (`_programs_for`, `_may_open`); on a phone or with large text only the names, without
-  words in brackets (`programs.SHORT_PICKER`, `picker_name`: an input can't wrap, and tests/layout_check.py flags one
-  whose words are cut). A program
+  worst count" for the week (`_programs_for`, `_may_open`; in this week what has ended is left out, a count ends "this
+  week", and "nothing left this week" only once all of it has ended); a choice longer than `programs.PICKER_CHARS`
+  (measured in the browser against the 340 px box) drops its words in brackets, then its "this week"
+  (`_program_choice`); on a phone, with large text or the easier-to-read font only the names, without words in brackets
+  (`programs.SHORT_PICKER`, `picker_name`: an input can't wrap, and tests/layout_check.py flags one whose words are
+  cut). A program
   with nothing on it says why: `CALENDARS` takes optional `seasons` (only Moab Rafting, Spring to Fall, TO CONFIRM;
   none means all year, judged by `rules.season_for`), the picker says "Moab Rafting · out of season" for a week wholly
   outside them (`programs._out_of_season`), and its empty week reads "Moab Rafting runs in spring, summer and fall
@@ -555,7 +567,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   trainings, a volunteer the same without Volunteer shifts, and the Day tab's Short strip shows a volunteer its
   count of volunteer spots short as a chip, never the list (`programs._ski_short_strip`). The Audit: Today,
   Tomorrow, Next 14 days or Custom range; each source's "as of" and its own out-of-date line
-  (`ski_audit.stale_line`, `C.SKI_AUDIT_STALE_HOURS`); "N of M lessons match"; a count per AUD label, Possible match
+  (`ski_audit.stale_line`, `C.SKI_AUDIT_STALE_HOURS`); "N of M lessons match in the next 14 days" (the days in words,
+  `ski_audit.scope_words`, as its all-clear says them); a count per AUD label, Possible match
   and Can't check yet, each a filter whose count is its cards (`ski_audit.rows_for`, `count_for`); Find someone on
   AUD-08 and 09 (in the place of the person a must-rule holds against, `skicover.must_staff`) and 10 opens Fill this
   booking, on AUD-01 Open needs (`?cover=<booking_key>`); the old Salesforce match is
@@ -872,7 +885,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   never a pick that breaks a ski must-rule), each card with its role and level ("Instructor · Level 3", "Intern ·
   assists"), state, an hours bar and what it settles and breaks; Pick shows "✓ Picked" and their day beside it
   (day_panel); "More people (N)", "Left out (N), and why" and "How we pick" (`fixes.ORDER_WORDS`) folded under
-  them; a footer that stays on screen (`assign.save_buttons` and Cancel). After a save one line until it closes:
+  them; a footer that stays on screen (`assign.save_buttons` and Cancel). After a save, until it closes, only one
+  line and its links (no picks, no "Left out" and no empty-list warning):
   "✓ Filled · Emery P. takes Wren G.'s place", See it on the Calendar (that day, Day view), their week, Undo; a draft
   "✎ Draft saved"; a ski sheet lesson ends "Write it on the ski sheet too." (`fill.SKI_TAIL`); "Back to To do" only
   when To do opened it (`fill.open_fill(back="todo")`). Its "Settles" reads the booking with the pick as published
@@ -967,8 +981,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `tests/test_names_marks.py`, `tests/test_changed_since.py`, `tests/test_home_round2.py` (each role's first parts, in
   order, at 1366 and 375 px).
 - **Home for program managers and Leadership** (`views/manager_home.py`): one program at a time (owner answer 4c,
-  Dec 22, 2026). Under the title one "Program" switcher (a segmented control on a computer; a select box on a phone or
-  past `MOST_SEGMENTS` (8) choices): My programs (every program with lessons that week, busiest first, for Leadership or
+  Dec 22, 2026). Under the title one "Program" switcher (a segmented control on a computer; a select box on a phone,
+  past `MOST_SEGMENTS` (8) choices, or when its choices' words wouldn't fit one row, `SEGMENTS_REM`, as Leadership's
+  every program with its count doesn't at 1366 px, `as_select_box`): My programs (every program with lessons that week, busiest first, for Leadership or
   with none picked), then "Whole center", each with its worst count as a mark, a number and words ("Equestrian · ✕ 1
   needs an instructor"). Leadership opens on Whole center, a program manager on the first of My programs
   (`default_program`: this visit's pick, `?cal=`, Program schedules' program; never remembered across visits); a
@@ -978,10 +993,13 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   mean …?". Top to bottom on a computer: the switcher; one chip line (`views/chips.py`, the one chip look everywhere:
   `chips.words`, `chips.css`, `chips.ORDER`; "Recreation today: 6 lessons", then "✕ 1 needs an instructor", "! 3
   need people", "⚠︎ 2 with a conflict" (bookings, as the picture shows them), "? 2 staffing unknown", "✓ 4 ready", a
-  zero quiet after them; "(1 with a draft)" and, for Ski & Snowboard, "(1 volunteer shift)", `overview.extra`) that
-  filters the picture in place (Only problems, Show all; Leadership opens with the problems picked; on the ski board
+  zero quiet after them and left out where the row would wrap, `chips.row_rem`; "(1 with a draft)" and, for Ski &
+  Snowboard, "(1 volunteer shift)", `overview.extra`) that
+  filters the picture in place (Only problems, Show all; Leadership opens with the problems picked; a pick that leaves
+  nothing with a time says so, `chips.TIMED_EMPTY`, with Show all, `ui.day_timeline(empty=)`; on the ski board
   and the Day sheet, which can't be filtered, each count opens its bookings; on a phone in a "Filters (N on)"
-  pop-over); the calendars and "Show the day as"; the day's picture with the week strip under it (`overview.week`:
+  pop-over); the calendars (only where they pick something: never beside the Team day or a program's own board, nor
+  on a day with one calendar) and "Show the day as"; the day's picture with the week strip under it (`overview.week`:
   each day its worst count in words, "Thu 24 · ✕ 1 needs an instructor", a conflict two programs share counted once;
   session `_rb_week_strip`; buttons `home_wk_0` to `home_wk_6`, the day shown in navy) beside the rail
   (`views/home_rail.py`): Fix first, To approve (the menu's one count: up to three items, each with what a yes does,
@@ -997,7 +1015,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   when empty), Shifts you offered, then quiet links with counts to Vehicles & rooms and Team availability
   (`manager_home.under_links`, key `home_under_links`, in place of Wave 13's three tabs; Whole center keeps Who's
   working above them). On a phone: the switcher, the week's seven day buttons, the chips, Fix first, the day, To
-  approve, Changed since you looked, On duty, then the rest. One program reads its own
+  approve, Changed since you looked, On duty, then the rest. A day with nothing on the program says "No Recreation
+  lessons on Sun Dec 27." and offers the next day with lessons (`manager_home._empty_day`). One program reads its own
   bookings and staff (`scoped`, `program_conflicts`) and opens on Team day (`FIRST_PICTURE`; `views/team_day.py`,
   under Their day, everyone that day) or its own board (`DEFAULT_PICTURE`: Ski & Snowboard the ski Day tab's board,
   Equestrian its Day sheet, with `BOARD_LINKS` to the rest on Program schedules); both are TO CONFIRM with the program
@@ -1013,9 +1032,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   program's chips and week strip count its own (tests: `tests/test_overview.py`); the day By program
   (`ui.day_timeline`, a row per program, overlapping bookings as one block), Time blocks or List beside the rail
   (Leadership's starts with Only Leadership decides, a row per hit with Decide, which opens Home's Conflicts pop-up),
-  then "Next 14 days" (a table, the five programs with most problems, then Everything else, each cell opening its
-  bookings; a program past five problems folds to one line with Show); on a phone the programs
-  as cards, the rail, then the days ahead that need help. No week strip there. Tests: `tests/test_manager_home.py`,
+  then "Next 14 days" in the same column (`center_home.table_html`: two tables of a week each, a row per program, the
+  five with most problems then Everything else, each day its worst mark and count opening that day's bookings, "–"
+  where nothing needs anyone; nothing folds); on a phone the programs
+  as cards (lessons that ended short-staffed in quiet words, as the chips say them), the rail, then the days ahead that
+  need help. No week strip there. Tests: `tests/test_manager_home.py`,
   `tests/test_manager_boards.py`, `tests/test_chips.py`, `tests/test_fix_first.py`, `tests/test_home_rail.py`,
   `tests/test_center.py`, `tests/test_center_home.py`, `tests/test_home_align.py`.
 - **A staff member's Home** (`views/my_day.py`, its day's rows in `roundup/myday.py`, pure), their working day: on a
@@ -1213,7 +1234,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Other choices; on a phone one Find someone. Lessons whose only instructor is in a draft are listed for the roles
   that publish (`draft_only_needs`). `?ids=` lists only those bookings, with Show all. The day lists its numbered
   needs, then up to `TEAM_DAYS` (3) programs' staff lanes (`team_day.draw`), the numbers as pins; Leadership sees
-  programs worst first, a program past `LEAD_FOLD` (5) needs folded to one line with Show. The Volunteers tab lists
+  programs worst first, a program past `LEAD_FOLD` (5) needs folded to one line with Show; on a phone the worst
+  program's first need, then one "Show 3 more needs in Recreation and 2 more programs" (`views/needs.phone_more_words`).
+  The Volunteers tab lists
   every short volunteer
   spot once (`needs.volunteer_spots`: bookings that ask for volunteers, counted on their first day in the
   range, the session sheet, and the ski team's front- and back-of-house shifts, `skiseason.short`),

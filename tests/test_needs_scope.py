@@ -366,6 +366,10 @@ def test_the_bookings_named_are_only_the_persons_and_only_in_the_hours_off():
     assert line == (f"Thu{nb}Dec{nb}17, 8:30{nb}AM–<wbr>3:30{nb}PM{nb}· Ski &amp; Snowboard shift{nb}· supervisor")
     assert ", all day" in assign._booking_line({"start": pd.Timestamp(t), "end": pd.Timestamp(f"{t} 23:59"),
                                                  "title": "Camp", "all_day": True})
+    # The program in words, never its code (Someone called out's later days, cp3a #33).
+    coded = assign._booking_line({"start": pd.Timestamp(f"{t} 09:00"), "end": pd.Timestamp(f"{t} 10:00"),
+                                  "title": "IC - Sample Adult Day Program", "program_code": "IC", "all_day": False})
+    assert coded.endswith(f"{nb}· Indoor Climbing{nb}· Sample Adult Day Program") and "IC - " not in coded
 
 
 # ---------------------------------------------------------------------------

@@ -251,7 +251,7 @@ def table_html(rows: list[dict], day: date, today: date) -> str:
     return (f"<div class='rb-gh-box'><div class='rb-board-wrap rb-gh' role='region' aria-label=\"{html.escape(label)}\""
             " tabindex='0'>"
             f"<table class='rb-board'><caption class='rb-sr'>{html.escape(label)}</caption><thead><tr>"
-            + "".join(f"<th scope='col'>{h}</th>" for h in heads)
+            + "".join(f"<th scope='col'>{html.escape(h)}</th>" for h in heads)
             + f"</tr></thead><tbody>{''.join(body)}</tbody></table></div></div>")
 
 
@@ -321,11 +321,14 @@ def count_parts(ctx: ui.Context, day: date, rows: list[dict], held: pd.DataFrame
 def _count_line(ctx: ui.Context, day: date, parts: list[dict]) -> None:
     when = home.when_words(day, ui.today(ctx))
     head = f"Groups {when}:" if when else "Groups:"
-    with st.container(key=COUNT_BOX, horizontal=True, vertical_alignment="center", gap="small"):
+    # On a phone each count has a line of its own, so no "·" ends a line and the second count never lands far
+    # below the first (cp3a #7); on a computer they share one line, "·" between them.
+    phone = ui.is_phone()
+    with st.container(key=COUNT_BOX, horizontal=not phone, vertical_alignment="center", gap="small"):
         st.markdown(f"<span class='rb-pl-head'>{html.escape(head)}</span>", unsafe_allow_html=True, width="content")
         for i, t in enumerate(parts):
             key = f"{COUNT_KEY}{t['kind']}"
-            label = ui._md(ui.keep_together(t["words"])) + (f"{ui.NBSP}·" if i < len(parts) - 1 else "")
+            label = ui._md(ui.keep_together(t["words"])) + (f"{ui.NBSP}·" if i < len(parts) - 1 and not phone else "")
             st.button(label, key=key, type="tertiary", width="content", disabled=not t["ids"],
                       on_click=ui.open_details, args=(list(dict.fromkeys(t["ids"])), PAGE, t["heading"]))
             ui.name_button(key, t["words"])

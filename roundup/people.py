@@ -205,7 +205,7 @@ def participants(ev) -> list[str]:
         return _INITIALS_RE.findall(str(ev.get("title", "")))[:3] or ["1 participant"]
     out = []
     group = str(ev.get("group_name") or "").strip()
-    if group:
+    if group and group.lower() != str(ev.get("title") or "").strip().lower():  # never the title said again (cp3a #39)
         out.append(group)
     booked, cap, wait = ev.get("booked"), ev.get("capacity"), ev.get("waitlisted")
     if pd.notna(booked) and pd.notna(cap) and cap:

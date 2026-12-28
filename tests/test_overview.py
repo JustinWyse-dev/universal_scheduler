@@ -423,3 +423,19 @@ def test_a_lesson_whose_only_instructor_is_a_draft_counts_under_no_instructor():
     assert overview.words(rec) == ("Recreation today: 2 lessons · 1 needs an instructor (1 with a draft) · 1 ready")
     [day] = overview.week(evs, readiness.statuses(evs), None, DAY, days=1)
     assert (day["no_instructor"], day["with_draft"], overview.week_day_words(day)[0]) == (1, 1, "Wed 9 · ✕ 1")
+
+
+def test_cp3a_a_lesson_over_before_it_was_staffed_is_no_longer_one_to_fix():
+    """At 6 PM the switcher said "✕ 1 needs an instructor" for a lesson that ended at 10:15 while Fix first said
+    "Nothing to fix today". With `now`, such a lesson counts as ended (said quietly, "1 ended short-staffed"), never
+    under its problem; one still to come keeps its count, and so does a ready one that ended."""
+    evs = events(*rec_rows())
+    statuses = readiness.statuses(evs)
+    [before] = overview.program_lines(evs, statuses, None, DAY, ["Recreation"], now=pd.Timestamp(f"{WED} 08:00"))
+    assert (before["no_instructor"], before["need_people"], before["ended"]) == (1, 1, 0)
+    [late] = overview.program_lines(evs, statuses, None, DAY, ["Recreation"], now=pd.Timestamp(f"{WED} 18:00"))
+    assert (late["no_instructor"], late["need_people"], late["ended"]) == (0, 0, 2)
+    assert late["lessons"] == before["lessons"] and late["ready"] == before["ready"]
+    assert set(late["ids"]["ended"]) == {"pb", "ss"}
+    assert ("ended", "2 ended short-staffed") in overview.parts(late)
+    assert "need an instructor" not in overview.body(late)

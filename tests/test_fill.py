@@ -204,7 +204,9 @@ def test_pick_shows_their_day_and_assign_and_publish_says_what_it_did_with_links
     name = ctx.staff_name(chosen)
     [box] = _dialogs(at)
     [picked] = [m.value for m in box.markdown if "rb-fill-picked" in m.value]
-    assert _text(picked).startswith(name) and "Best fit" not in _text(picked)
+    # The card names them as its check and its done line do ("Sawyer T."); the full name is its hover (cp3a #5).
+    assert _text(picked).startswith(short_name(name)) and "Best fit" not in _text(picked)
+    assert f"title='{name}'" in picked
     assert other.key not in [b.key for b in box.button if b.label == "Pick"] and fill.PICKED in _said(box)
     assert box.button(key=f"{key}-cancel").label == "Cancel"
     db = at.session_state["_rb_store_sample"]
@@ -267,6 +269,35 @@ def test_once_what_it_opened_for_is_filled_it_says_filled_and_the_rest_waits_und
     assert "✓ Filled ·" in said
     assert "Needs a room" not in said and "No instructor:" not in said  # never straight on to the next need
     assert "Also needs:" in said and "Find a room" in [b.label for b in box.button]
+
+
+def test_after_a_save_only_the_done_line_shows_and_a_check_the_pick_raised_never_becomes_the_need(monkeypatch):
+    """cp3a #31: once the pick is saved, the pop-up says what it did with its links, and nothing else to pick: a check
+    the pick itself raised ("ⓘ Check: … isn't working then") never turns into the pop-up's need, and no empty list,
+    Left out, How we pick or Someone or something else follows the done line."""
+    ctx = _planned()
+    ev, need = _away(ctx)
+    real = fill.needs_here
+
+    def then_a_check(c, e):  # after the save, the new person is outside their usual hours: a check, nothing missing
+        if str(dict(e)["event_id"]) == ev["event_id"] and fill.filled(ev["event_id"]) is not None:
+            return [{"kind": "instructor", "count": 1, "replaces": "someone-new", "why": "Someone isn't working then.",
+                     "settles": ["outside_availability|x"], "check": True}]
+        return real(c, e)
+    monkeypatch.setattr(fill, "needs_here", then_a_check)
+    at = open_as(monkeypatch, "calendar", PM, {"day": TODAY.isoformat()},
+                 _rb_assign=_assign_state(ev, need, "calendar"))
+    assert errors(at) == []
+    key = fill.form_key(ev["event_id"])
+    [box] = _dialogs(at)
+    box.button(key=f"{key}-publish").click().run()
+    assert errors(at) == []
+    [box] = _dialogs(at)
+    said = _said(box)
+    assert "✓ Filled ·" in said
+    assert "Check" not in said and "No one who can do it" not in said
+    assert [x.label for x in box.expander] == []  # no Left out, How we pick or Someone or something else
+    assert f"{key}-publish" not in [b.key for b in box.button]
 
 
 def test_leadership_assigns_from_the_pop_up_and_its_yes_is_published(monkeypatch):
@@ -419,7 +450,7 @@ def test_details_free_then_rows_each_assign_into_the_pop_up_on_that_person(monke
     [box] = _dialogs(at)
     assert _title(box) == fill.TITLE
     [picked] = [m.value for m in box.markdown if "rb-fill-picked" in m.value]
-    assert _text(picked).startswith(ctx.staff_name(sid))
+    assert _text(picked).startswith(short_name(ctx.staff_name(sid)))
     assert reruns["rerun"] <= 1  # Details' own run asks for the page once: one pop-up at a time
 
 

@@ -325,14 +325,19 @@ def _picked(shifts: list[tv.Shift], marked: dict) -> list[tv.Shift]:
     return [shifts[i] for i in sorted(hot + rest)]
 
 
-def _gone_shift(g: tv.Gone, now: datetime | None) -> str:
+def _gone_shift(g: tv.Gone, now: datetime | None, still: list[tv.Shift] | None = None) -> str:
     """The band's line for the newest shift that left it, and why: "✓ Just filled: Barn chores, Mon Dec 14 7:00 AM",
     "↻ Cancelled: …", "↻ Moved: …, now Mon Dec 21 9:00 AM", "↻ No longer needed: …". Never by whom. It may wrap
-    (under the count), never inside a time, a date or its when (ui.keep_together, `_when_whole`)."""
+    (under the count), never inside a time, a date or its when (ui.keep_together, `_when_whole`). A filled one whose
+    twin at the same time is still on the band (`still`: two ski lessons at 9:00 AM) says how many more are needed
+    then, so the two lines never read as one booking filled and still needed (cp3a #17)."""
     fresh = " is-fresh" if _fresh(g.at, now) else ""
     said = f"{SHIFT_GONE[g.kind]}: {g.what}, {_when_whole(g.start, now, g.part)}"
     if g.kind == "moved" and g.new_start is not None:
         said += f", now {_when_whole(g.new_start, now)}"
+    more = sum(1 for s in still or () if (s.what, s.start, s.part) == (g.what, g.start, g.part))
+    if g.kind == "filled" and more:
+        said += f" · {more} more still needed"
     said = ui.keep_together(_e(said))
     if g.kind == "filled":
         return f"<p class='tv-filled{fresh}'><span aria-hidden='true'>✓ </span>{said}</p>"
@@ -390,7 +395,7 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None,
     count = (f"{n} {'shift' if n == 1 else 'shifts'} in the next {days} {'day' if days == 1 else 'days'}"
              + (f" · {len(shown)} {'soonest ' if soonest else ''}shown" if n > len(shown) else "")
              ) if n else "Every shift is filled"
-    done = _gone_shift(last, now) if last is not None else ""
+    done = _gone_shift(last, now, shifts) if last is not None else ""
     how = how_to_help(shown)
     where = f"<p class='tv-addr'>{_e(home)}</p>" if home and OFFERED_HOW in how else ""
     return (f"<section class='tv-shifts' aria-label='Shifts to pick up'><div class='tv-shifts-head'>"

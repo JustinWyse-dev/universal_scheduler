@@ -268,14 +268,13 @@ def test_every_undo_leaves_a_newer_row_alone_and_says_theres_nothing_to_undo():
     fill._undo(ctx, "open", b, "Bay C.", "TB - Open Lesson", saved=saved)
     assert db.get("assignments", b)["value"] == "cy-dune"
     assert said(f"{fill.form_key('open')}-undone") == (False, assign.NOTHING_TO_UNDO)
-    # Planned in Roundup's Undo and Your changes' (ui._undo_plan, assign._undo_change): the row as it was drawn.
+    # Planned in Roundup's Undo (ui._undo_plan): the row as it was drawn.
     c = _assign(db, "open", "bay-cedar")
     drawn = db.get("assignments", c)
     _reuse(db, c, "group", "ash-ridge")
     ui._undo_plan(ctx, drawn, "TB - Open Lesson", "plans-x")
-    assign._undo_change(ctx, [drawn], "TB - Open Lesson", "yc-x")
     assert db.get("assignments", c)["event_id"] == "group"
-    assert said("plans-x") == said("yc-x") == (False, assign.NOTHING_TO_UNDO)
+    assert said("plans-x") == (False, assign.NOTHING_TO_UNDO)
     # Change this booking's Undo (views/edit.py).
     edit.save(context(db), "group", [{"event_id": "group", "kind": "room", "value": "MPR3", "replaces": ""}],
               "AR - Morning Group", "ed-said", True)

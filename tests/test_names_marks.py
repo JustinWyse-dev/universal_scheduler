@@ -91,6 +91,19 @@ def test_named_cards_only_where_asked():
     assert ui.card_text(rec, ctx).startswith("AR - Morning Group · ")
 
 
+def test_a_row_never_says_ready_beside_a_conflict(monkeypatch):
+    """Home's List and a volunteer's shifts (ui.card_text): a Ready booking with a conflict reads "⚠︎ Conflict" in
+    Ready's place, one status, as the week boards and the chips count it (cp3a #14). Another status keeps its words
+    and the conflict beside them."""
+    ctx = _ctx(_group(), _group("open", "AR - Open Group", staff=[]))
+    monkeypatch.setitem(ctx.__dict__, "conflict_ids", {"grp", "open"})
+    ready = ui.card_text(ctx.by_id["grp"], ctx, named=True)
+    assert ctx.status(ctx.by_id["grp"]).key == readiness.READY
+    assert "✓ Ready" not in ready and ready.startswith("Archery · Morning Group · ⚠︎ Conflict · "), ready
+    short = ui.card_text(ctx.by_id["open"], ctx, named=True)
+    assert "? Staffing unknown · ⚠︎ Conflict" in short, short
+
+
 # ---------------------------------------------------------------------------
 # b. A head count says what it counts
 # ---------------------------------------------------------------------------

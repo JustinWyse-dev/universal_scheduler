@@ -7,6 +7,7 @@ Invented data only. AppTest runs in sample mode with data/raw pointed at an empt
 from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
@@ -90,14 +91,46 @@ def test_a_card_leads_with_its_status_says_the_booking_in_words_and_has_no_tag(v
 @pytest.mark.parametrize("key", [NO_INSTRUCTOR, READY])
 @pytest.mark.parametrize("view", list(cv.VIEWS))
 def test_a_conflict_card_shows_its_mark_beside_one_status_never_ready_and_conflict(view, key):
+    """cp3a #26: a booking that is otherwise Ready leads with "⚠︎" alone, never "✓ ⚠︎" (Month's "9 AM ✓ ⚠ Cycling ...",
+    Week's "✓ ⚠ Conflict"); a red or orange status keeps its mark with the conflict's beside it."""
     e = ev(**(NOBODY if key == NO_INSTRUCTOR else {}))
     ctx = FakeCtx(conflicts={"e1"})
     text = cv._fc_event(e, ctx, False, ui.LIGHT, view)["title"]
-    assert f"{readiness.ICONS[key]} {WARN}" in text
+    if key == READY:
+        assert readiness.ICONS[READY] not in text and WARN in text, text
+        if view in ("Day", "Work week", "Week"):
+            assert text.startswith(f"{WARN} Conflict"), text
+        if view == "Month":
+            assert text.startswith(WARN), text
+    else:
+        assert f"{readiness.ICONS[key]} {WARN}" in text
     assert not ("Ready" in text and "Conflict" in text)
     if view != "Month":
         assert "Conflict" in text
-    assert cv.status_line("✓ Ready", ctx.status(ev()), True) == f"✓ {WARN} Conflict"
+    assert cv.status_line("✓ Ready", ctx.status(ev()), True) == f"{WARN} Conflict"
+    # The chips count it as a conflict, never also as ready (its card shows no "✓").
+    counts = cv.chip_counts([e], ctx)
+    assert counts[cv.CONFLICT] == 1 and (counts[READY] == 0 if key == READY else counts[key] == 1)
+
+
+@pytest.mark.parametrize("view", ["Day", "Work week", "Week", "Month", "Agenda"])
+def test_a_closure_card_has_no_status_or_conflict_mark_and_reads_in_words(view, monkeypatch):
+    """cp3a #26: 'CLOSED - MPR2: floor refinishing' read '⚠ Conflict CLOSED - MPR2: floor refinishing The Ranch'. The
+    conflict is the booking's in the closed room (ui.Context.conflict_ids never holds a closure), the title reads in
+    words and an all-day card's parts are joined with ' · ', never run together."""
+    shut = ev("c1", title="CLOSED - MPR2: floor refinishing", event_type="closure", staff=[], staff_roles=[],
+              program_code="", location="The Ranch", all_day=True, booked=None, capacity=None,
+              start=TUE, end=TUE + pd.Timedelta(days=1))
+    text = cv._fc_event(shut, FakeCtx(), False, ui.LIGHT, view)["title"].replace(ui.NBSP, " ")
+    assert WARN not in text and "Conflict" not in text and readiness.ICONS[READY] not in text, text
+    assert "Closed · MPR2: floor refinishing" in text and "CLOSED -" not in text, text
+    if view in ("Day", "Work week", "Week"):
+        assert "floor refinishing · The Ranch" in text, text
+    # The context leaves a closure out of the conflict ids even when the rule's hit names it.
+    hit = pd.DataFrame([{"event_ids": ["c1", "e1"], "severity": "conflict"}])
+    monkeypatch.setattr(ui, "active_violations", lambda ctx: hit)
+    fake = SimpleNamespace(by_id={"c1": shut, "e1": ev()}, twin_of={})
+    assert ui.Context.conflict_ids.func(fake) == {"e1"}
 
 
 @pytest.mark.parametrize("view", ["Day", "Work week", "Week", "Month"])
@@ -337,3 +370,19 @@ def test_months_first_day_names_its_month_short_and_a_phone_only_the_number(monk
     assert opts["views"]["dayGridMonth"]["monthStartFormat"] == {"month": "short", "day": "numeric"}
     monkeypatch.setattr(ui, "is_phone", lambda: True)
     assert cv._options(FakeCtx(), "Month", TUE.date())["views"]["dayGridMonth"]["monthStartFormat"] == {"day": "numeric"}
+
+
+def test_an_empty_day_says_nothing_is_booked_over_the_grid():
+    """Day with only an all-day banner drew an empty grid from 12 PM with no words (cp3a #52): it says "Nothing
+    booked in Recreation on Sun Dec 27.", as Staff lanes does; a day with a timed booking, another view or picked
+    chips say nothing more."""
+    sun = date(2026, 12, 27)
+    banner = {"all_day": True, "event_type": "banner"}
+    lesson = {"all_day": False, "event_type": "group"}
+    assert cv.nothing_booked("Day", [banner], {"rec"}, sun) == "Nothing booked in Recreation on Sun Dec 27."
+    assert cv.nothing_booked("Day", [], set(C.CALENDARS), sun) == (
+        "Nothing booked on Sun Dec 27 on the calendars you have switched on.")
+    assert cv.nothing_booked("Day", [banner, lesson], {"rec"}, sun) == ""
+    assert cv.nothing_booked("Week", [banner], {"rec"}, sun) == ""
+    assert cv.nothing_booked("Day", [banner], {"rec"}, sun, picked=True) == ""
+    assert "nothing_booked(view, ui.in_range(shown, first, last)" in Path(cv.__file__).read_text(encoding="utf-8")

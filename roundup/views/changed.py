@@ -88,8 +88,9 @@ def changes(ctx: ui.Context, since, *, scope_ids=None, now=None) -> list[dict]:
         ids = [i for i in (line.get("event_ids") or []) if i in ctx.by_id and (keep is None or i in keep)]
         if not ids:
             continue
-        out.append({"at": pd.Timestamp(line["at"]), "summary": _volunteer_free(line.get("summary"), ctx),
-                    "event_id": ids[0]})
+        # The saved words name each booking as Home does ("Pickleball · Q.G.", never "PB - Q.G.").
+        said = changes_view.named(ctx, _volunteer_free(line.get("summary"), ctx), line.get("event_ids") or ())
+        out.append({"at": pd.Timestamp(line["at"]), "summary": said, "event_id": ids[0]})
     return out
 
 
@@ -105,8 +106,8 @@ def body_html(ctx: ui.Context, day: date, *, since, first: bool, scope_ids=None,
     if found:
         items = []
         for c in found[:limit]:
-            ev = ctx.by_id.get(c["event_id"], {})
-            title = str(ev.get("title") or "")
+            ev = ctx.by_id.get(c["event_id"])
+            title = (ui.title_words(ev, ctx) or str(ev.get("title") or "")) if ev is not None else ""
             heading = f"{title} · {when_words(c['at'], today)}" if title else when_words(c["at"], today)
             summary = assign.full_stop(c["summary"]) if c["summary"] else (title or "A booking changed")
             items.append(f"<li><span class='rb-chg-when'>{html.escape(ui.keep_together(when_words(c['at'], today)))}"

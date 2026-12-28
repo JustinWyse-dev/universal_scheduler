@@ -118,14 +118,16 @@ def test_a_program_manager_with_three_drafts_lands_on_drafts_then_your_changes_a
     # The drafts tab is the one open: its check line and a Publish on each row.
     assert any("3 drafts in Recreation · 3 clear" in t for t in texts(at))
     assert len([b for b in at.button if b.label == "Publish"]) == 3
-    # Over the tabs, a quiet link to them: "3 drafts to publish".
-    # (a link to ?tab=drafts, as Home's is: a button by hand would read like a decision, tests/test_actions.py)
+    # With the drafts open, no link to them over the tabs: a greyed "3 drafts to publish" said nothing (cp3a #21).
+    assert not [pl for pl in at.get("page_link") if "to publish" in pl.proto.label]
+    # Another tab open: a quiet link to them, "3 drafts to publish" (a link to ?tab=drafts, as Home's is: a button
+    # by hand would read like a decision, tests/test_actions.py).
+    at.session_state["asg_tabs"] = "Your changes"
+    at.run()
+    assert errors(at) == []
     [link] = [pl for pl in at.get("page_link") if "to publish" in pl.proto.label]
     assert link.proto.label == "3 drafts to publish" and link.proto.query_string == "tab=drafts"
-    assert link.proto.disabled  # the drafts are open already
-    # greyed out, it shows the plain arrow, never the red "not allowed" sign (tests/layout_check.py's cursor step)
-    assert re.search(r'\.st-key-asg_links \[data-testid="stPageLink-NavLink"\]\[disabled\][^{]*\{ cursor: default',
-                     assignments.CSS)
+    assert not link.proto.disabled
     # No drafts: Drafts goes last, without a number, and Your changes opens first.
     no_drafts(db)
     at = run(monkeypatch, PM, [REC])
@@ -197,6 +199,22 @@ def test_the_check_line_counts_the_clear_drafts_and_the_ones_that_break_a_rule_a
         "Published 2: Arden B. on Archery (Wed) and Sky L. on Pickleball (Thu). They’ll see them on Home to confirm.")
     # With no program picked (Leadership's every program) the line has no "in …".
     assert assignments.check_line(_context(db, []), items).startswith("4 drafts · 3 clear")
+
+
+def test_a_horse_says_it_is_a_horse_and_only_people_are_asked_to_confirm(monkeypatch):
+    """'Published 3: … Bramble on Private lesson' never said Bramble is a horse, and 'They’ll see them on Home to
+    confirm' asked the horse too (cp3a #56)."""
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(resource_name=lambda rid: {"h-bramble": "Bramble", "V12": "Van 12"}.get(rid, rid))
+    assert assignments._thing(ctx, "horse", "h-bramble") == "Bramble (horse)"
+    assert assignments._thing(ctx, "vehicle", "V12") == "Van 12"
+    words = {"a": "Arden B. on Archery (Wed)", "h": "Bramble (horse) on Private lesson · C.K. (Thu)"}
+    monkeypatch.setattr(assignments, "short_words", lambda ctx, it: words[it["id"]])
+    monkeypatch.setattr(assignments, "_puts_people_on", lambda ctx, items: sum(it["id"] == "a" for it in items))
+    both = assignments.published_line(ctx, [{"id": "a"}, {"id": "h"}])
+    assert both.endswith("The person put on will see it on Home to confirm.") and "They’ll" not in both
+    assert assignments.published_line(ctx, [{"id": "h"}]) == "Published: Bramble (horse) on Private lesson · C.K. (Thu)."
+    assert assignments.published_line(ctx, [{"id": "a"}]).endswith("They’ll see it on Home to confirm.")
 
 
 def test_a_volunteers_spot_in_a_draft_is_counted_never_named():

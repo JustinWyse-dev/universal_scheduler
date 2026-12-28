@@ -45,8 +45,8 @@ from .. import calendars
 from .. import config as C
 from .. import help as page_help
 from .. import access
-from .. import (catalog, data, eqsync, groupsplan, icons, people, planning, readiness, rules, skicover, skidays,
-                skiseason, skisync, twins, ui)
+from .. import (catalog, data, eqsync, groupsplan, icons, people, planning, readiness, resday, rules, skicover,
+                skidays, skiseason, skisync, twins, ui)
 from ..sources import equestrian, ski
 from ..words import resort as resort_words
 from .prepare import reader as sf_reader
@@ -266,13 +266,6 @@ def _out_of_season(key: str, days) -> bool:
     return bool(runs) and all(rules.season_for(d) not in runs for d in days)
 
 
-def _program_label(key: str, counts: dict[str, int], day: date) -> str:
-    """A program's name, with " · out of season" or " · nothing booked" when the loaded schedule has nothing on it."""
-    if counts.get(key):
-        return calendars.label(key)
-    return calendars.label(key) + (" · out of season" if _out_of_season(key, [day]) else " · nothing booked")
-
-
 def _season_line(key: str, day: date) -> str:
     """An empty week out of season, in words: "Moab Rafting runs in spring, summer and fall (Apr 16 to Nov 24):
     nothing is booked in winter." From CALENDARS[key]["seasons"] and config.SEASONS: the first season's start to the
@@ -295,7 +288,7 @@ def _season_line(key: str, day: date) -> str:
 def _programs_for(ctx: ui.Context) -> list[str]:
     """The programs this role may open on Program schedules, grouped as "My calendars" on Calendar: every one but
     "other", and for a staff member or volunteer none of _PLANNER_CALS (_may_open). The toolbar's Program picker
-    and the side list both list exactly these."""
+    lists exactly these."""
     return [k for keys in calendars.groups().values() for k in keys if k != "other" and _may_open(ctx, k)]
 
 
@@ -335,18 +328,48 @@ def _worst_words(records: list[dict], ctx: ui.Context) -> str:
     return "✓ all ready" if n.get("ready") else ""
 
 
+# The picked program is drawn in the toolbar's one-line box (340 px, 290 of them for its words), which can't wrap:
+# a longer choice is cut off (cp3a layout check: "Group estimates (not booked) · nothing left this week" ran 32 px
+# past it at 1366 px). Measured in the browser, a choice of this many characters is at most 287 px wide, "Community
+# · ✕ 12 need an instructor this week" the widest. _program_choice drops the name's words in brackets first, then a
+# count's "this week".
+PICKER_CHARS = 46
+_THIS_WEEK = " this week"
+
+
 def _program_choice(key: str, words: dict[str, str]) -> str:
-    """A choice in the Program picker: "Recreation · ✕ 1 needs an instructor", "Equestrian · ✓ all ready"."""
+    """A choice in the Program picker: "Recreation · ✕ 1 needs an instructor this week", "Equestrian · ✓ all ready".
+    It shows whole in its one-line box (PICKER_CHARS): a longer one drops the name's words in brackets (picker_name),
+    then its "this week" ("SLC School District · ✕ 2 need an instructor"); the week's chips under it say the rest."""
     said = words.get(key, "")
-    return calendars.label(key) + (f" · {said}" if said else "")
+    if not said:
+        return calendars.label(key)
+    short = said[:-len(_THIS_WEEK)] if said.endswith(_THIS_WEEK) else said
+    tries = [f"{calendars.label(key)} · {said}", f"{picker_name(key)} · {said}", f"{picker_name(key)} · {short}"]
+    return next((t for t in tries if len(t) <= PICKER_CHARS), tries[-1])
 
 
 def _picker_words(ctx: ui.Context, monday: date, keys: list[str]) -> dict[str, str]:
     """Each program's worst count for the week shown (_worst_words), worked out once per run; "out of season" for a
-    program with nothing that week that doesn't run then (_out_of_season)."""
+    program with nothing that week that doesn't run then (_out_of_season). In this week, what has ended is left out
+    (a lesson that ended without an instructor needs nobody now, as Fix first and the Short strip say), and a count
+    says its scope: "✕ 2 need an instructor this week". "nothing left this week" only once all of it has ended: a
+    program whose bookings still to come need no staffing (estimates, an offering nobody booked) gives its name alone
+    (cp3a layout check: Group estimates read "nothing left this week" beside estimates still to come)."""
     week = _week_records(ctx, monday)
     days = [monday + timedelta(days=i) for i in range(7)]
-    out = {k: _worst_words([e for e in week if k in (e.get("cals") or ())], ctx) for k in keys}
+    this_week = monday <= ui.today(ctx) <= days[-1]
+    now = pd.Timestamp(_now(ctx))
+    left = [e for e in week if pd.Timestamp(e["end"]) > now] if this_week else week
+    out = {}
+    for k in keys:
+        mine = [e for e in week if k in (e.get("cals") or ())]
+        words = _worst_words([e for e in left if k in (e.get("cals") or ())], ctx) if mine else "nothing this week"
+        if this_week and mine and words == "nothing this week":
+            words = "nothing left this week"
+        elif this_week and words and words[:1] in ("✕", "!", "\u26a0", "?"):
+            words += " this week"
+        out[k] = words
     return {k: "out of season" if w == "nothing this week" and _out_of_season(k, days) else w for k, w in out.items()}
 
 
@@ -360,6 +383,13 @@ PICKER_CSS = """<style>
 .st-key-prog_pick [data-baseweb="select"] > div > div:first-child * { white-space: normal !important;
   overflow: visible !important; text-overflow: clip !important; overflow-wrap: normal; word-break: normal; }
 .st-key-prog_pick [data-baseweb="select"] > div { height: auto !important; min-height: 2.5rem; }
+/* One toolbar row on a computer, 1366 px beside the menu (cp3a #21): the picker, Today, the arrows, then the week's
+   title with Help. As on the Calendar, its gaps are half the usual, and a title longer than the room left wraps
+   between words beside the arrows instead of taking a row of its own. A phone keeps its own layout. */
+@media (min-width: """ + str(access.PHONE_MAX_PX + 1) + """px) {
+  .st-key-prog_toolbar, .st-key-prog_title { column-gap: .5rem !important; }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-prog_title) { min-width: min(100%, 21.5rem) !important; }
+}
 </style>"""
 
 
@@ -374,13 +404,14 @@ def _program_picker(ctx: ui.Context, cal: str, monday: date | None = None) -> No
     """The Program picker: one drop-down of the programs this role may open (_programs_for), each with its worst
     count for the week shown. In the toolbar on a computer, in place of the side list (so seven days fit across
     beside the menu at 1366 px); above the page on a phone, the whole width. The picked one shows in a one-line box
-    that can't wrap, so on a phone or with larger text each choice is the program's name only (SHORT_PICKER,
-    picker_name): the week's chips under it still count what this program needs."""
+    that can't wrap, so on a phone, with larger text or with the easier-to-read font (wider, its letters spaced) each
+    choice is the program's name only (SHORT_PICKER, picker_name): the week's chips under it still count what this
+    program needs."""
     if st.session_state.get("prog_pick") != cal:
         st.session_state["prog_pick"] = cal
     keys = _programs_for(ctx)
     phone = ui.is_phone()
-    if phone or ui.text_scale() > SHORT_PICKER:
+    if phone or ui.text_scale() > SHORT_PICKER or ui.settings().readable:
         choice = picker_name
     else:
         words = _picker_words(ctx, monday or _week(ctx), keys)
@@ -395,28 +426,6 @@ def _program_picker(ctx: ui.Context, cal: str, monday: date | None = None) -> No
 def _selector(ctx: ui.Context, cal: str) -> None:
     """On a phone: one drop-down (a list of programs would fill the screen)."""
     _program_picker(ctx, cal)
-
-
-def _side_list(ctx: ui.Context, cal: str) -> None:
-    """Every program down the side, grouped like "My calendars" on Calendar (the toolbar's Program picker took its
-    place on a computer; the same programs, _programs_for). Each row is one large button with its calendar's color;
-    the program showing is filled and ticked."""
-    counts, day = ui.calendar_counts(ctx.snap.events), ui.current_day(ctx)
-    allowed = set(_programs_for(ctx))
-    st.markdown('<div class="rb-calhead">Programs</div>', unsafe_allow_html=True)
-    st.markdown("<p class='rb-pagehint'>Each one is laid out the way its team works.</p>", unsafe_allow_html=True)
-    for group, keys in calendars.groups().items():
-        keys = [k for k in keys if k in allowed]
-        if not keys:
-            continue
-        st.markdown(f'<div class="rb-calgroup">{html.escape(group)}</div>', unsafe_allow_html=True)
-        for k in keys:
-            st.button(_program_label(k, counts, day), key=f"prognav_{k}", on_click=_go_cal, args=(k,), width="stretch")
-    k = html.escape(cal)
-    # The program showing: filled with its color, bold and ticked (the tick is also read out).
-    st.html(f"<style>.st-key-prognav_{k} button {{ background: var(--fill) !important; "
-            f"border-color: var(--bar) !important; }} .st-key-prognav_{k} button p {{ color: var(--text) !important; "
-            f"font-weight: 700; }} .st-key-prognav_{k} button p::after {{ content: ' ✓'; }}</style>")
 
 
 def _page_name(cal: str) -> str:
@@ -504,7 +513,9 @@ def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "
                 small = " · ".join(x for x in (small, ui.CHANGED_LABEL) if x)
         if marks:  # the status's mark (and with marks_only the conflict's), never on a line of its own
             text = "\u00a0".join([*marks, text])
-    sub = f"<small>{html.escape(ui.keep_counts(small))}</small>" if small else ""
+    # A range of times may wrap after its dash, each time whole ("8:00 AM–" then "9:00 AM", ui.keep_times): a narrow
+    # day column at extra-large text never cuts it (cp3a #28).
+    sub = f"<small>{html.escape(ui.keep_counts(small).replace('–' + ui.WJ, '–' + ui.ZWSP))}</small>" if small else ""
     hover = " · ".join(x for x in (tip, *words) if x)
     title = f' title="{html.escape(hover)}"' if hover else ""
     extra = tip[len(text):].lstrip(" ·") if tip.startswith(text) else tip
@@ -673,6 +684,12 @@ def _ski_offers(ctx: ui.Context, first: date, last: date) -> pd.DataFrame:
 def _volunteer_ids(ctx: ui.Context) -> set[str]:
     staff = ctx.snap.staff
     return set(staff.loc[staff["role"] == "volunteer", "staff_id"])
+
+
+def _now(ctx: ui.Context):
+    """Utah's clock as the day's lists count from it (todo.now_for): what has ended by then needs nobody."""
+    from ..todo import now_for
+    return now_for(ctx.snap.mode, ui.today(ctx))
 
 
 def ski_lessons(ctx: ui.Context) -> pd.DataFrame:
@@ -1104,8 +1121,9 @@ def week_cell_words(slot: dict) -> str:
 
 
 def _pair(am, pm) -> str:
-    # "4 | 6": in a narrow day column it wraps after its bar, never before it (no line starts with the bar).
-    return f"{am}\u00a0| {pm}"
+    # "AM 4 · PM 6", each half said (cp3a #37: a bare "4 | 6" said nothing); in a narrow day column it wraps after
+    # its "·", never before it (no line starts with "·"), and never between a half and its number.
+    return f"AM\u00a0{am}\u00a0· PM\u00a0{pm}"
 
 
 def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -1566,13 +1584,15 @@ def ski_shortfalls(ctx: ui.Context, day: date) -> dict:
     the Audit's AUD-10, the TV board and the Ski lessons page count. A day the sheet doesn't cover goes by each
     booking's status, as before."""
     drafts = 0
+    now = _now(ctx)  # a lesson that has ended needs nobody any more (Fix first counts the same)
     if day in ctx.ski_sheet_days:
-        line = next(iter(skidays.day_lines(ski_lessons(ctx), day, day)), None)
+        line = next(iter(skidays.day_lines(ski_lessons(ctx), day, day, now=now)), None)
         no_inst = list(line.event_ids) if line else []
         drafts = line.drafts if line else 0
     else:
         evs = ui.on_day(_ski_events(ctx, day, day), day)
         no_inst = [e["event_id"] for e in evs.to_dict("records") if e["status"] != "cancelled"
+                   and pd.Timestamp(e["end"]) > pd.Timestamp(now)
                    and ctx.status(e).applies and ctx.status(e).key == readiness.NO_INSTRUCTOR]
     gaps = []
     for h in skisync.HALVES:
@@ -1760,7 +1780,8 @@ def ski_to_find(ctx: ui.Context, day: date) -> list[dict]:
     The words say the time, the lesson, the participant's initials and, away from the home mountain, the resort by name
     ("9:00 AM · Ski lesson · L.H. · Deer Valley"); a draft names who it puts on it ("Draft: Kai M.")."""
     found = ski_lessons(ctx)
-    line = next(iter(skidays.day_lines(found, day, day)), None) if day in ctx.ski_sheet_days else None
+    line = (next(iter(skidays.day_lines(found, day, day, now=_now(ctx))), None) if day in ctx.ski_sheet_days
+            else None)
     if line is None:
         return []
     rows = {str(r["event_id"]): r for r in found.to_dict("records")}
@@ -1820,8 +1841,10 @@ def ski_day_board(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = ""
     ui.board_clicks), Find someone opens `page`'s Fill this booking, and `key` goes in its widgets' keys right after
     their "ski_" (rb_strip_ski_home_<day>, ski_home_who_<day>), so Home's copy never shares a key with Program
     schedules'. With the defaults its keys, words and clicks are the Day tab's."""
-    _ski_short_strip(ctx, day, "Short", page=page, key=key)
-    _ski_short_strip(ctx, day + timedelta(days=1), "Short the day after", page=page, key=key)
+    today = ui.today(ctx)  # each strip names its day: "Short today", "Short tomorrow"
+    _ski_short_strip(ctx, day, "Short today" if day == today else "Short", page=page, key=key)
+    _ski_short_strip(ctx, day + timedelta(days=1), "Short tomorrow" if day == today else "Short the next day",
+                     page=page, key=key)
     _ski_flex_line(ctx, day, page=page, key=key)
     _ski_find_list(ctx, day, page=page, key=key)
     # Front-desk check-in for the roles that may check people in (views/checkin_view.py); the board as before for
@@ -3401,10 +3424,10 @@ def _card_label(ev: dict, ctx: ui.Context, *, vehicles: dict[str, str] | None = 
     lead = []
     if st_.applies and not (conflict and st_.key == readiness.READY):
         lead.append(st_.chip)
+    if conflict:  # first on the card, beside its status (cp3a #1), its mark held to its word
+        lead.append(f"\u26a0\ufe0e{NBSP}Conflict: {veh} is double-booked" if veh else f"\u26a0\ufe0e{NBSP}Conflict")
     gap = "" if st_.rule_id == "need_staff" else _staff_gap(ev, ctx)
     tail = [gap] if gap else []
-    if conflict:
-        tail.append(f"\u26a0\ufe0e Conflict: {veh} is double-booked" if veh else "\u26a0\ufe0e Conflict")
     if (checks or {}).get(eid):
         tail.append(checks[eid])
     if ui.changes(ctx, ev):
@@ -3700,11 +3723,12 @@ def _day_line_words(line, count: int) -> str:
     return " · ".join(cv._glued(p) for p in parts)
 
 
-def _day_heading(d: date, today: date, line, count: int) -> str:
-    """A day's header: the day ("Tue Dec 22") over its summary; today's outlined in navy (never orange)."""
+def _day_heading(d: date, today: date, line, count: int, closed: str = "") -> str:
+    """A day's header: the day ("Tue Dec 22") over its summary; today's outlined in navy (never orange). `closed`: a
+    closure that day in words ("Closed: building maintenance", resday.closed_words), never counted as a booking."""
     cls = "rb-wkhead rb-wk-today" if d == today else "rb-wkhead"
     said = "<span class='rb-sr'>, today</span>" if d == today else ""
-    words = _day_line_words(line, count)
+    words = " · ".join(x for x in (_day_line_words(line, count), closed) if x)
     under = f"<div class='rb-dayline'>{html.escape(words)}</div>" if words else ""
     return (f"<div class='{cls}'><div class='rb-dayhead'>{d:%a} {d:%b}{NBSP}<b>{d.day}</b>{said}</div>"
             f"{under}</div>")
@@ -3815,11 +3839,15 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
 
     if not phone:
         running()
-    counts = {d: len(ui.on_day(by_day, d)) for d in days}
+    # A closure is never a booking (Closed is closed): the day says it in words instead of counting it (cp3a #2).
+    shut = week_all[week_all["event_type"] == rules.CLOSURE]
+    counts = {d: len(ui.on_day(by_day[by_day["event_type"] != rules.CLOSURE], d)) for d in days}
+    closed = {d: " · ".join(dict.fromkeys(resday.closed_words(e) for e in ui.on_day(shut, d).to_dict("records")))
+              for d in days}
     if ui.is_phone():
         d = _phone_day(ctx, days, today, lines)
         with st.container(key="rb_week_day"):
-            st.markdown(_day_heading(d, today, lines.get(d), counts[d]), unsafe_allow_html=True)
+            st.markdown(_day_heading(d, today, lines.get(d), counts[d], closed[d]), unsafe_allow_html=True)
             _cards(ctx, ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True]), d, vehicles,
                    checks)
         _needs_strip(ctx, records, today)
@@ -3832,7 +3860,7 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
         for col, d in zip(cols, days):
             day = ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True])
             with col:
-                st.markdown(_day_heading(d, today, lines.get(d), counts[d]), unsafe_allow_html=True)
+                st.markdown(_day_heading(d, today, lines.get(d), counts[d], closed[d]), unsafe_allow_html=True)
                 _cards(ctx, day, d, vehicles, checks)
     with st.expander("Download this week", icon=":material/download:"):
         ui.downloads(week_all.sort_values("start"), ctx, f"{cal}-{days[0]:%Y%m%d}", key=f"prog-{cal}")
