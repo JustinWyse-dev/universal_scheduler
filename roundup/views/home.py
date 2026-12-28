@@ -1,31 +1,24 @@
 """Home: the day at a glance, calm and in order of importance.
 
 Each role opens on its own Home (render routes it): program managers and Leadership on the day, one program at a time
-(views/manager_home.py, which draws with this module's parts: the chips, the day and its rail, To do folded under the
-day); a staff member on Now and next (views/my_day.py); a volunteer on the spots the volunteer team asks them to pick
-up, or their shift that day (views/volunteer_day.py); Lodge & operations on its resource day, each room, lodge room
+(views/manager_home.py: the title row with Showing, the day as one picture, Needs you today and This week, nothing
+under them); a staff member on Now and next (views/my_day.py); a volunteer on the spots the volunteer team asks them to
+pick up, or their shift that day (views/volunteer_day.py); Lodge & operations on its resource day, each room, lodge room
 and vehicle a lane (views/lodge_home.py); Group reservations on its groups day (views/groups_home.py); the volunteer
-team on a short frame (_team_frame): the urgent spots to offer and its coverage board (views/team_home.py), then "To
-do" (roundup/todo.py: what's waiting on them, most urgent first, each with where to do it), the shifts it offered,
-Changed since you looked (views/changed.py), On duty and Availability.
+team on a short frame (_team_frame): the urgent spots to offer and its coverage board (views/team_home.py), then
+"Changed since you looked (N)", folded, only when something changed.
 
-The parts every Home draws with live here: the toolbar (the day, its arrows and the one h1 with Help), To do (Confirm
-and Can't make it right here for a shift; "Pick it up" for a shift offered to them, views/offer.py), the shifts a
-manager offered, the program lines and the next day's counts, the conflicts pop-up, the rail's On duty, Availability
-and "Your changes today", Who's working (Whole center's; one program's Team day shows the same people), and the day's
-counts (day_tiles: each count with what it opens; Lodge's count line and the next day's counts read them, and no Home
-draws them as tiles since Wave 13). Vehicles & rooms and Team availability are links with their counts under the day
-(manager_home.under_links), never a second copy of either page.
+The parts the Homes draw with live here: the title row (_toolbar: the one h1 naming the day, a calendar pop-over that
+picks any day, Help, ‹ Today › and an optional picker), To do (Confirm and Can't make it right here for a shift; "Pick
+it up" for a shift offered to them, views/offer.py), the conflicts pop-up, Changed since you looked (changed_fold), the
+day as a list (day_list) and the day's counts (day_tiles: each count with what it opens; Lodge's count line reads them).
+Some helpers stay for the Homes that still call them (lodge_home, groups_home, my_day): _todo_panel, _offered and
+_rail_duty.
 
 For a staff member or a volunteer (_personal, with my_day's and volunteer_day's hooks): their own day ("My day")
 and what's coming up, each booking a button that opens its details. One they said they can't make stays listed,
 muted, with "I can make it after all". With nothing to do and nothing booked, one empty state with the next step
 ("Tell us when you're free").
-
-Every count on Home opens as many as it counts: red is a lesson or program with no instructor ("N on time off"
-under it, never a tile of its own); a duty or shift with nobody on it needs people (orange); staffing unknown is a
-lesson nobody is listed on whose source doesn't say whether it needs someone; the conflicts tile opens the day's
-conflicts. The approvals tile is the one count To do and the menu show (avail.to_approve).
 
 The day is shared with Calendar and Program schedules and kept in the address. Ski lessons show once:
 from the ski sheet (with the instructor) on days it covers, from Salesforce on days it doesn't yet
@@ -40,15 +33,14 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import calendars
+from .. import access
 from .. import config as C
 from .. import help as page_help
-from .. import avail, away, barncat, icons, offers, overlay, overview, people, planning, readiness, rules, todo, ui
+from .. import avail, away, barncat, icons, offers, overview, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
 from .. import store as rstore
 from . import answer, assign, offer
 from .my_schedule import UNMATCHED, given_up
-from .programs import _cell
 
 PAGE = "home"
 
@@ -441,50 +433,9 @@ def _parts_html(parts: list[str]) -> str:
                     for n, p in enumerate(parts))
 
 
-def line_html(row: dict, day: date, when: str, sets: dict) -> str:
-    """One program's line ("Recreation today: 8 lessons · ✕ 1 needs an instructor · ✓ 6 ready"), each count a
-    button that opens as many as it counts: its lessons, or its conflicts (a token in `sets`, which this adds to).
-    Who is on time off is counted in people (overview.py), so it opens nothing: their lessons are under the
-    counts before it. HTML."""
-    head = f"{row['program']} {when}".strip() if when else row["program"]
-    parts = []
-    for n, (key, text) in enumerate(overview.parts(row)):
-        text = text[:1].lower() + text[1:] if n == 0 else text  # after the colon the line runs on in lower case
-        heading = f"{row['program']} · {text[:1].upper()}{text[1:]} · {day:%a %b} {day.day}"
-        if key == "conflicts":
-            keys = list(dict.fromkeys(row["conflict_keys"]))
-            token = conflict_token(day, row["program"], keys)
-            sets[token.removeprefix(CONF_MARK)] = {"day": day.isoformat(), "keys": keys, "program": row["program"]}
-            parts.append(_part(text, mark=PART_MARKS["conflicts"], conf=token))
-        elif key == "on_time_off":
-            parts.append(_part(text))
-        else:
-            parts.append(_part(text, row["ids"].get(key, ()), heading, PART_MARKS.get(key, "")))
-    return f"<span class='rb-pl-head'>{_words(head)}:</span> {_parts_html(parts)}"
-
-
-def lines_html(rows: list[dict], day: date, when: str, sets: dict) -> str:
-    """Every program's line, as a list a screen reader counts."""
-    name = f"Each program, {day:%A, %B} {day.day}"
-    return (f"<ul class='rb-plines' aria-label=\"{html.escape(name)}\">"
-            + "".join(f"<li>{line_html(r, day, when, sets)}</li>" for r in rows) + "</ul>")
-
-
 def when_words(day: date, today: date) -> str:
     """What a line says after the program's name: "today", "tomorrow", or nothing (the title says the day)."""
     return "today" if day == today else "tomorrow" if day == today + timedelta(days=1) else ""
-
-
-NO_LINES = "No program has lessons on this day."
-
-
-def _program_lines(ctx: ui.Context, rows: list[dict], day: date, sets: dict) -> None:
-    """Under To do, for the roles that run programs: one line per program for the day on screen. Always one
-    element for them, whatever the day (a day with no lessons says so), so nothing under it changes place."""
-    if ctx.view.role not in todo.LINE_ROLES:
-        return
-    st.markdown(lines_html(rows, day, when_words(day, ui.today(ctx)), sets) if rows
-                else f"<p class='rb-pline rb-muted'>{NO_LINES}</p>", unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -495,37 +446,55 @@ def _picked() -> None:
         ui.set_day(st.session_state["home_pick"])
 
 
-def _toolbar(ctx: ui.Context, day: date, title: str = "Home", shown: str = "") -> None:
-    """Today, the arrows, the title with Help beside it, and the day picker. The title is the day ("Today · Tuesday,
-    December 22"), or `shown` when given (a program manager's and Leadership's program and day, manager_home); the
-    page's name (`title`) is in front of it for screen readers."""
+# The day pop-over's button shows only its calendar icon; its words, "Go to a day", are for a screen reader (as Help's
+# label is on a phone). Every control in the row keeps the 44 px touch rule (access.TARGETS_CSS).
+TOOLBAR_CSS = (".st-key-home_pick_pop [data-testid='stPopoverButton'] [data-testid='stMarkdownContainer'] { "
+               + access.SR_ONLY + " }\n"
+               ".st-key-home_pick_pop [data-testid='stPopoverButton'] div[aria-hidden='true'] { display:none !important; }\n"
+               "p.rb-showing { margin:0 !important; color:var(--rb-muted); white-space:nowrap; }")
+
+
+def day_title(day: date, today: date) -> str:
+    """The title of a Home with no program: "Today · Tuesday, December 22", "Tomorrow · …", "Yesterday · …", or the
+    day alone."""
+    label = "Today · " if day == today else ("Tomorrow · " if day == today + timedelta(days=1) else
+                                             ("Yesterday · " if day == today - timedelta(days=1) else ""))
+    return f"{label}{day:%A, %B} {day.day}"
+
+
+def _toolbar(ctx: ui.Context, day: date, title: str = "Home", shown: str = "", *, showing=None) -> None:
+    """The title row: the one h1 (the day, "Today · Tuesday, December 22", or `shown`, a program manager's and
+    Leadership's program and day, manager_home), a calendar pop-over beside it that picks any day, Help, then ‹ Today ›
+    and, with `showing` (a function that draws it), the program picker. The page's name (`title`) is in front of the
+    h1's words for screen readers. On a phone the title takes its own line and ‹ Today › and the picker share the
+    next."""
     today = ui.today(ctx)
     if st.session_state.get("home_pick") != day:
         st.session_state["home_pick"] = day
-    label = "Today · " if day == today else ("Tomorrow · " if day == today + timedelta(days=1) else
-                                             ("Yesterday · " if day == today - timedelta(days=1) else ""))
+    st.html(f"<style>{TOOLBAR_CSS}</style>")
     # A row that wraps (st.columns would stack every button on its own line on a phone).
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="home_toolbar"):
-        st.button("Today", key="home_today", on_click=ui.set_day, args=(today,),
-                  help=f"Go to {today:%A, %B} {today.day}")
+        with page_help.title_row("home_title"):
+            st.markdown(ui.page_title(title, page_help.title_words(shown or day_title(day, today))),
+                        unsafe_allow_html=True, anchors=False)
+            with st.popover("Go to a day", icon=":material/calendar_month:", key="home_pick_pop"):
+                st.date_input("Go to a day", value=None, key="home_pick", on_change=_picked, format="MM/DD/YYYY",
+                              width=round(180 * ui.text_scale()))
+            page_help.button(PAGE)
         st.button("", key="home_prev", on_click=ui.shift_day, args=(-1,), icon=":material/chevron_left:",
                   help="Previous day")
+        st.button("Today", key="home_today", on_click=ui.set_day, args=(today,),
+                  help=f"Go to {today:%A, %B} {today.day}")
         st.button("", key="home_next", on_click=ui.shift_day, args=(1,), icon=":material/chevron_right:",
                   help="Next day")
-        with page_help.title_row("home_title"):
-            page_help.title_beside(PAGE, title, shown or f"{label}{day:%A, %B} {day.day}")
-        st.date_input("Go to a day", value=None, key="home_pick", on_change=_picked, format="MM/DD/YYYY",
-                      label_visibility="collapsed", width=round(180 * ui.text_scale()))
+        if showing is not None:
+            showing()
     ui.had_day_line(ctx, PAGE)  # a fresh visit to a day gone by opens on today, and offers that day once
 
 
 # ---------------------------------------------------------------------------
 # Pieces
 # ---------------------------------------------------------------------------
-
-
-
-
 
 
 def _items(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame) -> list[dict]:
@@ -546,7 +515,6 @@ def _items(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame) ->
     return out
 
 
-RAIL_SHOWN = 3          # things needing attention listed in the rail; the rest open in a pop-up
 MORE = "_rb_home_more"  # the day whose "N more on this day" pop-up is open
 
 
@@ -574,12 +542,6 @@ def _item(it: dict, day: date) -> bool:
     clicked = c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:")
     ui.name_button(key, f"Details: {it['head']}")
     return clicked
-
-
-def _open_more(day_iso: str) -> None:
-    ui._close_details()  # one pop-up at a time
-    _close_conflicts()
-    st.session_state[MORE] = day_iso
 
 
 def _close_more() -> None:
@@ -717,171 +679,15 @@ def _show_conflicts(ctx: ui.Context, open_conf: pd.DataFrame) -> None:
     _conflicts_dialog(found, day, str(want.get("program") or ""), str(want.get("title") or ""), ctx=ctx)
 
 
-@st.dialog("Needs attention", width="large", on_dismiss=_close_more)
-def _more_dialog(rest: list[dict], day: date) -> None:
-    ui.subsection(f"{ui.plural(len(rest), 'more thing')} on {day:%A, %B} {day.day}")
-    for it in rest:
-        if _item(it, day):
-            _close_more()  # one pop-up at a time: Details takes its place
-            ui.open_details(it["ids"], PAGE, it["head"])
-            st.rerun()
+DAY_BOX = "rb_hold_home_day"  # the one box the day's picture is drawn in
 
 
-def _show_more(items: list[dict], day: date) -> None:
-    """The "N more on this day" pop-up, while it's open for the day on screen and no Details is."""
-    want = st.session_state.get(MORE)
-    if want is None:
-        return
-    if want != day.isoformat() or len(items) <= RAIL_SHOWN or ui.pop_up_open():
-        _close_more()
-        return
-    _more_dialog(items[RAIL_SHOWN:], day)
-
-
-def _rail_attention(ctx: ui.Context, items: list[dict], day: date) -> None:
-    """The three most serious things on this day, then the rest in a pop-up (a tall list would stretch the narrow
-    rail far below the schedule), then a way to every conflict."""
-    st.markdown(f"<div class='rb-rail-head'>{icons.icon('warning')}Needs attention</div>", unsafe_allow_html=True)
-    if not items:
-        st.markdown(f"<div class='rb-ok'>{icons.icon('ok')}Nothing double-booked or against a scheduling rule "
-                    "on this day.</div>", unsafe_allow_html=True)
-        return
-    for it in items[:RAIL_SHOWN]:
-        conflict = it["kind"] == "conflict"
-        cls = "rb-attn" if conflict else "rb-attn rb-attn-check"
-        word = "Conflict" if conflict else "To check"
-        st.markdown(f"<div class='{cls}'><span class='rb-kind'>{word}: {_words(it['head'])}.</span> "
-                    f"<span class='rb-muted'>{_words(on_day(it['text'], day))}</span></div>", unsafe_allow_html=True)
-        key = ui.wkey("home-x", it["key"])
-        st.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
-                  on_click=ui.open_details, args=(it["ids"], PAGE, it["head"]))
-        ui.name_button(key, f"Details: {it['head']}")
-    if len(items) > RAIL_SHOWN:
-        st.button(f"{len(items) - RAIL_SHOWN} more on this day", key="home-more", type="tertiary",
-                  icon=":material/open_in_new:", on_click=_open_more, args=(day.isoformat(),))
-    if ui.PAGES.get("conflicts") is not None:
-        st.page_link(ui.PAGES["conflicts"], label="All conflicts", icon=":material/arrow_forward:")
-
-
-VIEWS = ["Timeline", "Time blocks", "List"]
-DAY_BOX = "rb_hold_home_day"  # the one box the day's view is drawn in
-
-
-def _day_view(ctx: ui.Context, view: str, focus: bool, shown: pd.DataFrame, on, day: date, ski_note: str,
-              empty=None) -> None:
-    """The day as the view picked, in one box: switching views swaps what's in the box, so the tabs under it stay
-    where they are (nothing after it is drawn anew), and the box keeps its last height until the new view is
-    drawn (ui._theme_marker's hold), so nothing under it jumps up and back down. `empty`: the Timeline's place when
-    nothing on it has a start and end time (ui.day_timeline)."""
+def day_list(ctx: ui.Context, shown: pd.DataFrame, day: date) -> None:
+    """The day as a list (a phone, extra-large text, or "Show schedules as: Lists"), in the day's one box: every
+    booking a button you can reach with the Tab key, each opening Details. The box keeps its last height while it is
+    drawn again (ui._theme_marker's hold), so nothing under it jumps."""
     with st.container(key=DAY_BOX):
-        if focus and shown.empty:
-            st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing needs attention on this day."
-                        "</span></div>", unsafe_allow_html=True)
-        elif view == "Time blocks":
-            _overlay(ctx, calendars.visible(shown, on), day)
-            st.caption("Each program sits in the time block its lesson starts in (staff set-up time left out), using "
-                       "Recreation's blocks; Early and Evening hold the rest. What still needs someone has its mark "
-                       "(✕ no instructor, ! needs people) and a thick edge, and says what in words under it; a "
-                       "dashed outline is a conflict. Select any item for details." + ski_note)
-        elif view == "List":
-            ui.day_list(calendars.visible(shown, on), day, ctx, PAGE)
-            st.caption(f"Who: {people.LEGEND_MD}. Select any item for details." + ski_note)
-        else:
-            ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE, empty=empty)
-            st.caption(f"Who: {people.LEGEND_MD}. Click a bar for details, or show the day as a list to use the "
-                       "keyboard. A dashed outline is a conflict; a dotted edge is a draft or an estimate." + ski_note)
-
-
-def _view_choice() -> str:
-    """How the day is drawn. Leadership starts on the time blocks (the whole picture), phones and
-    "Show schedules as: Lists" on the list, everyone else on the timeline."""
-    if "home_view" not in st.session_state:
-        role = st.session_state.get("view_role", "Leadership")
-        st.session_state["home_view"] = "List" if ui.use_lists() else (
-            "Time blocks" if role == "Leadership" else "Timeline")
-    return st.segmented_control(
-        "Show the day as", VIEWS, key="home_view", required=True,
-        help="Timeline: a row per calendar across the day. Time blocks: every program in each of Recreation's "
-             "time blocks, side by side. List: every item as a button you can reach with the Tab key.") or "Timeline"
-
-
-def wants(st_: readiness.Status, counted: bool = False) -> str:
-    """What a status says is still missing, in the grid's words: "needs an instructor", "needs 2 volunteers"
-    (in a counted block, "needs volunteers")."""
-    kind = needs_mod.KINDS.get(st_.rule_id.removeprefix("need_"))
-    if kind is not None and (counted or st_.key == readiness.NO_INSTRUCTOR):
-        return kind["one"]
-    return st_.label[:1].lower() + st_.label[1:]
-
-
-def overlay_cell(ctx: ui.Context, it: overlay.Item, cal: str, block: str) -> str:
-    """One item in the Time blocks grid. Its status comes from this session's own statuses (ctx.status, as Program
-    schedules' boards have it): the loudest one among its bookings colors and marks it (✕ or !), and what they
-    still need is said under it in words ("1 staff · needs 2 volunteers"; a counted block, how many need what),
-    with the thick edge. A conflict says so ("⚠︎ Conflict") and has a dashed outline. A word that is no status
-    stays (sold in Salesforce but not on the Adventure Schedule)."""
-    worst, conflict = ctx.worst(it.ids)
-    short = [s for s in (ctx.status(ctx.by_id[i]) for i in ctx.kept_ids(it.ids) if i in ctx.by_id)
-             if s.applies and s.problem]
-    if it.counted:
-        kinds = sorted({wants(s, counted=True) for s in short})
-        need = (f"{len(short)} {'needs' if len(short) == 1 else 'need'} "
-                + " or ".join(k.removeprefix("needs ") for k in kinds)) if short else ""
-        facts = ""
-    else:
-        need, facts = (wants(worst) if worst is not None and worst.problem else ""), it.small
-    status_words = {k["one"] for k in needs_mod.KINDS.values()}
-    other = [w for w in it.needs if w not in status_words]
-    small = " · ".join(x for x in ("\u26a0\ufe0e Conflict" if conflict else "", facts, need, *other) if x)
-    text, cls = it.text, ["rb-open"] if it.status in ("hold", "request") else []
-    if worst is not None:
-        cls.append(f"rb-st-{worst.key}")
-        if worst.problem:
-            text = f"{worst.icon}\u00a0{text}"  # the mark never on a line of its own
-    if need:  # orange: people short; a word that isn't a status (`other`) stays in words, without the edge
-        cls.append("rb-needs")
-    if conflict:
-        cls.append("rb-conflict")
-    tip = " · ".join(x for x in (text, small) if x)
-    return _cell(text, cal, " ".join(cls), small, tip, it.ids,
-                 f"{calendars.label(cal)} · {block}" if it.counted else it.text)
-
-
-def _overlay(ctx: ui.Context, events: pd.DataFrame, day: date) -> None:
-    """Every program in each time block of the day, one row per calendar. When the blocks don't all fit, the
-    grid scrolls sideways with the calendars kept in view; on a phone each calendar becomes a card, and each
-    block in it names its time (the cell's data-label), so nothing is placed by column alone."""
-    # A conflict on a hidden Salesforce twin marks the row that shows it (the events here are folded).
-    o = overlay.build(events, day, ctx.conflict_ids)
-    if o["empty"]:
-        st.markdown("<div class='rb-ok'>No programs on the calendars shown for this day.</div>", unsafe_allow_html=True)
-        return
-    used = {b for _, row in o["rows"] for b in row}
-    daytime = {"b0", "b1", "b2", "b3", "b4", "b5"}
-    blocks = [b for b in o["blocks"] if b.key in used or b.key in daytime]
-    head = "".join(f"<th scope='col'>{html.escape(b.label)}</th>" for b in blocks)
-    body = []
-    for cal, row in o["rows"]:
-        cells = []
-        for b in blocks:
-            cells.append("".join(overlay_cell(ctx, it, cal, b.label) for it in row.get(b.key, [])))
-        body.append(f"<tr><th scope='row' class='rb-name'>{ui.cal_chip(cal)}</th>"
-                    + "".join(f"<td data-label=\"{html.escape(b.label)}\">{c}</td>" for b, c in zip(blocks, cells))
-                    + "</tr>")
-    name = f"Programs by time block, {day:%A, %B} {day.day}"
-    st.markdown(f"<div class='rb-board-wrap rb-overlay' role='region' aria-label=\"{html.escape(name)}\" tabindex='0'>"
-                f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption>"
-                f"<thead><tr><th scope='col'>Calendar</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
-                + OVERLAY_NAV, unsafe_allow_html=True)
-
-
-# Under the Time blocks grid when its blocks don't all fit beside the calendars' names (the page's CSS shows it then,
-# from the grid's own width): says so, and moves the grid a block at a time (the page script; each button is greyed
-# out at its end). Scrolling sideways does the same.
-OVERLAY_NAV = ("<div class='rb-ov-nav' role='group' aria-label='More time blocks'>"
-               "<span>More time blocks to the side</span>"
-               "<button type='button' class='rb-ov-go' data-dir='-1' disabled>← Earlier</button>"
-               "<button type='button' class='rb-ov-go' data-dir='1'>Later →</button></div>")
+        ui.day_list(shown, day, ctx, PAGE)
 
 
 def _time_or_days(ev: dict, day: date) -> str:
@@ -889,168 +695,6 @@ def _time_or_days(ev: dict, day: date) -> str:
         last = (ev["end"] - pd.Timedelta(seconds=1)).date()
         return "all day" if ev["start"].date() == last else f"until {last:%a %b} {last.day}"
     return rules.fmt_range(ev["start"], ev["end"])
-
-
-WORKING_HINT_PLANNER = "Click a name to open that person's schedule for the day."
-
-
-def _day_work(ctx: ui.Context, day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The day's active bookings, and the work on them that starts this day (one row per person and booking)."""
-    day_all = ui.on_day(rules.active(ctx.events), day)
-    work = rules._work(day_all)
-    return day_all, (work[work["start"].dt.date == day] if not work.empty else work)
-
-
-def working_rows(ctx: ui.Context, day: date) -> list[dict]:
-    """Everyone on staff working this day: name, staff_id, role, department, their first start and last end, their
-    hours, their week (hours, limit and over the limit, assistant.week_numbers: the numbers assistant.week_line
-    says), and each booking they're on ((start time, title in names: readiness.named_title), in order), with the
-    ids that open them. By department, then name. Staff only: volunteers are counted under the list
-    (volunteers_working), never a row, a name or hours, as on Staff & hours."""
-    from .. import assistant
-    day_all, work = _day_work(ctx, day)
-    if work.empty:
-        return []
-    hours = rules.staff_daily_hours(day_all)
-    hours = hours[hours["date"] == day].set_index("staff_id")["hours"].to_dict() if not hours.empty else {}
-    staff = ctx.snap.staff.set_index("staff_id")
-    vols = ctx.volunteer_ids
-    rows = []
-    for sid, grp in work.groupby("staff_id"):
-        if sid in vols:
-            continue
-        person = staff.loc[sid] if sid in staff.index else None
-        grp = grp.sort_values(["start", "title"]).drop_duplicates("event_id")
-        try:
-            wk = assistant.week_numbers(ctx.snap.events, ctx.snap.staff, ctx.plans, str(sid), day)
-            week = {"hours": float(wk.hours), "limit": wk.limit, "over": bool(wk.over)}
-        except Exception:  # a person Roundup can't work a week out for: no bar, never a broken Home
-            week = None
-        on = []
-        for s_, t, eid in zip(grp["start"], grp["title"], grp["event_id"]):
-            ev = ctx.by_id.get(eid)
-            on.append((rules.fmt_time(s_), str(readiness.named_title(ev)) if ev is not None else str(t)))
-        rows.append({"name": ctx.staff_name(sid), "staff_id": str(sid),
-                     "role": str(person["role"]) if person is not None else "",
-                     "department": str(person["department"]) if person is not None else "",
-                     "first": grp["start"].min(), "last": grp["end"].max(), "hours": round(hours.get(sid, 0.0), 2),
-                     "week": week, "on": on, "ids": [str(i) for i in grp["event_id"]]})
-    return sorted(rows, key=lambda r: (r["department"], r["name"]))
-
-
-def _hours_words(h: float) -> str:
-    """'7¾ hours', '1 hour': never a decimal (myday.hours_spoken)."""
-    from .. import myday
-    return myday.hours_spoken(h)
-
-
-def week_bar_html(week: dict | None) -> str:
-    """The week's hours as a bar and words, for a role that plans: '22 of 41 h' (navy, its words beside it); with no
-    limit on file (salaried), '22 h this week' and no bar; over the limit a navy clock and 'Over the limit', never
-    red. "" with no week."""
-    if not week:
-        return ""
-    from .. import myday
-    h, limit = float(week.get("hours") or 0), week.get("limit")
-    short = myday.hours_short(h)
-    if not limit:
-        return f"<div class='rb-wk'><span class='rb-wk-n'>{html.escape(short)} this week</span></div>"
-    words = f"{short.removesuffix(' h')} of {myday.hours_short(float(limit))}"
-    pct = max(0.0, min(100.0, 100.0 * h / float(limit)))
-    spoken = f"{myday.hours_spoken(h)} of {myday.hours_spoken(float(limit))} this week" + (
-        ", over the limit" if week.get("over") else "")
-    over = (f"<span class='rb-wk-over'>{icons.icon('time')}Over the limit</span>" if week.get("over") else "")
-    return (f"<div class='rb-wk' role='img' aria-label=\"{html.escape(spoken, quote=True)}\">"
-            f"<span class='rb-wk-bar' aria-hidden='true'><span style='width:{pct:.0f}%'></span></span>"
-            f"<span class='rb-wk-n' aria-hidden='true'>{html.escape(ui.keep_together(words))}</span>{over}</div>")
-
-
-WORKING_CSS = """
-.rb-wk { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin-top:.2rem; }
-.rb-wk-bar { display:inline-block; width:3.5rem; height:.45rem; border:1px solid var(--rb-heading); border-radius:3px;
-  overflow:hidden; flex:none; }
-.rb-wk-bar > span { display:block; height:100%; background:var(--rb-heading); }
-.rb-wk-n { white-space:nowrap; color:var(--rb-ink); font-size:.85rem; }
-.rb-wk-over { display:inline-flex; align-items:center; gap:.2rem; color:var(--rb-heading); font-weight:700;
-  font-size:.85rem; white-space:nowrap; }
-"""
-
-
-def _person_token(staff_id: str, day: date) -> str:
-    """views/team_day.person_token: a name's click opens Someone's schedule on that day."""
-    from . import team_day
-    return team_day.person_token(staff_id, day)
-
-
-def working_html(rows: list[dict], day: date, *, plans: bool = True) -> str:
-    """The "Who's working" list as an HTML table that wraps: every title in names and in full, each on a line with
-    its start time, so nothing is cut at the table's edge beside the rail (a canvas table cut the long ones). One
-    department for everyone: nothing says it. Several (Leadership, Whole center): each person's department sits under
-    their role. On a phone each row is a card.
-
-    For a role that plans (`plans`): the Hours column (their span and hours in words, "7¾ hours", then the week's
-    bar, "22 of 41 h"), and each name a button that opens their schedule on that day (team_day.person_token; until it
-    is there, everything they're on that day, as before). For anyone else a name is plain words and no hours show:
-    they never open a colleague's schedule or see their hours (Wave 15)."""
-    one_dept = len({r["department"] for r in rows}) <= 1
-    role_head = "Role" if one_dept else "Role and department"
-    heads = ["Name", role_head] + (["Hours"] if plans else []) + ["Scheduled on"]
-    body = []
-    for r in rows:
-        heading = f"{r['name']} · {day:%a %b} {day.day}"
-        token = _person_token(r.get("staff_id", ""), day) if plans and r.get("staff_id") else None
-        attr = (ui.open_attr([token], heading) if token else ui.open_attr(r["ids"], heading)) if plans else ""
-        on = "".join(f"<div class='rb-line'><span class='rb-muted'>{html.escape(ui.keep_together(t))}</span>"
-                     f"{ui.NBSP}{html.escape(ui.keep_together(title))}</div>" for t, title in r["on"])
-        # The hours may wrap after their dash ("12:00 PM–" / "12:30 PM"), never inside a time, so the four columns
-        # fit a tablet with extra-large text.
-        span = html.escape(ui.keep_together(rules.fmt_range(r["first"], r["last"]))).replace("–" + ui.WJ, "–<wbr>")
-        role = html.escape(r["role"][:1].upper() + r["role"][1:])  # "Instructor", as Team day and Fill say it
-        if not one_dept:
-            # "Camps/Community/Education" may wrap after a slash: whole, it alone widened the table past its box.
-            role += f"<div class='rb-muted'>{ui.soft_breaks(html.escape(r['department']))}</div>"
-        cells = [(role_head, role)]
-        if plans:
-            cells.append(("Hours", f"{span}<div class='rb-muted'>{html.escape(_hours_words(r['hours']))}</div>"
-                                   + week_bar_html(r.get("week"))))
-        cells.append(("Scheduled on", on))
-        name = (f"<button type='button' class='rb-who'{attr}>{html.escape(r['name'])}</button>" if plans
-                else f"<strong>{html.escape(r['name'])}</strong>")
-        body.append(f"<tr{attr}><th scope='row' class='rb-name'>{name}</th>"
-                    + "".join(f"<td data-label='{k}'>{v}</td>" for k, v in cells) + "</tr>")
-    name = f"Who's working, {day:%A, %B} {day.day}"
-    return (f"<div class='rb-board-wrap rb-working' role='region' aria-label=\"{html.escape(name)}\" tabindex='0'>"
-            f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption><thead><tr>"
-            + "".join(f"<th scope='col'>{h}</th>" for h in heads)
-            + f"</tr></thead><tbody>{''.join(body)}</tbody></table></div>")
-
-
-def volunteers_working(ctx: ui.Context, day: date) -> int:
-    """How many volunteers have time on the shared calendars this day: counted, never named."""
-    _, work = _day_work(ctx, day)
-    return 0 if work.empty else len(set(work["staff_id"]) & ctx.volunteer_ids)
-
-
-def volunteers_line(n: int) -> str:
-    """The one line about volunteers under Who's working (worded as on Staff & hours), or "" with none."""
-    return (f"Volunteers aren't listed here. {n} {'has' if n == 1 else 'have'} time on the shared calendars "
-            "this day.") if n else ""
-
-
-def _working(ctx: ui.Context, day: date) -> None:
-    """Everyone on staff working this day, with their hours (the "Who's working" tab), then volunteers counted.
-    Always the same two parts (the list or what's empty, then a caption), so a day with more never redraws."""
-    rows = working_rows(ctx, day)
-    line = volunteers_line(volunteers_working(ctx, day))
-    st.html(f"<style>{WORKING_CSS}</style>")  # takes no room
-    if not rows:
-        st.caption("No one is on the shared calendars for this day in this view." if not line else
-                   f"No staff are on the shared calendars for this day in this view. {line}")
-        return
-    plans = ui.role_plans(ctx.view.role)
-    st.markdown(working_html(rows, day, plans=plans) + (f"<p class='rb-muted'>{html.escape(line)}</p>" if line else ""),
-                unsafe_allow_html=True)
-    st.caption(WORKING_HINT_PLANNER if plans else "Who else is on the shared calendars this day.")
 
 
 def counts_html(tiles: list[dict], day: date, sets: dict) -> str:
@@ -1082,20 +726,6 @@ def next_day_tiles(ctx: ui.Context, events: pd.DataFrame, nxt: date, open_conf: 
     return day_tiles(ctx, live, conf, found, nxt, events, approvals=False)
 
 
-def _next_day(ctx: ui.Context, events: pd.DataFrame, day: date, open_conf: pd.DataFrame, whole: bool,
-              sets: dict) -> None:
-    """The next day (the tab after the schedule): its counts as today's tiles count them, then, for the roles
-    that run programs, each program's line, then a way to open it."""
-    nxt = day + timedelta(days=1)
-    html_out = counts_html(next_day_tiles(ctx, events, nxt, open_conf), nxt, sets)
-    if ctx.view.role in todo.LINE_ROLES:
-        rows = todo.program_lines(ctx, nxt, open_conf, whole=whole)
-        html_out += lines_html(rows, nxt, "", sets) if rows else f"<p class='rb-pline rb-muted'>{NO_LINES}</p>"
-    st.markdown(html_out, unsafe_allow_html=True)
-    st.button(f"Open {nxt:%A}", key="home_nextday", on_click=ui.shift_day, args=(1,), icon=":material/arrow_forward:",
-              type="tertiary")
-
-
 # ---------------------------------------------------------------------------
 # The numbers for the day (tiles), per role
 # ---------------------------------------------------------------------------
@@ -1104,14 +734,6 @@ def _waiting(ctx: ui.Context) -> dict[str, list]:
     (avail.waiting_for; avail.to_approve is the number), so Home says the same. A role that can't approve
     (store.RIGHTS) has nothing waiting for it."""
     return avail.waiting_for(ctx) if ctx.can("approve") else {}
-
-
-def _after_number(found: dict, tail: str) -> str:
-    """avail.label's words without the number in front, for a line that shows the number first (the rail's):
-    "availability answers waiting for approval", or for several kinds "waiting for approval: 1 availability
-    answer and 1 time-off request"."""
-    words = avail.label(found, tail)
-    return words.split(" ", 1)[1] if words else tail
 
 
 # What "View as" holds in the sidebar (ui._sidebar_view): kept across the approvals tile's page switch.
@@ -1376,37 +998,6 @@ def duty_links(ctx: ui.Context, day: date) -> list[tuple[str, str, str, dict]]:
     return [link for link in found if ui.PAGES.get(link[0]) is not None]
 
 
-def _rail_availability(ctx: ui.Context) -> None:
-    """Program managers, the volunteer team and Leadership: how open requests are going, and for a role that
-    approves (a program manager, Leadership) what waits for its yes, counted as the tile and To do count it."""
-    if ctx.view.role not in ("Program manager", "Volunteer team", "Leadership"):
-        return
-    reqs = ctx.plans.availability_requests
-    reqs = reqs[reqs["status"] == "open"] if reqs is not None and not reqs.empty else pd.DataFrame()
-    if ctx.view.role == "Volunteer team" and not reqs.empty:
-        reqs = reqs[reqs["audience"] == "volunteers"]
-    if ctx.view.role == "Program manager" and not reqs.empty:
-        reqs = reqs[(reqs["audience"] == "instructors")
-                    & reqs["department"].fillna("").isin([*ctx.view.programs, ""])]
-    found = _waiting(ctx)
-    waiting = avail.to_approve(found)
-    if reqs.empty and not waiting:
-        return
-    st.markdown(f"<div class='rb-rail-head'>{icons.icon('available')}Availability</div>", unsafe_allow_html=True)
-    lines = []
-    for r in (reqs.sort_values("due_day").head(2).to_dict("records") if not reqs.empty else []):
-        p = avail.progress(avail.status_table(ctx.plans, ctx.snap.staff, r, names=False))
-        lines.append(f"<div class='rb-line'><strong>{_words(r['title'])}</strong><br>"
-                     f"<span class='rb-muted'>{p['sent']} of {p['total']} sent{ui.NBSP}· "
-                     f"{_words(avail.due_text(r, ui.today(ctx)))}</span></div>")
-    if waiting:
-        lines.append(f"<div class='rb-line'>{icons.icon('waiting')}<strong>{waiting}</strong> "
-                     f"{html.escape(_after_number(found, 'waiting for approval'))}</div>")
-    st.markdown("".join(lines), unsafe_allow_html=True)
-    if ui.PAGES.get("team") is not None:
-        st.page_link(ui.PAGES["team"], label="Team availability", icon=":material/arrow_forward:")
-
-
 def changes_today(ctx: ui.Context) -> int:
     """How many changes you made in Roundup today, one per click: the lines Assignments' Your changes lists under
     Today (views/changes_view.lines_for on changes.mine: the signed-in person's, or with sign-in off this role's in
@@ -1417,47 +1008,9 @@ def changes_today(ctx: ui.Context) -> int:
     return len(changes_view.lines_for(ctx, changes_view.SPANS[0]))
 
 
-def _rail_changes(ctx: ui.Context) -> None:
-    """A role that plans, once it changed something today: "Your changes today (3)", opening Assignments' Your
-    changes (?tab=changes), where each opens its booking and an assignment has Undo. Nothing otherwise."""
-    n = changes_today(ctx)
-    if n:
-        st.page_link(ui.PAGES["assign"], label=f"Your changes today ({n})", icon=":material/history:",
-                     query_params={"tab": "changes"})
-
-
 # ---------------------------------------------------------------------------
 # Filters
 # ---------------------------------------------------------------------------
-def _filters(ctx: ui.Context, day_live: pd.DataFrame) -> tuple[set[str], str, bool]:
-    """Calendars (folded into one button), how to show the day, and "Only what needs attention"."""
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="home_filters"):
-        pickable = day_live[~day_live["event_type"].isin(ui.TIMELINE_HIDE)]
-        n_cals = len([k for k, n in ui.calendar_counts(pickable).items() if n])
-        n_on = len([k for k in ui.cal_on() if ui.calendar_counts(pickable).get(k)])
-        with st.popover(f"Calendars · {n_on} of {n_cals}", icon=":material/filter_list:"):
-            on = ui.calendar_picker_compact(pickable, key="home_cals")
-        view = _view_choice()
-        focus = st.toggle("Only what needs attention", key="home_focus",
-                          help="Show only the programs with a conflict or a need (an instructor, staff, a horse "
-                               "or volunteers).")
-        if _can_widen(ctx):
-            st.toggle("Whole center", key="home_whole",
-                      help=f"Your programs ({ui.programs_phrase(ctx.view.programs)}) are shown first. Turn this on to see every "
-                           "calendar at NAC.")
-    return on, view, focus
-
-
-def _can_widen(ctx: ui.Context) -> bool:
-    return bool(ctx.view.programs)
-
-
-def _whole_center(ctx: ui.Context) -> bool:
-    """A program manager starts on their own program; one switch (with the filters) shows the whole center.
-    Read before the switch is drawn, since the day's numbers depend on it."""
-    return _can_widen(ctx) and bool(st.session_state.get("home_whole"))
-
-
 # ---------------------------------------------------------------------------
 # A staff member's or volunteer's own day
 # ---------------------------------------------------------------------------
@@ -1674,21 +1227,34 @@ def render(ctx: ui.Context) -> None:
     _team_frame(ctx)
 
 
-def _changed(ctx: ui.Context, day: date) -> None:
-    """The volunteer team's Changed since you looked (views/changed.py: Roundup's own changes to bookings since this
-    browser last opened Home), then "Your changes today (N)"."""
+CHANGED_HEAD = "Changed since you looked"
+
+
+def changed_fold(ctx: ui.Context, day: date, *, key: str, scope_ids=None) -> int:
+    """One folded line, "Changed since you looked (N)", only when N > 0 (views/changed.py: Roundup's own changes to
+    these bookings, `scope_ids`, every booking when None, since this browser last opened Home); open, the changes as
+    the rail listed them, each opening its booking in Details. Nothing when nothing changed. Saves this browser's look
+    (seen.mark) either way. In one box that keeps its height while drawn again (rb_hold_changed_<key>). Returns N."""
+    from .. import data, seen
     from . import changed  # changed imports nothing from home; imported here as the other Homes are
-    changed.changed_since(ctx, day, key="team")
-    _rail_changes(ctx)
+    since = seen.since(ctx)
+    found = changed.changes(ctx, since, scope_ids=scope_ids, now=changed.local(data.mountain_now()).to_pydatetime())
+    with st.container(key=f"rb_hold_changed_{key}"):
+        if found:
+            with st.expander(f"{CHANGED_HEAD} ({len(found)})", icon=":material/history:"):
+                body = changed.body_html(ctx, day, since=since, first=seen.first_visit(), scope_ids=scope_ids)
+                st.markdown(body.split("</div>", 1)[-1], unsafe_allow_html=True)  # its rail head is the fold's label
+        seen.mark(ctx)
+    return len(found)
 
 
 TEAM_SPOTS_ROW = "vol-spots"  # To do's volunteer spots row (todo._volunteer_spots): the team's board lists them
 
 
 def _team_frame(ctx: ui.Context) -> None:
-    """The volunteer team's Home (and any role without one of its own): the title, the urgent spots to offer and its
-    boards (team_home.top), To do open (the team's list is its work), the shifts it offered, then On duty and
-    Availability, side by side on a computer and one after the other on a phone. No tiles."""
+    """The volunteer team's Home (and any role without one of its own): the title row, the urgent spots to offer and
+    its coverage board (team_home.top), then only "Changed since you looked (N)", folded, when something changed.
+    Team availability has the team's week and Open needs Who's free: no On duty or Availability here. No tiles."""
     from . import team_home
     day = ui.current_day(ctx)
     _toolbar(ctx, day)
@@ -1697,20 +1263,7 @@ def _team_frame(ctx: ui.Context) -> None:
         st.warning(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                    f"{ctx.last_day.day}, {ctx.last_day.year}; this day may be incomplete.")
     st.html(f"<style>{HOME_CSS}</style>")
-    # The volunteer spots row isn't drawn here: the board above lists them (nothing twice, F1).
-    found = todo.items(ctx, dismissed=ui.dismissed())
-    _todo_panel(ctx, [t for t in found if t.key != TEAM_SPOTS_ROW] if ctx.view.role == "Volunteer team" else found)
-    _offered(ctx)  # in the place right under To do, offers or none (nothing under it moves)
-    _changed(ctx, day)
-    if ui.is_phone():
-        _rail_duty(ctx, day)
-        _rail_availability(ctx)
-    else:
-        duty_col, avail_col = st.columns(2, gap="large")
-        with duty_col:
-            _rail_duty(ctx, day)
-        with avail_col:
-            _rail_availability(ctx)
+    changed_fold(ctx, day, key="team")
     ui.keep_day_in_address(day)
     ui.board_clicks(PAGE)  # once: anything on the boards above opens Details through it
     _conflicts_clicked()

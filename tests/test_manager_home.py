@@ -1,5 +1,6 @@
 """Home for a program manager and Leadership, one program at a time (views/manager_home.py; owner answers 4a and
-4c, Dec 22, 2026): the Program switcher, the program's scope, its Team day, and Whole center as before.
+4c, Dec 22, 2026; Wave 23): Showing (names only), the program's scope, its Team day, and Whole center's day by
+program.
 
 Invented people and bookings only, or the sample (its invented names are never written here: the sample is searched
 for what a test needs). The pages run in sample mode with data/raw/ pointed at an empty folder and the clock pinned."""
@@ -15,9 +16,9 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import planning, rules, todo, ui
+from roundup import planning, rules, ui
 from roundup.store import Store
-from roundup.views import center_home, day_panel, home, manager_home, team_day, team_home
+from roundup.views import day_panel, home, manager_home, team_day, team_home
 
 from .conftest import ev, events, person, staff_df
 from .test_home import LEAD, PM, TODAY, VT, sample_only  # noqa: F401  (sample_only: sample data, the clock pinned)
@@ -92,39 +93,16 @@ def test_a_program_manager_picks_from_my_programs_and_leadership_from_the_weeks_
     assert manager_home.programs_for(_ctx(LEAD), date(2027, 3, 1)) == [WHOLE]
 
 
-def test_each_choice_says_its_worst_count_as_a_mark_a_number_and_words():
-    lines = [{"program": "Equestrian", "no_instructor": 1, "need_people": 3, "conflicts": 2},
-             {"program": "Recreation", "no_instructor": 0, "need_people": 2, "conflicts": 1},
-             {"program": "Adventure", "no_instructor": 0, "need_people": 0, "conflicts": 1},
-             {"program": "Competition", "no_instructor": 2, "need_people": 0, "conflicts": 0},
-             {"program": "Lodge", "no_instructor": 0, "need_people": 1, "conflicts": 0},
-             {"program": "Moab Rafting", "no_instructor": 0, "need_people": 0, "conflicts": 2},
-             {"program": "Groups & Military", "no_instructor": 0, "need_people": 0, "conflicts": 0}]
-    said = {p: manager_home.label_for(p, lines).replace(ui.NBSP, " ")
-            for p in ("Equestrian", "Recreation", "Adventure", "Competition", "Lodge", "Moab Rafting",
-                      "Groups & Military", "Ski & Snowboard", WHOLE)}
-    assert said == {"Equestrian": "Equestrian · ✕ 1 needs an instructor",
-                    "Recreation": "Recreation · ! 2 need people",
-                    "Adventure": "Adventure · \u26a0\ufe0e 1 conflict",
-                    "Competition": "Competition · ✕ 2 need an instructor",
-                    "Lodge": "Lodge · ! 1 needs people",
-                    "Moab Rafting": "Moab Rafting · \u26a0\ufe0e 2 conflicts",
-                    "Groups & Military": "Groups & Military", "Ski & Snowboard": "Ski & Snowboard", WHOLE: WHOLE}
-    # The "·" never starts a line, and the mark keeps its number.
-    assert manager_home.label_for("Equestrian", lines).startswith(f"Equestrian{ui.NBSP}· ✕{ui.NBSP}1 ")
-    # A phone's select box shows its choice on one line, which can't wrap: the mark and the number only.
-    short = {p: manager_home.label_for(p, lines, short=True).replace(ui.NBSP, " ")
-             for p in ("Equestrian", "Recreation", "Adventure", "Groups & Military", WHOLE)}
-    assert short == {"Equestrian": "Equestrian · ✕ 1", "Recreation": "Recreation · ! 2",
-                     "Adventure": "Adventure · \u26a0\ufe0e 1", "Groups & Military": "Groups & Military", WHOLE: WHOLE}
-
-
-def test_more_choices_than_a_row_or_two_holds_and_a_phone_pick_in_a_select_box():
-    assert manager_home.MOST_SEGMENTS == 8
-    assert not manager_home.as_select_box(["Recreation", "Equestrian", WHOLE], phone=False)
-    assert not manager_home.as_select_box([*"abcdefg", WHOLE], phone=False)
-    assert manager_home.as_select_box([*"abcdefgh", WHOLE], phone=False)
-    assert manager_home.as_select_box(["Recreation", WHOLE], phone=True)
+def test_showing_is_a_select_box_of_names_wide_enough_for_the_longest():
+    """Showing ▾ is a plain select of names (what each needs is in Needs you today and This week): its box is as
+    wide as its longest choice, so a picked choice never wraps or is cut."""
+    assert manager_home.SHOWING == "Showing"
+    short = manager_home.showing_px(["Recreation", WHOLE])
+    assert manager_home.showing_px(["Camps/Community/Education", WHOLE]) > short >= 12 * 8.6
+    for gone in ("label_for", "SWITCH_HELP", "segments_rem", "SEGMENTS_REM", "as_select_box", "MOST_SEGMENTS",
+                 "VIEW_KEY", "PICTURES", "pictures_for", "filters_on", "BOARD_HELP", "BOARD_LINKS", "WEEK_LEGEND",
+                 "under_links", "double_booked", "DOUBLE_RULES", "open_program", "_PICK_ARGS"):
+        assert not hasattr(manager_home, gone), gone
 
 
 # ---------------------------------------------------------------------------
@@ -154,34 +132,15 @@ def test_leadership_opens_on_the_whole_center_and_a_program_manager_on_the_first
     assert manager_home.default_program(mine, options) == "Equestrian"
 
 
-def test_picking_a_program_opens_program_schedules_on_it_and_its_own_picture(state):
+def test_picking_a_program_opens_program_schedules_on_it(state):
     state.session_state[manager_home.KEY] = "Equestrian"
-    manager_home._picked("Program manager · Recreation and Equestrian||Recreation,Equestrian", PM, False)
+    manager_home._picked("Program manager · Recreation and Equestrian||Recreation,Equestrian")
     assert state.session_state["prog_cal"] == "equestrian"
     assert state.session_state["_prog_role"] == "Program manager · Recreation and Equestrian||Recreation,Equestrian"
-    # Equestrian's own picture is its Day sheet (manager_home.DEFAULT_PICTURE); a program without one, FIRST_PICTURE.
-    assert state.session_state[manager_home.VIEW_KEY] == manager_home.DEFAULT_PICTURE["Equestrian"] == "Day sheet"
-    assert manager_home.FIRST_PICTURE == "Team day"
-    # Whole center has no calendar of its own: Program schedules stays where it was; the day opens By program, for
-    # both roles (Home, round 2).
+    # Whole center has no calendar of its own: Program schedules stays where it was.
     state.session_state[manager_home.KEY] = WHOLE
-    manager_home._picked("who", LEAD, False)
+    manager_home._picked("who")
     assert state.session_state["prog_cal"] == "equestrian"
-    assert state.session_state[manager_home.VIEW_KEY] == manager_home.BY_PROGRAM == "By program"
-    manager_home._picked("who", PM, False)
-    assert state.session_state[manager_home.VIEW_KEY] == "By program"
-    manager_home._picked("who", PM, True)  # a phone, or "Show schedules as: Lists"
-    assert state.session_state[manager_home.VIEW_KEY] == "List"
-
-
-def test_the_one_place_to_change_a_programs_first_picture(monkeypatch):
-    """TO CONFIRM with the program managers (answer 4a): two constants decide it."""
-    assert manager_home.default_picture("Recreation", PM) == "Team day"
-    monkeypatch.setitem(manager_home.DEFAULT_PICTURE, "Equestrian", "Timeline")
-    assert manager_home.default_picture("Equestrian", LEAD) == "Timeline"
-    assert manager_home.default_picture("Recreation", LEAD) == "Team day"
-    assert manager_home.pictures_for("Recreation") == ["Team day", "Timeline", "Time blocks", "List"]
-    assert manager_home.pictures_for(WHOLE) == manager_home.CENTER_PICTURES == ["By program", "Time blocks", "List"]
 
 
 def test_the_title_names_the_program_and_the_day():
@@ -254,12 +213,14 @@ def _words(markup: str) -> str:
 
 def need_bars(markup: str) -> list[tuple[str, list[str]]]:
     """The Team day's first row: each lesson nobody teaches, (its spoken words, "\u2715 No instructor: ...", the ids it
-    opens). A booking on someone's lane says its title first, so it is never one of them."""
+    opens; [] for Home's still bars, whose fix is in Needs you today). A booking on someone's lane says its title
+    first, so it is never one of them."""
     found = []
-    for bar in re.findall(r'<button type="button" class="[^"]*rb-td-bar[^"]*"[^>]*>', markup):
+    for bar in re.findall(r'<(?:button type="button"|div) class="[^"]*rb-td-bar[^"]*"[^>]*>', markup):
         label = html.unescape(re.search(r'aria-label="([^"]*)"', bar).group(1))
         if label.startswith("\u2715 No instructor: "):
-            found.append((label, json.loads(html.unescape(re.search(r'data-rb-open="([^"]*)"', bar).group(1)))["ids"]))
+            opens = re.search(r'data-rb-open="([^"]*)"', bar)
+            found.append((label, json.loads(html.unescape(opens.group(1)))["ids"] if opens else []))
     return found
 
 
@@ -289,7 +250,11 @@ def test_with_nobody_working_the_team_day_says_so_for_the_program_and_its_lesson
     assert n and words.index(team_day.NEEDS_HEAD) < words.index("Nobody on the Adventure staff")
     assert "Fri Dec 18" in words and "1 on time off" in words
     [(label, ids)] = need_bars(markup)
-    assert ids == ["adv18"] and label.startswith("\u2715 No instructor: Sample Adventure lesson 18, 9:00")
+    # Home's Open row is a still picture (fix_buttons=False): its fix is in Needs you today, never twice on one screen.
+    assert kw["fix_buttons"] is False and ids == []
+    assert label.startswith("\u2715 No instructor: Sample Adventure lesson 18, 9:00")
+    [(_, opens)] = need_bars(team_day.html_of(ctx, friday, **{**kw, "fix_buttons": True})[0])
+    assert opens == ["adv18"]  # the Calendar's Staff lanes and Open needs keep the bar that opens it
     assert "Lee" not in words  # off all day: counted, never named
     # With people working: their lanes, and no row for a day with every lesson taught.
     drawn.clear()
@@ -302,42 +267,50 @@ def test_with_nobody_working_the_team_day_says_so_for_the_program_and_its_lesson
 
 
 def switcher(at):
-    """The Program switcher: a segmented control, or a select box when its choices wouldn't fit one row (cp3a #40,
-    manager_home.as_select_box: Leadership's every program with its count is one of those on a computer too)."""
-    found = [w for w in (*at.segmented_control, *at.selectbox) if w.key == manager_home.KEY]
+    """Showing ▾: a plain select box of names (Wave 23)."""
+    found = [w for w in at.selectbox if w.key == manager_home.KEY]
     assert len(found) == 1, found
     return found[0]
 
 
-def _board(at) -> dict[str, dict[str, int]]:
-    """Whole center's scoreboard (the center board), by program: each count it shows, from its buttons
-    (home-sb-<slug>-<kind>, "\u2715 1"). A program with nothing to count in a column has no button there."""
-    names = {str(b.key).removesuffix("-name"): b.label.replace(ui.ZWSP, "") for b in at.button
-             if str(b.key or "").startswith("home-sb-") and str(b.key).endswith("-name")}
-    found: dict[str, dict[str, int]] = {name: {} for name in names.values()}
-    for b in at.button:
-        key = str(b.key or "")
-        if key.startswith("home-sb-") and not key.endswith("-name"):
-            head, kind = key.rsplit("-", 1)
-            found[names[head]][kind] = int(re.search(r"\d+", b.label).group(0))
-    return found
+def _choices(at) -> list[str]:
+    return [str(o) for o in switcher(at).options]
 
 
-def test_the_team_day_opens_a_sample_lesson_with_no_instructor_in_details(monkeypatch):
+def _needs_ids(at) -> list[list[str]]:
+    """What each Needs you today row opens (its booking's button, ui.open_attr), in order."""
+    out = []
+    for m in at.markdown:
+        body = str(m.value)
+        if "class='rb-ff'" in body:
+            found = re.search(r'data-rb-open="([^"]*)"', body)
+            if found:
+                out.append(json.loads(html.unescape(found.group(1)))["ids"])
+    return out
+
+
+def test_the_team_day_marks_a_sample_lesson_with_no_instructor_and_needs_you_today_opens_it(monkeypatch):
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    counts = {p: row["no_instructor"] for p, row in _board(at).items() if row.get("no_instructor")}
-    counts = {p: n for p, n in counts.items() if manager_home.default_picture(p, LEAD) == manager_home.TEAM}
-    assert counts, "the sample has a lesson with no instructor today"
-    program, n = next(iter(counts.items()))
     assert not [m for m in at.markdown if "rb-td-need" in str(m.value)]  # Whole center: no Team day
-    switcher(at).set_value(program).run()
-    assert errors(at) == [] and at.session_state["home_view"] == "Team day"
-    [grid] = [str(m.value) for m in at.markdown if "rb-td-need" in str(m.value)]
-    bars = need_bars(grid)
-    assert len(bars) == n  # as many as the scoreboard and the switcher say
-    asked = {"ids": bars[0][1]}
-    # The browser's click on the bar, handed on by ui.board_clicks (no browser here: its answer stands in).
+    found = None
+    for program in _choices(at)[:-1]:
+        if program in (manager_home.SKI, manager_home.EQ):
+            continue  # their own boards
+        switcher(at).set_value(program).run()
+        assert errors(at) == [], program
+        grids = [str(m.value) for m in at.markdown if "rb-td-need" in str(m.value)]
+        if grids and need_bars(grids[0]):
+            found = program, need_bars(grids[0])
+            break
+    assert found, "the sample has a lesson with no instructor today"
+    program, bars = found
+    # Each still bar carries its Needs you today number; the row there opens it.
+    assert all(ids == [] for _, ids in bars)
+    opens = _needs_ids(at)
+    assert opens, "Needs you today lists it"
+    asked = {"ids": opens[0]}
+    # The browser's click on the row's booking, handed on by ui.board_clicks (no browser here: its answer stands in).
     monkeypatch.setattr(ui, "_board_component", lambda **kw: SimpleNamespace(open=json.dumps(asked)))
     at.run()
     assert errors(at) == []
@@ -386,82 +359,38 @@ def test_a_recreation_manager_opens_on_recreations_team_day(monkeypatch, sample_
     assert "Recreation today" in html.unescape(h1s(at)[0])
     assert h1s(at)[0].startswith("Home")  # the page's name first, for screen readers
     switch = switcher(at)
-    assert switch.label == "Program" and switch.value == "Recreation"
-    assert at.session_state["home_view"] == "Team day"
+    assert switch.label == manager_home.SHOWING and switch.value == "Recreation"
+    assert _choices(at) == ["Recreation", WHOLE]
     names = _grid_names(at)
     depts = dict(zip(sample_snapshot.staff["name"], sample_snapshot.staff["department"]))
     roles = dict(zip(sample_snapshot.staff["name"], sample_snapshot.staff["role"]))
     assert names and {depts[n] for n in names} == {"Recreation"} and "volunteer" not in {roles[n] for n in names}
-    # The Team day's key (views/team_day.key_line) says what its marks mean, and nothing of a booking being
-    # considered (there is none on Home).
-    foot = " ".join(str(m.value) for m in at.markdown if "rb-td-key" in str(m.value))
-    assert "dotted: draft" in foot and "grey: Time off" in foot and "this booking" not in foot
-    # No scoreboard for one program: the chips say its day.
-    assert not _board(at)
-    # Whole center: the center board's scoreboard, a row for every program with lessons, and the day By program.
+    # No key line under the Team day: what its marks mean is in Help.
+    assert not [m for m in at.markdown if "rb-td-key" in str(m.value)]
+    # Whole center: the day by program, no scoreboard and no lanes.
     switcher(at).set_value(WHOLE).run()
     assert errors(at) == []
     assert "Whole center today" in html.unescape(h1s(at)[0])
-    assert at.session_state["home_view"] == "By program"
-    assert len(_board(at)) > 1 and "Recreation" in _board(at)
+    assert not [b for b in at.button if str(b.key or "").startswith("home-sb-")]
     assert not _grid_names(at)
 
 
-def test_leadership_opens_on_the_whole_center_as_before(monkeypatch):
+def test_leadership_opens_on_the_whole_center(monkeypatch):
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
     assert "Whole center today" in html.unescape(h1s(at)[0])
-    assert at.session_state["home_view"] == "By program"
     assert switcher(at).value == WHOLE
-    # To do is one click away: its short form in the fold "All of To do (N)" (Home, round 2).
-    [fold] = [e for e in at.expander if e.label.startswith("All of To do (")]
-    shown = sum("rb-todo-title" in str(m.value) for m in fold.markdown)
-    assert 0 < shown <= todo.SHOWN
-    # (d) Beside each program its worst count, as the scoreboard counts it: \u2715 for a lesson with no instructor.
-    board = _board(at)
-    options = [o.replace(ui.NBSP, " ") for o in switcher(at).options]  # on screen
-    marked = 0
-    for program, row in board.items():
-        found = [o for o in options if o == program or o.startswith(f"{program} · ")]
-        if not found:
-            # A department with no lessons this week (Lodge, Equipment) is on the board only for a conflict that day
-            # (overview.program_lines), so the chips' count is every conflict that day; its name still opens it.
-            assert not row.get("lessons") and row.get("conflicts"), (program, row)
-            continue
-        [label] = found
-        if n := row.get("no_instructor"):
-            marked += 1
-            words = "needs" if n == 1 else "need"
-            assert label == f"{program} · \u2715 {n} {words} an instructor", label
-    assert marked, "the sample has a lesson with no instructor today"
-    assert options[-1] == WHOLE
-    # One program: its Team day, its title.
-    program = next(iter(board))
+    # Nothing under the day: no fold of To do, no Who's working.
+    assert not [e for e in at.expander if e.label.startswith("All of To do")]
+    options = _choices(at)
+    assert options[-1] == WHOLE and len(options) > 2
+    assert all(o in C.DEPARTMENTS for o in options[:-1]), options  # names only
+    # One program: its picture, its title; Program schedules follows.
+    program = next(o for o in options if o not in (manager_home.SKI, manager_home.EQ, WHOLE))
     switcher(at).set_value(program).run()
     assert errors(at) == []
     assert f"{program} today" in html.unescape(h1s(at)[0]).replace(ui.ZWSP, "")
-    assert at.session_state["home_view"] == "Team day"
     assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS[program]
-
-
-def test_a_department_on_the_board_only_for_a_conflict_opens_on_home(monkeypatch):
-    # The sample's Tuesday of week B: a lodge room double-booked from the day the second stay arrives (a double-booking
-    # is dated the day the two meet), and Lodge has no lessons (overview.program_lines gives it a row of its own, so
-    # Whole center counts every conflict that day). Its name opens it as any other.
-    day = date(2026, 12, 15)
-    at = open_as(monkeypatch, "home", LEAD, {"day": day.isoformat()})
-    assert errors(at) == []
-    found = {p: row for p, row in _board(at).items() if not row.get("lessons") and row.get("conflicts")}
-    assert "Lodge" in found, _board(at)
-    at.button(key=center_home.count_key("Lodge", "name")).click().run()
-    assert errors(at) == []
-    assert at.session_state[manager_home.KEY] == "Lodge"
-    # Kept a choice while it is picked (a segmented control, or a select box past MOST_SEGMENTS choices).
-    [switch] = [w for w in (*at.segmented_control, *at.selectbox) if w.key == manager_home.KEY]
-    assert str(switch.options[-2]).startswith("Lodge") and switch.options[-1] == WHOLE
-    title = html.unescape(h1s(at)[0]).replace(ui.ZWSP, "").replace(ui.NBSP, " ")
-    assert "Lodge \u00b7 " in title and "Tuesday, December 15" in title, title  # "Yesterday" between, in the tests
-    assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS["Lodge"]
 
 
 def test_program_schedules_opens_on_the_program_picked_on_home(monkeypatch):
@@ -481,80 +410,33 @@ def test_program_schedules_opens_on_the_program_picked_on_home(monkeypatch):
 def test_another_view_as_opens_on_its_own_program(monkeypatch):
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    other = next(p for p in _board(at) if p != "Recreation")
+    other = next(p for p in _choices(at)[:-1] if p != "Recreation")
     switcher(at).set_value(other).run()
     assert errors(at) == [] and switcher(at).value == other
     at.session_state[ui.MY_PROGRAMS_KEY] = ["Recreation"]
     at.selectbox(key="view_role").set_value(PM).run()
     assert errors(at) == []
     assert switcher(at).value == "Recreation"
-    assert at.session_state["home_view"] == "Team day"
 
 
-def test_a_phone_picks_the_program_in_a_select_box(monkeypatch):
+def test_a_phone_picks_the_program_from_names(monkeypatch):
     monkeypatch.setattr(ui, "is_phone", lambda: True)
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation", "Equestrian"])
     assert errors(at) == []
-    [box] = [s for s in at.selectbox if s.key == manager_home.KEY]
-    assert box.label == "Program" and box.value == "Recreation"
-    assert not [s for s in at.segmented_control if s.key == manager_home.KEY]
-    # Each choice's count as a mark and a number, never words a one-line box would cut off.
-    assert box.options[-1] == WHOLE
-    assert all(re.fullmatch(r"(Recreation|Equestrian)( · [✕!\u26a0\ufe0e]+ \d+)?", o.replace(ui.NBSP, " "))
-               for o in box.options[:-1]), box.options
+    box = switcher(at)
+    assert box.label == manager_home.SHOWING and box.value == "Recreation"
+    assert _choices(at) == ["Recreation", "Equestrian", WHOLE]
 
 
-def test_more_choices_than_most_segments_pick_in_a_select_box_and_the_pick_carries_over(monkeypatch):
-    """Both sample weeks have lessons in seven programs, so Leadership's eight choices (Whole center too) are a
-    segmented control. With room for only seven, the week of Dec 9 picks from a select box, and the pick still opens
-    the program; with room for eight again, the week of Dec 14 keeps the same program picked in a segmented control."""
-    monkeypatch.setattr(manager_home, "MOST_SEGMENTS", 7)
-    monkeypatch.setattr(manager_home, "SEGMENTS_REM", 1000.0)  # here only the number of choices decides (cp3a #40)
+def test_a_pick_carries_over_into_the_next_week(monkeypatch):
+    """A program picked on Dec 9 stays picked on Dec 16, kept a choice even in a week where it has no lessons."""
     at = open_as(monkeypatch, "home", LEAD, {"day": "2026-12-09"})
-    assert errors(at) == []
-    [box] = [s for s in at.selectbox if s.key == manager_home.KEY]
-    assert box.label == "Program" and box.value == WHOLE and len(box.options) > manager_home.MOST_SEGMENTS
-    assert not [s for s in at.segmented_control if s.key == manager_home.KEY]
-    assert at.session_state["home_view"] == "By program"
-    # A computer's select box is wide enough for the words.
-    counted = [o.replace(ui.NBSP, " ") for o in box.options if " · " in o.replace(ui.NBSP, " ")]
-    assert counted and all(re.search(r" \d+ [a-z]", o) for o in counted), counted
-    program = box.options[0].split(ui.NBSP)[0]  # the busiest, its name before its count
-    box.set_value(program).run()
+    assert errors(at) == [] and switcher(at).value == WHOLE
+    program = _choices(at)[0]  # the busiest that week
+    switcher(at).set_value(program).run()
     assert errors(at) == []
     assert f"{program} · Wednesday, December 9" in html.unescape(h1s(at)[0]).replace(ui.ZWSP, "").replace(ui.NBSP, " ")
-    assert at.session_state["home_view"] == manager_home.default_picture(program, LEAD)  # its board, or Team day
     assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS[program]
-    # The week of Dec 14 with room for its eight choices: the same program stays picked, now in a segmented control.
-    assert len(box.options) == 8
-    monkeypatch.setattr(manager_home, "MOST_SEGMENTS", 8)
     at.query_params["day"] = "2026-12-16"
     at.run()
-    assert errors(at) == []
-    assert at.segmented_control(key=manager_home.KEY).value == program
-    # Eight choices whose words wouldn't fit one row are a select box again (cp3a #40: never two rows), still picked.
-    monkeypatch.setattr(manager_home, "SEGMENTS_REM", 50.0)
-    at.run()
-    assert errors(at) == [] and at.selectbox(key=manager_home.KEY).value == program
-
-
-def test_a_pick_that_leaves_nothing_timed_says_the_chips_picked_it(monkeypatch):
-    """cp3a #42: Leadership's Whole center opened at night on its problems (a conflict on an all-day hold, drawn above
-    the chart) and By program said "Nothing with a start and end time on the calendars that are switched on" under a
-    scoreboard of 11 lessons, 9 ready. A pick that leaves nothing timed says the chips picked it, with Show all; so does
-    one program's Timeline."""
-    from roundup.views import chips
-    real = chips.line
-
-    def picked(*a, **kw):  # the chips as drawn, their pick one booking with no start and end time on the chart
-        real(*a, **kw)
-        return frozenset({"no-such-booking"})
-
-    monkeypatch.setattr(chips, "line", picked)
-    for role, kw in ((LEAD, {}), (PM, {"view_depts": ["Recreation"], "home_view": "Timeline"})):
-        at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()}, **kw)
-        assert errors(at) == [], role
-        said = " ".join([str(m.value) for m in at.markdown] + [str(i.value) for i in at.info])
-        assert chips.TIMED_EMPTY in said or chips.EMPTY in said, role
-        assert "switched on" not in said, role
-        assert [b for b in at.button if b.key == "home_chips_all_empty"], role
+    assert errors(at) == [] and switcher(at).value == program and program in _choices(at)

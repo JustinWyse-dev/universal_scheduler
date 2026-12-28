@@ -27,7 +27,8 @@ column per quarter hour, filling its box at any width, the hours across the top 
 
 Under the grid, in the same block: the volunteers as seats when the program's bookings ask for them ("Volunteers
 today: 2 of 3", a dot a seat) or counted ("2 volunteers working"), never named; how many are on time off all day
-(counted, never named or why) and one key line that says every mark and band in words. Every bar opens Details
+(counted, never named or why); what each mark and band means is in Help, never a key line on the page. Every bar
+opens Details
 (ui.open_attr) and every name the person's schedule, so the page calls ui.board_clicks(PAGE) once, then
 person_clicked(PAGE), and ends with ui.show_details(ctx, PAGE). Only a role that plans sees it (ui.plans_here), so a
 staff member never opens a colleague's schedule. Nothing here writes.
@@ -108,8 +109,6 @@ CSS = """
 .rb-td-seats { display:inline-flex; flex-wrap:wrap; gap:.2rem; vertical-align:middle; margin:0 .3rem; }
 .rb-td-seat { display:inline-block; width:.7rem; height:.7rem; border-radius:50%; border:1.5px solid var(--rb-heading); }
 .rb-td-seat-on { background:var(--rb-heading); }
-.rb-td-sw-shift { background:var(--rb-today); border:1px solid var(--rb-border); }
-.rb-td-sw-call { border:1.5px dashed var(--rb-muted); }
 .rb-td-need { gap:.2rem; }
 .rb-td-open { display:flex; flex-wrap:wrap; gap:.2rem .35rem; }
 .rb-td-fact { color:var(--rb-muted); font-size:.82rem; }
@@ -131,17 +130,10 @@ CSS = """
   font-size:.9em; line-height:1.15; }
 @container rb-td-bar (max-width: 1.6em) { .rb-td-pin { display:none; } }
 .rb-td-dim { opacity:.35; }
+/* A still bar (Home's Open row): the same look, nothing to click. */
+.rb-dp-bar.rb-td-still { cursor:default; }
 .rb-td-now { align-self:stretch; justify-self:start; width:2px; margin-left:calc(var(--rb-at) - 1px);
   background:var(--rb-heading); z-index:1; pointer-events:none; }
-.rb-td-key { flex-wrap:wrap; align-items:center; gap:.2rem .5rem; }
-.rb-td-key .rb-td-k { display:inline-flex; align-items:center; gap:.25rem; white-space:nowrap; }
-.rb-td-key .rb-td-k:not(:last-child)::after { content:"\\00B7"; margin-left:.3rem; color:var(--rb-muted); }
-.rb-td-key .rb-st { white-space:nowrap; }
-.rb-td-sw { display:inline-block; width:1.1em; height:.8em; border-radius:2px; flex:none; }
-.rb-td-sw-dot { border:2px dotted var(--rb-ink); }
-.rb-td-sw-off { border:1px solid var(--rb-muted); background:color-mix(in srgb, var(--rb-muted) 24%, var(--rb-card)); }
-.rb-td-sw-now { width:2px; height:1em; background:var(--rb-heading); }
-.rb-td-k-chg { color:var(--rb-heading); font-weight:700; }
 """
 
 
@@ -361,10 +353,16 @@ def _unconfirmed(ctx: ui.Context, b: assistant.Block, staff_id: str, now) -> boo
     return answer.answerable(ev, now) and planning.answer_for(ctx.plans, b.event_id, staff_id) == ""
 
 
-def _bar(cls: list[str], at: str, attr: str, steps: list[str], label: str, pin: int | None) -> str:
+def _bar(cls: list[str], at: str, attr: str, steps: list[str], label: str, pin: int | None,
+         button: bool = True) -> str:
+    """A bar: a button that opens its booking in Details; with `button` False (Home's Open row, whose fix is in Needs
+    you today) a still picture of the same words and look, its pin number the way to its fix, and no control."""
     pin_html = f'<span class="rb-td-pin" aria-hidden="true">{int(pin)}</span>' if pin else ""
-    label = f"{label}, Fix first {int(pin)}" if pin else label
+    label = f"{label}, Needs you today {int(pin)}" if pin else label
     safe = html.escape(label, quote=True)
+    if not button:
+        return (f'<div class="{" ".join([*cls, "rb-td-still"])}"{at} role="img" aria-label="{safe}" title="{safe}">'
+                f'{pin_html}{steps_html(steps)}</div>')
     return (f'<button type="button" class="{" ".join(cls)}"{at}{attr} aria-label="{safe}" title="{safe}">'
             f'{pin_html}{steps_html(steps)}</button>')
 
@@ -398,7 +396,8 @@ def lane_bar(ctx: ui.Context, b: assistant.Block, cant: bool, staff_id: str, *, 
     return _bar(cls, at, ui.open_attr([b.event_id], f"{b.title} · {heading}"), steps, words, pin)
 
 
-def need_bar(ctx: ui.Context, ev: dict, *, at: str, heading: str, pin: int | None = None, dim: bool = False) -> str:
+def need_bar(ctx: ui.Context, ev: dict, *, at: str, heading: str, pin: int | None = None, dim: bool = False,
+             button: bool = True) -> str:
     """A lesson nobody teaches, in the ✕ row: red and filled, "✕ Cycling 2:15 PM"; its title and aria-label "✕ No
     instructor: Cycling, 2:15 PM–3:30 PM"."""
     eid = str(ev["event_id"])
@@ -413,14 +412,14 @@ def need_bar(ctx: ui.Context, ev: dict, *, at: str, heading: str, pin: int | Non
     cls = ["rb-dp-bar", f"rb-cal-{assistant._cal(ev)}", "rb-st-no_instructor", "rb-td-bar",
            *(["rb-dp-conflict"] if conflict else []), *(["rb-dp-draft"] if draft else []),
            *(["rb-td-dim"] if dim else [])]
-    return _bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin)
+    return _bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin, button)
 
 
 OPEN_WORDS = {"staff": "Needs staff", "horse": "Needs a horse", "instructor": readiness.WORDS[readiness.NO_INSTRUCTOR]}
 
 
 def open_bar(ctx: ui.Context, ev: dict, kind: str, *, at: str, heading: str, pin: int | None = None,
-             dim: bool = False) -> str:
+             dim: bool = False, button: bool = True) -> str:
     """A shift still short of staff, or a booking that needs a horse, in the Open row: orange, "! Lodge shift 8:00
     AM"; its title and aria-label "! Needs staff: Lodge shift, 8:00 AM–2:00 PM"."""
     eid = str(ev["event_id"])
@@ -435,7 +434,7 @@ def open_bar(ctx: ui.Context, ev: dict, kind: str, *, at: str, heading: str, pin
     cls = ["rb-dp-bar", f"rb-cal-{assistant._cal(ev)}", "rb-st-needs", "rb-td-bar",
            *(["rb-dp-conflict"] if conflict else []), *(["rb-dp-draft"] if draft else []),
            *(["rb-td-dim"] if dim else [])]
-    return _bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin)
+    return _bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin, button)
 
 
 # ---------------------------------------------------------------------------
@@ -478,7 +477,7 @@ def open_sub_html(placed: list) -> str:
 
 
 def _need_row(ctx: ui.Context, lessons: list[dict], day: date, lo: int, n: int, r: int, body: list[str], *,
-              only: frozenset, pins: dict, needs: list[dict] | None = None) -> int:
+              only: frozenset, pins: dict, needs: list[dict] | None = None, fix_buttons: bool = True) -> int:
     """The Open row: "Open" and how many, each lesson nobody teaches a red bar first, then each shift short of staff
     and each horse need an orange one. Returns the next row."""
     heading = day_panel._day_words(day)
@@ -498,8 +497,9 @@ def _need_row(ctx: ui.Context, lessons: list[dict], day: date, lo: int, n: int, 
     for (ev, kind, at), ln in zip(placed, lane):
         eid = str(ev["event_id"])
         where, pin, dim = day_panel._at(r + ln, at), pins.get(eid), bool(only) and eid not in only
-        body.append(need_bar(ctx, ev, at=where, heading=heading, pin=pin, dim=dim) if kind == "instructor" else
-                    open_bar(ctx, ev, kind, at=where, heading=heading, pin=pin, dim=dim))
+        body.append(need_bar(ctx, ev, at=where, heading=heading, pin=pin, dim=dim, button=fix_buttons)
+                    if kind == "instructor" else
+                    open_bar(ctx, ev, kind, at=where, heading=heading, pin=pin, dim=dim, button=fix_buttons))
     return r + lanes
 
 
@@ -551,28 +551,6 @@ def _person_row(ctx: ui.Context, row: assistant.Row, day: date, lo: int, n: int,
     return r + lanes
 
 
-def key_line(now: pd.Timestamp | None) -> str:
-    """What the marks mean, each in its own look; the now line's part only on today."""
-    def pill(key, icon, words):
-        return (f'<span class="rb-td-k"><span class="rb-st rb-st-{key}"><span aria-hidden="true">{icon}</span>'
-                f'{words}</span></span>')
-    parts = [pill(readiness.NO_INSTRUCTOR, readiness.ICONS[readiness.NO_INSTRUCTOR], "No instructor"),
-             pill(readiness.NEEDS, readiness.ICONS[readiness.NEEDS], "Needs people"),
-             pill("conflict", "⚠︎", "Conflict"),
-             f'<span class="rb-td-k rb-td-k-chg">{CHANGED} {_e(ui.CHANGED_WORDS)}</span>',
-             '<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-dot" aria-hidden="true"></span>dotted: draft</span>',
-             f'<span class="rb-td-k">{_e(NOT_CONFIRMED)}</span>',
-             '<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-off" aria-hidden="true"></span>grey: Time off</span>',
-             '<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-shift" aria-hidden="true"></span>pale band: on shift'
-             '</span>',
-             '<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-call" aria-hidden="true"></span>dashed band: on call'
-             '</span>']
-    if now is not None:
-        parts.append(f'<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-now" aria-hidden="true"></span>'
-                     f'navy line: now, {_e(rules.fmt_time(now))}</span>')
-    return f'<p class="rb-dp-foot rb-td-key">{"".join(parts)}</p>'
-
-
 def seats_html(have: int, need: int, when: str = "today") -> str:
     """'Volunteers today: 2 of 3' ('Volunteers that day: …' on another day) with a dot a seat (filled navy when someone
     is on it), never a name; at most 24 dots, the words say the number. HTML."""
@@ -603,7 +581,7 @@ def empty_words(program: str, day: date) -> str:
 
 def _parts(ctx: ui.Context, day: date, *, program: str, people: list[str], volunteers: int, lessons: list[dict],
            off: int, only: frozenset = frozenset(), pins: dict | None = None, needs: list[dict] | None = None,
-           seats: tuple[int, int] | None = None) -> tuple[str, str, int]:
+           seats: tuple[int, int] | None = None, fix_buttons: bool = True) -> tuple[str, str, int]:
     """(the grid or what's empty, the lines under it, the grid's quarter-hour columns; 0 with no grid)."""
     only, pins = frozenset(str(i) for i in (only or ())), {str(k): v for k, v in (pins or {}).items()}
     rows = assistant.day_rows(ctx.snap.events, ctx.snap.staff, ctx.plans, day, people)
@@ -617,7 +595,7 @@ def _parts(ctx: ui.Context, day: date, *, program: str, people: list[str], volun
         lo, hi = _hours(rows, [*lessons, *(nd["ev"] for nd in needs)], day)
         n = (hi - lo) * 4
         body, r = [], 2
-        r = _need_row(ctx, lessons, day, lo, n, r, body, only=only, pins=pins, needs=needs)
+        r = _need_row(ctx, lessons, day, lo, n, r, body, only=only, pins=pins, needs=needs, fix_buttons=fix_buttons)
         for row in rows:
             r = _person_row(ctx, row, day, lo, n, r, body, only=only, pins=pins, now=check_now)
         total = max(r - 1, 1)
@@ -641,21 +619,19 @@ def _parts(ctx: ui.Context, day: date, *, program: str, people: list[str], volun
         foot.append(f'<p class="rb-dp-foot">{icons.icon("info")}<span>{line}</span></p>')
     if off:
         foot.append(f"<p class='rb-pline rb-muted rb-team-off'>{icons.icon('unavailable')} {_e(off_words(off))}</p>")
-    if n:
-        foot.append(key_line(shown_now))
     return "".join(grid), "".join(foot), n
 
 
 def html_of(ctx: ui.Context, day: date, *, program: str, people: list[str], volunteers: int, lessons: list[dict],
             off: int, only: frozenset = frozenset(), pins: dict | None = None, needs: list[dict] | None = None,
-            seats: tuple[int, int] | None = None) -> tuple[str, int]:
+            seats: tuple[int, int] | None = None, fix_buttons: bool = True) -> tuple[str, int]:
     """(the Team day as one HTML block, the grid's quarter-hour columns; 0 with no grid). ("", 0) for a role that
     doesn't plan. `needs`: the day's other open needs for the Open row ({"ev", "kind": "staff" or "horse"}); `seats`:
     (volunteers on, volunteer seats) when the program's bookings ask for volunteers."""
     if not ui.plans_here(ctx):
         return "", 0
     grid, foot, n = _parts(ctx, day, program=program, people=people, volunteers=volunteers, lessons=lessons, off=off,
-                           only=only, pins=pins, needs=needs, seats=seats)
+                           only=only, pins=pins, needs=needs, seats=seats, fix_buttons=fix_buttons)
     return grid + foot, n
 
 
@@ -683,19 +659,20 @@ def folded(people: list[str], shown_all: bool) -> tuple[list[str], int]:
 
 def draw(ctx: ui.Context, day: date, *, program: str, people: list[str], volunteers: int, lessons: list[dict],
          off: int, only: frozenset = frozenset(), pins: dict | None = None, key: str = "home",
-         needs: list[dict] | None = None, seats: tuple[int, int] | None = None) -> None:
+         needs: list[dict] | None = None, seats: tuple[int, int] | None = None, fix_buttons: bool = True) -> None:
     """Draw the program's Team day as one block: the caller holds it in its own box (home.DAY_BOX). More than
     ROWS_SHOWN people: the first ROWS_SHOWN, then "N more working today · Show" (a quiet button, kept for this program
     and day in the session) that draws the rest in place. Nothing for a role that doesn't plan. Call
     ui.board_clicks(PAGE) once on the page, then person_clicked(PAGE) and ui.show_details(ctx, PAGE): every bar opens
-    in Details and every name the person's schedule."""
+    in Details and every name the person's schedule. `fix_buttons` False (Home, whose Needs you today holds the
+    fixes): the Open row's bars are still pictures with their pin numbers, never a second way to fix them."""
     if not ui.plans_here(ctx):
         return
     tag = _more_key(key, program, day)
     shown_all = bool((st.session_state.get(MORE) or {}).get(tag))
     drawn, more = folded(people, shown_all)
     grid, foot, n = _parts(ctx, day, program=program, people=drawn, volunteers=volunteers, lessons=lessons, off=off,
-                           only=only, pins=pins, needs=needs, seats=seats)
+                           only=only, pins=pins, needs=needs, seats=seats, fix_buttons=fix_buttons)
     css = day_panel.CSS + (day_panel._cols_css(n) if n else "") + CSS + STEP_CSS + HOURS_CSS
     st.html(f"<style>{css}</style>")
     k = f"td_more_{day_panel._key(key)}"

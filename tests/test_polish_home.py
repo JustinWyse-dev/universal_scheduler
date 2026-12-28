@@ -178,11 +178,11 @@ def test_answers_one_after_another_leave_every_other_row_in_its_place(monkeypatc
     assert _page(at) == page
 
 
-def test_shifts_you_offered_keep_one_place_on_home(monkeypatch):
-    """Nothing offered, something offered, the Withdraw's words in its row's place, nothing again: one place on
-    Home all along, so nothing under it moves into another's place."""
+def test_an_offer_adds_nothing_to_a_planners_home(monkeypatch):
+    """Wave 23: Shifts you offered left every planner Home (Open needs says where each offer stands): an offer made
+    adds no part to Home and moves nothing on it."""
     from .test_offers import SOON, _free_need
-    from .test_todo import _button, _store
+    from .test_todo import _store
     at = run_page(monkeypatch, "home", PM)
     assert errors(at) == []
     db = _store(at)
@@ -192,27 +192,11 @@ def test_shifts_you_offered_keep_one_place_on_home(monkeypatch):
     if e is None:
         pytest.skip("No open Recreation shift in the sample")
     page = _page(at)
-    if "home_todo_list" in page:  # To do drawn open (nothing in it)
-        at_place = page.index("home_todo_list") + 1
-    else:  # a program manager's To do, folded one click away: the shifts offered come right under the fold
-        kids = [at.main.children[i] for i in sorted(at.main.children)]
-        at_place = next(i for i, c in enumerate(kids) if str(getattr(c, "label", "")).startswith("All of To do")) + 1
-    assert page[at_place] == "empty"  # nothing offered yet: an empty place
+    assert "home_offered_list" not in page
     db.offer_shift(PM, e["event_id"], kind, [sid])
     at.run()
     assert errors(at) == []
-    shown = _page(at)
-    assert len(shown) == len(page) and shown[at_place] == "home_offered_list"
-    offered = _layout(_block(at, "home_offered_list"))
-    [row] = [k for k in offered if k.startswith("rb_offer_")]
-    _button(at, "-wd").click().run()
-    assert errors(at) == []
-    after = _layout(_block(at, "home_offered_list"))
-    assert after[offered.index(row)] == "markdown" and not any(k.startswith("rb_offer_") for k in after)
-    assert any("Withdrew the offer" in str(m.value) for m in at.markdown)
-    assert len(_page(at)) == len(page)
-    at.run()
-    assert _page(at) == page  # an empty place again
+    assert _page(at) == page and "Shifts you offered" not in " ".join(str(m.value) for m in at.markdown)
 
 
 def test_my_schedule_says_what_an_answer_did_where_it_shows_it_and_never_toasts(monkeypatch):
@@ -362,25 +346,6 @@ def test_lodge_and_groups_count_lines_say_a_number_and_a_few_words(monkeypatch, 
 # ---------------------------------------------------------------------------
 # Time blocks: every cell names its block (a phone shows each row as a card)
 # ---------------------------------------------------------------------------
-def test_every_time_blocks_cell_names_its_block(monkeypatch):
-    at = run_page(monkeypatch, "home", "Leadership")
-    assert errors(at) == []
-    assert at.session_state["home_view"] == "By program"  # Leadership opens on the center board's day by program
-    at.segmented_control(key="home_view").set_value("Time blocks").run()
-    assert errors(at) == []
-    [board] = [m.value for m in at.markdown if "rb-overlay" in str(m.value)]
-    heads = re.findall(r"<th scope='col'>(.*?)</th>", board)[1:]  # after "Calendar"
-    cells = re.findall(r"<td([^>]*)>", board)
-    assert cells and heads
-    labels = [re.search(r'data-label="([^"]*)"', c) for c in cells]
-    assert all(labels), "a time block cell without its block's name"
-    # Row by row, the cells name the blocks in the heading's order.
-    assert [m.group(1) for m in labels[:len(heads)]] == heads
-    # The board keeps the classes the shared look styles (and the phone's card layout reads).
-    assert "<div class='rb-board-wrap rb-overlay'" in board and "<table class='rb-board'>" in board
-    assert "<thead>" in board and "<tbody>" in board and "class='rb-name'" in board
-
-
 # ---------------------------------------------------------------------------
 # Slashes: "Camps/Community/Education" breaks at a slash, never mid-word
 # ---------------------------------------------------------------------------

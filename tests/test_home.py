@@ -265,28 +265,6 @@ def _number(text: str) -> int:
     return int(re.search(r"\d+", text).group())
 
 
-def test_each_count_in_a_program_line_opens_as_many_as_it_says():
-    ctx = _ctx(LEAD)
-    open_conf = home.home_conflicts(ctx, False)
-    sets: dict = {}
-    markup = home.lines_html(todo.program_lines(ctx, TODAY, open_conf), TODAY, "today", sets)
-    [rec] = [li for li in re.findall(r"<li>(.*?)</li>", markup) if "Recreation today:" in li]
-    assert [b["text"] for b in _buttons(rec)] == ["7 lessons", "✕ 2 need an instructor", "! 2 need people",
-                                                  "✓ 2 ready", "? 1 staffing unknown", "⚠︎ 1 conflict"]
-    found = _buttons(markup)
-    assert len(found) == 8  # and Groups & Military's "1 lesson · ? 1 staffing unknown"
-    for b in found:
-        if b["ids"][0].startswith(home.CONF_MARK):  # a conflicts count: its conflicts, by a token
-            keys = sets[b["ids"][0].removeprefix(home.CONF_MARK)]["keys"]
-            assert len(home.conflicts_opened(ctx, open_conf, keys)) == _number(b["text"])
-        else:
-            assert len(set(b["ids"])) == len(b["ids"]) == _number(b["text"]), b
-    # Who is on time off is counted in people: words, under the counts that open their lessons.
-    assert "1 instructor on time off" in re.sub(r"<[^>]+>", "", markup).replace(ui.NBSP, " ")
-    # No rule's key (it names bookings and people) is ever written into the page.
-    assert not any(k in markup for k in open_conf["key"])
-
-
 def test_the_next_day_counts_by_todays_definitions_and_opens_the_same():
     """The Tomorrow tab said "N bookings · N with no instructor" by its own definitions. It now counts what today's
     tiles count (the approvals tile counts what waits now, not a day's), each opening what its tile opens."""
@@ -307,22 +285,13 @@ def test_the_next_day_counts_by_todays_definitions_and_opens_the_same():
     assert "2 no instructor, 1 on time off" in re.sub(r"<[^>]+>", "", markup).replace(ui.NBSP, " ")
 
 
-def test_the_time_blocks_grid_takes_each_cells_status_from_the_session():
-    """Each cell is colored and marked by its booking's status as every card shows it (ctx.status), says what it
-    needs in words with the thick edge, and a conflict says so with a dashed outline."""
-    from roundup import overlay
-    ctx = _ctx(LEAD)
-    day_live = ctx.fold_ski(ui.on_day(ctx.events, TODAY))
-    o = overlay.build(day_live, TODAY, ctx.conflict_ids)
-    cells = {it.ids[0]: home.overlay_cell(ctx, it, cal, "Morning") for cal, row in o["rows"]
-             for items in row.values() for it in items}
-    words = {i: re.sub(r"<[^>]+>", " ", c).replace(ui.NBSP, " ") for i, c in cells.items()}
-    assert "rb-st-no_instructor" in cells["away"] and "rb-needs" in cells["away"] and "rb-conflict" in cells["away"]
-    assert "✕ Archery · Sky Group" in words["away"] and "⚠︎ Conflict · 1 staff · needs an instructor" in words["away"]
-    assert "rb-st-needs" in cells["short"] and "! Archery · Short Group" in words["short"]
-    assert "1 staff · needs 2 volunteers" in words["short"]
-    assert "rb-st-ready" in cells["ready"] and "rb-needs" not in cells["ready"] and "needs" not in words["ready"]
-    assert not any("Conflict: " in c for c in cells.values())
+def test_homes_time_blocks_timeline_and_program_lines_are_gone():
+    """Wave 23: Home draws the role's one picture; its Timeline, Time blocks and program lines left with "Show the
+    day as" (the List stays for the Accessibility lists setting)."""
+    for gone in ("_overlay", "overlay_cell", "OVERLAY_NAV", "wants", "VIEWS", "_view_choice", "_program_lines",
+                 "lines_html", "line_html", "_working", "working_rows", "working_html", "week_bar_html",
+                 "WORKING_HINT_PLANNER", "_rail_availability", "_rail_changes", "_next_day", "_rail_attention"):
+        assert not hasattr(home, gone), gone
 
 
 def test_the_whole_center_counts_everyones_time_off_on_duty():
@@ -364,66 +333,50 @@ def _opens_its_conflicts(at, button, n: int, program: str) -> None:
     at.run()
 
 
-def test_a_count_of_conflicts_opens_them_in_a_pop_up(monkeypatch):
-    """The center board's ⚠︎ count for a program (Whole center's scoreboard), and the conflicts chip above a
-    program's own board (which can't be filtered), open their conflicts in Home's Conflicts pop-up."""
-    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
-    assert errors(at) == []
-    assert at.session_state["home_program"] == "Whole center"
-    counts = [b for b in at.button if re.fullmatch(r"home-sb-[a-z0-9-]+-conflicts", str(b.key or ""))]
-    if not counts:
-        pytest.skip("No conflict in the sample on this day")
-    first = counts[0]
-    n = int(re.search(r"(\d+)", first.label).group(1))
-    slug = first.key.removeprefix("home-sb-").removesuffix("-conflicts")
-    [program] = [p for p in C.DEPARTMENTS if re.sub(r"[^a-z0-9]+", "-", p.lower()).strip("-") == slug]
-    _opens_its_conflicts(at, first, n, program)
-    # A program whose own board can't be filtered: its chips are buttons, and the conflicts one opens them.
-    for program in ("Equestrian", "Ski & Snowboard"):
-        at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=[program])
+def test_a_conflict_in_needs_you_today_opens_it_in_a_pop_up(monkeypatch):
+    """A conflict in Needs you today (Ways to fix it) and a decision only Leadership makes (Decide) open Home's
+    Conflicts pop-up on that one hit."""
+    for role, kw in ((LEAD, {}), (PM, {"view_depts": ["Recreation"]})):
+        at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()}, **kw)
         assert errors(at) == []
-        chip = next((b for b in at.button if b.key == "home_chips_open_conflicts"), None)
-        if chip is None:
+        opener = next((b for b in at.button if b.label in ("Decide", "Ways to fix it")), None)
+        if opener is None:
             continue
-        _opens_its_conflicts(at, chip, int(re.search(r"(\d+)", chip.label).group(1)), program)
+        program = "" if role == LEAD else ("" if opener.label == "Decide" else "Recreation")
+        _opens_its_conflicts(at, opener, 1, program)
+        return
+    pytest.skip("No conflict to decide in the sample's Needs you today on this day")
 
 
-@pytest.mark.parametrize("role", [PM, LEAD, LODGE])
-def test_on_duty_leads_to_whos_free_and_someone_called_out(monkeypatch, role):
-    """For the roles that assign, the two ways to cover a gap, on the day on screen."""
+@pytest.mark.parametrize("role", [PM, LEAD])
+def test_no_on_duty_links_on_a_planners_home(monkeypatch, role):
+    """Wave 23: On duty left the planners' Home (Who's free and Someone called out are on Open needs and in the
+    menu)."""
     at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    links = {str(p.proto.label): str(p.proto.query_string) for p in at.main.get("page_link")}
-    if role == LODGE:
-        assert "Who's free" not in links and "Someone called out" not in links
-    else:
-        assert links["Who's free"] == f"tab=free&day={TODAY.isoformat()}"
-        assert links["Someone called out"] == f"day={TODAY.isoformat()}"
+    links = {str(p.proto.label) for p in at.main.get("page_link")}
+    assert "Who's free" not in links and "Someone called out" not in links
+    assert "On duty" not in " ".join(str(m.value) for m in at.markdown)
 
 
 def _rail_columns(at) -> list:
     return [c for c in at.columns if any("rb-rail-head" in str(m.value) for m in c.markdown)]
 
 
-def test_leadership_and_a_program_manager_keep_the_rail_beside_the_day(monkeypatch):
-    """Leadership's center board puts the day by program beside its rail: Only Leadership decides, To approve,
-    Changed since you looked, On duty. A program manager's day keeps its rail (Fix first first) beside it too, the
-    narrower column."""
-    def heads(col) -> str:
-        return " ".join(str(m.value) for m in col.markdown if "rb-rail-head" in str(m.value))
+def test_leadership_and_a_program_manager_keep_the_column_beside_the_day(monkeypatch):
+    """The day on the left, and on the right the narrower column: Needs you today over This week, nothing else."""
+    def heads(col) -> list[str]:
+        found = [h for m in col.markdown for h in re.findall(r"<div class='rb-rail-head[^']*'>(.*?)</div>", str(m.value))]
+        return [re.sub(r"<[^>]+>", "", re.sub(r"<span class=\"rb-ms[^\"]*\"[^>]*>[^<]*</span>", "", h)).strip()
+                for h in found]
 
-    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
-    assert errors(at) == []
-    [rail] = _rail_columns(at)
-    said = heads(rail)
-    order = [said.index(w) for w in ("Only Leadership decides", "To approve", "On duty")]
-    assert order == sorted(order) and rail.weight < 0.5
-    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
-    assert errors(at) == []
-    [rail] = _rail_columns(at)
-    said = heads(rail)
-    order = [said.index(w) for w in ("Fix first", "To approve", "On duty")]
-    assert order == sorted(order) and rail.weight < 0.5
+    for role, kw in ((LEAD, {}), (PM, {"view_depts": ["Recreation"]})):
+        at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()}, **kw)
+        assert errors(at) == []
+        [rail] = _rail_columns(at)
+        said = heads(rail)
+        assert said[0].startswith("Needs you today") and said[-1].endswith("This week") and len(said) == 2, said
+        assert rail.weight < 0.5
 
 
 def _all_blocks(node) -> list:
