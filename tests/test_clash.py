@@ -87,9 +87,12 @@ def test_a_block_over_its_limit_names_the_last_booking_and_never_says_lowest_pri
     assert len(c.lanes) == 3 and c.limit == "At most 2 programs in this block"
     assert [b.clashing for b in c.bars] == [False, False, True]  # the one past the limit
     assert c.window[0].hour == 10 and c.window[0].minute == 30
-    # Every other rule keeps rules.headline's words.
+    # Every other rule keeps rules.headline's words, its bookings named (Wave 22).
     other = _hit("room_double_booked", ["tb", "ic"], "MPR1")
     assert clash.headline(other, _by_id(df)) == rules.headline(other, _by_id(df))
+    over = _hit("time_blocks", ["ic"])
+    assert rules.headline(over, _by_id(df)) == "Move “IC - Sample Troop” inside its time block"
+    assert clash.headline(over, _by_id(df)) == "Move “Indoor Climbing · Sample Troop” inside its time block"
 
 
 def test_a_week_rule_is_a_lane_a_day_with_the_persons_bookings():

@@ -670,7 +670,7 @@ def test_volunteer_spots_count_the_days_open_needs_counts_and_nothing_already_ov
     assert needs.soon_days() == 3
     [spots] = [t for t in todo.items(context(db, "Volunteer team", evs=evs), now=NOW) if t.key == "vol-spots"]
     assert (spots.count, spots.event_ids, spots.title) == (2, ("last",), "Fill 2 volunteer spots within 3 days")
-    assert spots.when == "Sat Dec 19" and spots.detail == "HR - Last Lesson (2)"
+    assert spots.when == "Sat Dec 19" and spots.detail == "Last Lesson (2)"  # "HR": a code Roundup doesn't know
 
 
 def test_confirm_all_says_both_for_two():

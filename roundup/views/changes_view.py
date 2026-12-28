@@ -31,7 +31,7 @@ SHOWN = 30  # lines before "Show more"
 MORE = "_rb_chv_shown"
 # Under the list: only what holds.
 NOTE = ("Volunteers are never named here, and no reason for time off is kept. The words are the ones saved with each "
-        "change.")
+        "change, each booking named as Home names it.")
 EVERYONE_NOTE = "Every role's changes, newest first. Undo is only on your own, under Yours."
 # The store rows Undo reads (changes.attach): what each line is about, and the offers that may have closed.
 READ_TABLES = tuple(dict.fromkeys((*rstore.UNDOABLE, *changes.EVENT_TABLES, *changes.OFFER_TABLES)))
@@ -77,7 +77,7 @@ def lines_for(ctx: ui.Context, span: str = SPANS[0], now: datetime | None = None
     else:
         rows = changes.mine(log, role=ctx.view.role, by_key=my_key(ctx), programs=ctx.view.programs,
                             events_by_id=ctx.by_id, since=first, now=now)
-    return changes.lines(rows)
+    return changes.lines(rows, events_by_id=ctx.by_id, title_of=lambda ev: ui.title_words(ev, ctx))
 
 
 def can_undo(ctx: ui.Context, line: dict, now: datetime | None = None) -> bool:
@@ -107,7 +107,7 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def undo_words(ctx: ui.Context, line: dict) -> str:
-    """What Undo on this line will have done, in words: "Undone: Indy T. is off AR - Archery again.", "Undone: Pat E.
+    """What Undo on this line will have done, in words: "Undone: Indy T. is off Archery · Morning Group again.", "Undone: Pat E.
     is back on 3 shifts, and 2 days of time off are gone.". A volunteer is never named. Ends with one period."""
     kind, value = line.get("undo") or (None, None)
     rows = ([r for r in line["rows"] if int(r["id"]) == int(value)] if kind == "row"
@@ -170,18 +170,9 @@ def each_words(ctx: ui.Context, line: dict) -> dict[int, str]:
 
 def named(ctx: ui.Context, text, ids=()) -> str:
     """Saved words with each booking they're about named as Home and Details name it ("Pickleball · Q.G.", never "PB -
-    Q.G."; ui.title_words): the log keeps the words as they were saved, codes and all."""
-    out = str(text or "")
-    pairs = []
-    for i in dict.fromkeys(str(x) for x in ids or () if x):
-        ev = ctx.by_id.get(i)
-        if ev is not None:
-            raw, said = str(ev.get("title") or ""), ui.title_words(ev, ctx)
-            if raw and said and raw != said:
-                pairs.append((raw, said))
-    for raw, said in sorted(pairs, key=lambda p: -len(p[0])):  # a longer title first: never half of one
-        out = out.replace(raw, said)
-    return out
+    Q.G."; ui.title_words, through changes.named_summary: a longer title first, only as a whole, and words already
+    named stay as they are): the log keeps the words as they were saved, codes and all."""
+    return changes.named_summary(str(text or ""), ids or (), ctx.by_id, title_of=lambda ev: ui.title_words(ev, ctx))
 
 
 def _assignment_ids(line: dict) -> list[int]:

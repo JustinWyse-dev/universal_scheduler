@@ -127,7 +127,8 @@ def test_assign_and_publish_is_one_change_said_once(monkeypatch):
     at_time(monkeypatch, NOW)
     ctx = context(db)
     [line] = changes_view.lines_for(ctx, "Today", NOW)
-    assert line["summary"] == "Published: Bay Cedar on TB - Open Lesson" and line["action"] == "published"
+    # The saved words name the booking as Home does (changes.named_summary, Wave 22); the store keeps them as saved.
+    assert line["summary"] == "Published: Bay Cedar on Teambuilding · Open Lesson" and line["action"] == "published"
     assert {int(r["record_id"]) for r in line["rows"]} == {a} and changes_view.can_undo(ctx, line, NOW)
     monkeypatch.setitem(ui.PAGES, "assign", object())
     assert home.changes_today(ctx) == 1
@@ -176,7 +177,8 @@ def test_no_volunteer_is_named_and_no_reason_is_kept(monkeypatch):
                      summary="Ash Ridge can't make it: AR - Morning Group")
     shown = " ".join(words(changes_view.line_html(context(db, r), x, NOW))
                      for r in (VT, PM) for x in changes_view.lines_for(context(db, r), "Today", NOW))
-    assert "Offered HR - Helped Group to 1 volunteer" in shown and "Ash Ridge can't make it" in shown
+    # "HR" is a code Roundup doesn't know: the booking reads "Helped Group" (words.no_code, Wave 22).
+    assert "Offered Helped Group to 1 volunteer" in shown and "Ash Ridge can't make it" in shown
     assert "Dee" not in shown and "Fern" not in shown
     assert store.ANSWER_NOTES[0] not in shown and "reason" not in shown.lower()
 

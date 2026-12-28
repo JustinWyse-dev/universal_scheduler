@@ -2,8 +2,9 @@
 browser last opened Home (roundup/seen.py keeps that time, only a minute, in the browser's rb_seen cookie).
 
 The changes are the audit log's lines about bookings, every role's (roundup/changes.py: everyone, then lines, one
-line per click), newest first, each in the log's own words (a volunteer is "A volunteer", never named, and no reason
-is ever kept) and each opening its booking in Details, whose History in Roundup lists them too. Never an Undo here:
+line per click), newest first, each in the log's own words with its bookings named as Home names them ("Archery ·
+Morning Group", never "AR - Morning Group": changes.named_summary; a volunteer is "A volunteer", never named, and no
+reason is ever kept) and each opening its booking in Details, whose History in Roundup lists them too. Never an Undo here:
 that is Your changes' (views/changes_view.py). Check-ins at the front desk are no change (store.QUIET_TABLES). When
 Roundup read the schedules again after then, one line says so. Nothing here writes to Roundup's store: seen.mark
 saves the time in the browser, last.
@@ -84,7 +85,8 @@ def changes(ctx: ui.Context, since, *, scope_ids=None, now=None) -> list[dict]:
     now = now if now is not None else data.mountain_now()
     keep = None if scope_ids is None else {str(i) for i in scope_ids}
     out = []
-    for line in log_lines.lines(log_lines.everyone(changes_view.read_log(ctx, since), since=since, now=now)):
+    for line in log_lines.lines(log_lines.everyone(changes_view.read_log(ctx, since), since=since, now=now),
+                                events_by_id=ctx.by_id, title_of=lambda ev: ui.title_words(ev, ctx)):
         ids = [i for i in (line.get("event_ids") or []) if i in ctx.by_id and (keep is None or i in keep)]
         if not ids:
             continue

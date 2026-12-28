@@ -123,7 +123,7 @@ def test_a_closure_card_has_no_status_or_conflict_mark_and_reads_in_words(view, 
               start=TUE, end=TUE + pd.Timedelta(days=1))
     text = cv._fc_event(shut, FakeCtx(), False, ui.LIGHT, view)["title"].replace(ui.NBSP, " ")
     assert WARN not in text and "Conflict" not in text and readiness.ICONS[READY] not in text, text
-    assert "Closed · MPR2: floor refinishing" in text and "CLOSED -" not in text, text
+    assert "MPR2 · Closed: floor refinishing" in text and "CLOSED -" not in text, text  # words.closure (Wave 22)
     if view in ("Day", "Work week", "Week"):
         assert "floor refinishing · The Ranch" in text, text
     # The context leaves a closure out of the conflict ids even when the rule's hit names it.

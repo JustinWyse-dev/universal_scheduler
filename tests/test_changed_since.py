@@ -106,7 +106,7 @@ def test_the_part_lists_the_newest_first_each_opening_its_booking(monkeypatch):
     assert text.startswith("Changed since you looked (2)")
     assert text.index("6:30 AM A volunteer picked up a spot.") < text.index("6:10 AM Bay Cedar on the open lesson.")
     assert "Dee Fern" not in body and "Dee F." not in body  # a volunteer is never named
-    assert ui.open_attr(["vol"], "HR - Helped Group · 6:30 AM") in body
+    assert ui.open_attr(["vol"], "Helped Group · 6:30 AM") in body  # "HR": a code Roundup doesn't know, dropped
     assert ui.open_attr(["open"], "Teambuilding · Open Lesson · 6:10 AM") in body  # named in words (cp3a)
     assert "TB - Open Lesson" not in body
     # scope_ids keeps only that Home's bookings.

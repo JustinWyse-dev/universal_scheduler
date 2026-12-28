@@ -368,8 +368,9 @@ def test_setting_names_and_files_wrap_only_after_a_slash_or_an_underscore():
 SCAN_PAGES = ("home", "find", "calendar", "programs", "needs", "callout", "my", "my-availability", "team", "assign",
               "prepare", "availability", "sales", "conflicts", "staff", "resources", "health")
 SCAN_ROLES = tuple(r for r in C.VIEW_ROLES if r != C.DISPLAY_ROLE)  # the TV board has tests/test_tv.py
-# Roundup's own codes: programs (and their other spellings), departments' tags and ski resorts.
-CODES = sorted({*C.PROGRAMS, *C.PROGRAM_CODE_ALIASES, *C.SKI_RESORTS,
+# Roundup's own codes: programs (and their other spellings), departments' tags and ski resorts; and a code it doesn't
+# know that leads the sample's titles ("PC ALL - Winter Club", dropped by words.no_code since Wave 22).
+CODES = sorted({*C.PROGRAMS, *C.PROGRAM_CODE_ALIASES, *C.SKI_RESORTS, "PC ALL",
                 *(d["tag"] for d in C.DEPARTMENTS.values() if d["tag"].isalpha())}, key=len, reverse=True)
 CODE = re.compile(r"(?<![\w-])(" + "|".join(CODES) + r")(?![\w-])")
 # A setting's or a table's name (DATA_MODE, rule_settings), a module, a file or a folder.
