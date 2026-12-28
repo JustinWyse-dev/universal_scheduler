@@ -75,6 +75,18 @@ def items(found: dict) -> list[Item]:
     return [Item(kind, table, row) for kind, _ in GROUPS for table, row in found.get(kind, ())]
 
 
+def week_day(item: Item, today: date) -> date:
+    """The day whose week an item's row shows (assistant.week_line): its day off, or the day its hours start, never
+    one gone by (today then)."""
+    r = item.row
+    raw = r.get("day") if item.table == "availability_exceptions" else r.get("effective_from")
+    try:
+        day = planning._d(raw)
+    except (TypeError, ValueError):
+        return today
+    return day if day is not None and day > today else today
+
+
 def heading(kind: str, n: int) -> str:
     """'Time off · 2', 'Availability answers · 1', 'Hours to approve · 1'."""
     return f"{HEADINGS[kind]} · {n}"

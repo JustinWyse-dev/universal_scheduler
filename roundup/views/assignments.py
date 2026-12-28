@@ -3,7 +3,7 @@
 Three tabs, found by label, never by place: "Drafts (3)" first whenever a role that publishes has drafts to publish,
 then "Your changes", then "Duties". Horses are Equestrian's own tab on Program schedules (views/horses_view.py, Wave
 18): the old ?tab=horses opens it there. Drafts opens
-on a check ("3 drafts in Recreation · 2 clear · 1 breaks a rule · touches Arden B. and Sky L.") with "Publish the 2
+on a check ("3 drafts in Recreation · 2 clear · 1 breaks a rule · for Arden B. and Sky L.") with "Publish the 2
 that are clear"; another program's drafts are listed apart, read-only for a program manager (their own program
 manager publishes them) and publishable for Leadership, whose yes is final. Needs someone moved to Open needs: the
 old addresses (?tab=needs, ?ids=) open it there.
@@ -144,9 +144,10 @@ def _names(names: list[str]) -> str:
 
 
 def check_line(ctx: ui.Context, items: list[dict]) -> str:
-    """'3 drafts in Recreation · 2 clear · 1 breaks a rule · touches Arden B. and Sky L.': the drafts that count
+    """'3 drafts in Recreation · 2 clear · 1 breaks a rule · for Arden B. and Sky L.': the drafts that count
     for this role (My programs, from today on: the ones assign.publish_drafts publishes all at once), how many
-    are clear (no conflict of their own, planning.caused_by), how many break a rule, and whom they touch."""
+    are clear (no conflict of their own, planning.caused_by), how many break a rule, and whom they are for (the
+    people they put on or take off, touches)."""
     n = len(items)
     where = f" in {ui.programs_phrase(ctx.view.programs)}" if ctx.view.programs else ""
     broke = sum(1 for it in items if it["conflicts"])
@@ -157,7 +158,7 @@ def check_line(ctx: ui.Context, items: list[dict]) -> str:
         parts.append(f"{broke} {'breaks' if broke == 1 else 'break'} a rule")
     people = touches(ctx, items)
     if people:
-        parts.append(f"touches {_names(people)}")
+        parts.append(f"for {_names(people)}")
     return " · ".join(parts)
 
 

@@ -309,7 +309,9 @@ def test_the_same_number_on_to_do_team_availability_assignments_and_the_menu(mon
     assert found["time_off"] and outside not in {r["staff_id"] for k in avail.APPROVALS for _, r in found[k]}
     # The menu and Team availability's note.
     assert menu_label(at, "Team availability") == f"Team availability ({n})"
-    [note] = [m.value for m in at.markdown if "See <em>To approve</em>" in m.value]
+    # The note above the tabs (its "See To approve" is a button, drawn while another tab is open: Wave 22 opens the
+    # page on To approve when something waits).
+    [note] = [m.value for m in at.markdown if "rb-note" in m.value and "to approve" in m.value]
     head = avail.label(found, f"to approve in {ui.programs_phrase(progs)}").partition(": ")[0]
     assert f"<strong>{html.escape(head)}</strong>" in note
     # Assignments: the same count, linked to To approve.

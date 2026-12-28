@@ -357,8 +357,15 @@ def test_coverage_starts_on_the_requests_first_day_or_this_week_and_says_when_no
     reqs = db.rows("availability_requests")
     req = reqs[(reqs["audience"] == "volunteers") & (reqs["status"] == "open")].iloc[0]
     first = planning._d(req["first_day"])
-    assert first > today and _board_days(at)[0] == f"{first:%a %b} {first.day}"
+    # Coverage starts this week; "Start on its first day" moves it to an open request's dates (Wave 22).
+    from roundup.views import team_availability as ta
+    assert first > today
+    at.selectbox(key="team_cov_req").set_value(str(int(req["id"]))).run()
+    at.toggle(key="team_cov_req_from").set_value(True).run()
+    assert errors(at) == [] and _board_days(at)[0] == f"{first:%a %b} {first.day}"
     assert any(req["title"] in _plain(c.value) for c in at.caption)  # why it doesn't start this week
+    at.toggle(key="team_cov_req_from").set_value(False).run()
+    at.selectbox(key="team_cov_req").set_value(ta.EVERYONE).run()
     # The request closed: from this week's Monday. Nobody has anything on file for these dates, so no grid of
     # zeros ("nobody free") but a plain line and a way to ask.
     db.update("availability_requests", int(req["id"]), "Volunteer team", "Closed", status="closed")
