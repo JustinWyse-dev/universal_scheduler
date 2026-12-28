@@ -1072,7 +1072,7 @@ def test_a_pages_own_rules_judge_the_moving_sample_on_its_template_days(july, mo
     at.run()
     assert errors(at) == []
     said = " ".join(str(i.value) for i in at.info)
-    assert "ski season only" not in said and any("Qualified staff free" in d.value.columns for d in at.dataframe)
+    assert "ski season only" not in said and any(str(b.key or "").startswith("bkc_") for b in at.button)
     at.session_state["avail_prog"] = "CC"
     at.run()
     assert errors(at) == []

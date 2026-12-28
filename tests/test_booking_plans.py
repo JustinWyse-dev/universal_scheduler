@@ -201,17 +201,27 @@ def _plain(text: str) -> str:
     return str(text).replace("\u00a0", " ").replace("\u2060", "")
 
 
-SHOW_ALL = ["Open", "Request only", "Blocked"]
+
+def _cells(at: AppTest, days, code: str = "IC") -> dict:
+    """Find a time's grid as {(day, block label): the cell's words} (each cell is a button keyed by its day and
+    block)."""
+    keys = {str(b.key): b for b in at.button if str(b.key or "").startswith("bkc_")}
+    out = {}
+    for d in days:
+        for b in rules.candidate_blocks(code, C.BOOKING_TYPES[0]):
+            end = f"_{ui.wkey(d, b['label'])}"
+            found = [v for k, v in keys.items() if k.endswith(end)]
+            if found:
+                out[(d, b["label"])] = _plain(found[0].label).replace("\\", "")
+    return out
 
 
 def test_find_a_time_shows_the_schedule_with_roundups_published_plans(monkeypatch, sample):
-    """Group reservations sees published plans (a role that can't publish never sees drafts): every block's
-    "Qualified staff free" is find_availability's on the sample with them in, which differs from the sources'."""
+    """Group reservations sees published plans (a role that can't publish never sees drafts): every open block's
+    staff free in the grid is find_availability's on the sample with them in, which differs from the sources'."""
     _at(monkeypatch, "2026-12-17 07:00")  # Thursday morning, before the first block
-    at = _open(monkeypatch, "availability", "Group reservations", booking_tab="Find a time", avail_show=SHOW_ALL)
+    at = _open(monkeypatch, "availability", "Group reservations", booking_tab="Find a time")
     assert errors(at) == []
-    shown = _table(at, "Qualified staff free")
-    got = dict(zip(zip(shown["Date"], shown["Block"]), shown["Qualified staff free"]))
     snap = data.load_snapshot("sample")
     plans = planning.Plans.from_store(at.session_state["_rb_store_sample"]).published_only()
     merged = planning.merge(snap.events, plans, snap.staff)
@@ -223,25 +233,29 @@ def test_find_a_time_shows_the_schedule_with_roundups_published_plans(monkeypatc
                                        C.BOOKING_TYPES[0])
         raw = rules.find_availability(snap.events, snap.staff, snap.resources, first, last, "IC", 8,
                                       C.SUPPORT_LEVELS[0], C.BOOKING_TYPES[0])
+    got = _cells(at, pd.date_range(first, last).date)
+    assert got and all(w.strip() for w in got.values())  # a word in every cell
 
-    def by_block(found: pd.DataFrame) -> dict:
-        return {(f"{d:%a %b} {d.day}", b): n for d, b, n in zip(found["date"], found["block"], found["staff_free"])}
+    def open_words(found: pd.DataFrame) -> dict:
+        return {(r["date"], r["block"]): f"✓ Open · {int(r['staff_free'])} staff free"
+                for r in found.to_dict("records") if r["status"] == "Open" and r["staff_free"] >= r["staff_needed"]}
 
-    assert got == by_block(want)
-    assert got != by_block(raw)  # the sample's plans change some blocks, so this says something
+    want_open, raw_open = open_words(want), open_words(raw)
+    assert want_open and all(got[k].startswith(w) for k, w in want_open.items())
+    assert {k for k, w in got.items() if w.startswith("✓ Open")} == set(want_open)
+    assert want_open != raw_open  # the sample's plans change some blocks, so this says something
 
 
 def test_a_block_that_has_already_started_is_never_offered_in_sample_mode_either(monkeypatch, sample):
     """At 11:00 AM on the sample's Wednesday, neither Find a time nor Sales' open times for groups offers that
     day's 9:00 or 10:30 block; both still offer the afternoon's."""
     _at(monkeypatch, "2026-12-09 11:00")
-    at = _open(monkeypatch, "availability", "Group reservations", booking_tab="Find a time", avail_show=SHOW_ALL)
+    at = _open(monkeypatch, "availability", "Group reservations", booking_tab="Find a time")
     assert errors(at) == []
-    shown = _table(at, "Qualified staff free")
-    today = set(shown.loc[shown["Date"] == "Wed Dec 9", "Block"])
-    assert today and not today & {"9:00–10:15 AM", "10:30–11:45 AM"}
-    assert "12:45–2:00 PM" in today
-    assert "2 time blocks are left out: already started." in [c.value for c in at.caption]
+    today = _cells(at, [WED])
+    assert today[(WED, "9:00–10:15 AM")] == today[(WED, "10:30–11:45 AM")] == availability.STARTED
+    assert today[(WED, "12:45–2:00 PM")] != availability.STARTED
+    assert not [b for b in at.button if str(b.key or "").startswith("bkc_open") and "Already" in b.label]
 
     at = _open(monkeypatch, "sales", "Group reservations")
     assert errors(at) == []

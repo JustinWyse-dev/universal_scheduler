@@ -496,11 +496,13 @@ def test_booking_keeps_what_find_a_time_shows_after_a_visit_to_the_other_tab(mon
     monkeypatch.setattr(page, "_plan", lambda *a, **k: (pd.DataFrame(),) * 4)  # not what this test is about
     at = _booking(monkeypatch, tmp_path, tab="Find a time")
     assert not at.exception
-    at.segmented_control(key="avail_show").set_value(["Blocked"]).run()
+    # The grid (Wave 20): a time block picked stays picked after a visit to the other tab.
+    cell = next(b for b in at.button if str(b.key or "").startswith("bkc_open"))
+    cell.click().run()
     for tab in ("Build a group schedule", "Find a time"):
         at.session_state["booking_tab"] = tab
         at.run()
-    assert not at.exception and at.segmented_control(key="avail_show").value == ["Blocked"]
+    assert not at.exception and [b for b in at.button if str(b.key or "").startswith("bkc_open_on_")]
 
 
 def test_requirements_ask_for_a_streamlit_whose_tabs_say_which_is_open():
