@@ -10,8 +10,18 @@ spots picked up in Roundup too. Then a calendar file to add to Outlook or a phon
 availability (where weekly hours are sent) and "Ask for time off", which a program manager approves on
 Team availability. Neither time off nor Can't make it asks why.
 
+The dates shown are on the title row ("My schedule · Sun Dec 27 – Sat Jan 9"; on a phone "Dec 27 – Jan 9"), and one
+quiet line says the week's hours in words ("35¾ of 41 hours this week · 5 days working"): no tiles. Each row reads in
+words (own_title: ui.title_words, "Supervisor, morning and afternoon", "Time off"), a booking with a conflict carries
+"⚠︎ Conflict: …" (or "ⓘ Check: …") under it, and a day the center is closed reads "Closed: Christmas Day"
+(rules.closed_days). Time off from every source asks for no answer: Roundup's own and any the booking's away mark
+names (away.who; the ski sheet's OFF rows, Outlook). "Add these to my calendar" sits first in the side column on a
+computer, under the days on a phone; "Waiting for approval" shows only with something waiting.
+
 Other roles pick a person (a manager checking someone's week): the picker starts empty ("Pick a person"),
-a program manager's own programs first. A staff member or volunteer Roundup can't match to anyone sees
+a program manager's own programs first. It never guesses (pick_person): a name typed and Enter opens nobody and
+lists everyone who matches, each a button; on a phone or with larger text its choices are names alone
+(narrow_labels). A staff member or volunteer Roundup can't match to anyone sees
 nothing personal and never a list of staff: only UNMATCHED. Drafts show only to people who plan.
 
 A link opens someone's schedule for a role that plans: /my?person=<staff id>&day=<date>&span=day|week (the day
@@ -25,13 +35,15 @@ Someone's schedule, a role that plans looking at someone: each option in the pic
 Recreation", and two tabs, Schedule and Availability (?tab=availability). Schedule opens on their week drawn like
 Home's Team day (day_panel's grid for each day shown), the week's hours in words ("8¾ of 40 h this week · days off
 Sat, Sun") and their answers counted ("✓ 4 confirmed · ? 3 not confirmed yet · ⚠︎ 1 conflict"); under each day's
-picture a row per booking with Confirm for them (answered for them, said "✓ Confirmed for Sky L.: Archery, Wed 10:30
+picture a row per booking (the hours and counts above the days on a computer, after them on a phone, so today's
+row is on the first screen) with Confirm for them (answered for them, said "✓ Confirmed for Sky L.: Archery, Wed 10:30
 AM" with Undo), Can't make it, Mark Sky L. out (Someone called out) and Find cover (Fill this booking). No calendar
 file of someone else's. Availability is their My availability in the third person (my_availability.person_view).
 """
 from __future__ import annotations
 
 import html
+import re
 from datetime import date, datetime, time, timedelta
 
 import pandas as pd
@@ -40,7 +52,7 @@ import streamlit as st
 from .. import assistant
 from .. import config as C
 from .. import help as page_help
-from .. import away, icons, myday, people, planning, rules, ui
+from .. import away, icons, myday, people, planning, rules, tv, ui
 from ..ics import to_ics
 from .. import store as rstore
 from . import answer, assign
@@ -85,17 +97,85 @@ def _person(ctx: ui.Context) -> tuple[str, str] | None:
     staff = pool(ctx)
     if staff.empty:
         return None
-    names = option_labels(staff)
+    names = narrow_labels(option_labels(staff))
     if ui.role_plans(ctx.view.role):
         from_address(names)
     # Starts empty: a planner opens it to look someone up, so it asks whom rather than showing whoever comes
-    # first by name. Find fills it in (views/search.py sets "my_person"), and so does a link (from_address).
-    sid = st.selectbox("Whose schedule", list(names), format_func=names.get, key="my_person", index=None,
-                       placeholder="Pick a person", width=round(360 * ui.text_scale()),
-                       help="Viewing as a staff member shows your own schedule here without asking.")
-    if sid is None or sid not in names:
+    # first by name. Find fills it in (views/search.py sets "my_person"), and so does a link (from_address). A name
+    # typed and Enter never opens a near match: it lists who matches (pick_person).
+    sid = pick_person(names, key="my_person", label="Whose schedule",
+                      full=dict(zip(staff["staff_id"].astype(str), staff["name"].astype(str))),
+                      help="Viewing as a staff member shows your own schedule here without asking.")
+    if sid is None:
         return NOBODY
     return sid, ctx.staff_name(sid)
+
+
+# ---------------------------------------------------------------------------
+# A planner's person picker that never guesses (Someone's schedule, Someone's availability)
+# ---------------------------------------------------------------------------
+MATCHES_SHOWN = 8  # the people listed for a name typed; more say to type more of it
+# Streamlit draws a name typed and not on the list as its first choice, "Add: <words>": here Enter on it lists the
+# people who match (pick_person), so it says that instead. The words a screen reader hears stay Streamlit's own.
+TYPED_CSS = """<style>
+[data-testid="stSelectboxVirtualDropdown"] [data-key="__creatable__"] > * { font-size:0 !important; }
+[data-testid="stSelectboxVirtualDropdown"] [data-key="__creatable__"] > *::after {
+  content:"Press Enter to list everyone who matches"; font-size:.9rem; font-style:italic; }
+</style>"""
+
+
+def typed_matches(names: dict[str, str], typed: str, full: dict[str, str] | None = None) -> list[str]:
+    """The ids, in the picker's order, whose words (or full name) hold every word typed, in any order and case:
+    "ellis" finds "Ellis H. · Group facilitator · Groups & Military"; "rowan rec" the Rowan in Recreation."""
+    wanted = [w for w in str(typed or "").lower().split() if w]
+    if not wanted:
+        return []
+    found = []
+    for sid, label in names.items():
+        hay = f"{label} {(full or {}).get(sid, '')}".lower()
+        if all(w in hay for w in wanted):
+            found.append(sid)
+    return found
+
+
+def _pick(key: str, sid: str) -> None:
+    """A match picked (a callback): the picker shows that person."""
+    st.session_state[key] = sid
+
+
+def pick_person(names: dict[str, str], *, key: str, label: str, help: str = "",
+                full: dict[str, str] | None = None) -> str | None:
+    """A planner's picker: the id picked, or None. It starts empty and opens a person only when one is picked from
+    its list (or by Find, a link, or a match below). A name typed and Enter never opens the nearest match (Streamlit's
+    own picker would take the first one it lists): it lists everyone who matches, each a button that opens them, and
+    says so when nobody does. `full`: the full names to match too (staff only; the list shows first name and
+    initial)."""
+    st.html(TYPED_CSS)
+    value = st.selectbox(label, list(names), format_func=lambda s: names.get(s, str(s)), key=key, index=None,
+                         placeholder="Pick a person", accept_new_options=True, filter_mode="contains",
+                         width=round(360 * ui.text_scale()), help=help or None,
+                         label_visibility="collapsed" if ui.is_phone() else "visible")
+    if value is None or value in names:
+        return value
+    typed = " ".join(str(value).split())
+    found = typed_matches(names, typed, full)
+    said = f"“{typed}”"
+    if not found:
+        st.markdown(f"<div class='rb-note'>{icons.icon('search')}<span>Nobody on the list matches "
+                    f"{html.escape(said)}. Check the spelling, or open the list and pick a person.</span></div>",
+                    unsafe_allow_html=True)
+        return None
+    shown = found[:MATCHES_SHOWN]
+    head = ui.plural(len(found), "person matches", "people match")
+    st.markdown(f"<div class='rb-note'>{icons.icon('search')}<span>{html.escape(head)} {html.escape(said)}. "
+                f"{'Pick them' if len(found) == 1 else 'Pick one'}:</span></div>", unsafe_allow_html=True)
+    with st.container(key=f"rb_pick_{key}", gap="small"):
+        for sid in shown:
+            st.button(names[sid], key=f"{key}_match_{sid}", icon=":material/person:", on_click=_pick,
+                      args=(key, sid))
+        if len(found) > len(shown):
+            st.caption(f"And {len(found) - len(shown)} more: type more of the name.")
+    return None
 
 
 def option_labels(staff: pd.DataFrame) -> dict[str, str]:
@@ -110,6 +190,16 @@ def option_labels(staff: pd.DataFrame) -> dict[str, str]:
     short = [words(r, False) for r in recs]
     twice = {w for w in short if short.count(w) > 1}
     return {str(r["staff_id"]): (words(r, True) if w in twice else w) for r, w in zip(recs, short)}
+
+
+def narrow_labels(labels: dict[str, str]) -> dict[str, str]:
+    """On a phone or with larger text, the picker's words are the name alone ("Ellis H."): the picked one is drawn in
+    a box that can't wrap, so the rest would be cut. A name two people share keeps all its words."""
+    if not (ui.is_phone() or ui.text_scale() > 1):
+        return labels
+    first = {sid: words.split(" · ")[0] for sid, words in labels.items()}
+    seen = list(first.values())
+    return {sid: (first[sid] if seen.count(first[sid]) == 1 else words) for sid, words in labels.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -219,6 +309,36 @@ def _time_off_days(ctx: ui.Context, staff_id: str, first: date, last: date) -> d
                     else "all day")
             out[d] = f"Time off, {span}" + (" · waiting for approval" if r["status"] == "proposed" else "")
     return out
+
+
+_SUPERVISOR = re.compile(r"\bsupervisor (AM/PM|AM|PM)$")
+_HALVES = {"AM/PM": "morning and afternoon", "AM": "morning", "PM": "afternoon"}
+
+
+def own_title(ev, ctx: ui.Context) -> str:
+    """A booking on a person's own rows in words: its codes named (ui.title_words: "Ski lesson · R.B.", "Bus 05 ·
+    Sample School pickup", "Manager on duty"); time off just "Time off" (never the sheet's "Pat Example OFF", never a
+    reason); a code Roundup doesn't know left out ("Winter Club", never "PC ALL - Winter Club"); the ski sheet's
+    supervisor halves said ("Ski & Snowboard shift · Supervisor, morning and afternoon",
+    never "supervisor AM/PM")."""
+    if str(ev.get("event_type") or "") == "time off":
+        return "Time off"
+    # A code Roundup doesn't know leading it is left out ("PC ALL - Winter Club" reads "Winter Club", as on the TV
+    # board, tv.no_code): the row's kind ("Camp") and place say the rest.
+    words = tv.no_code(ui.title_words(ev, ctx) or str(ev.get("title") or ""))
+    return _SUPERVISOR.sub(lambda m: f"Supervisor, {_HALVES[m.group(1)]}", words)
+
+
+def closed_days(ctx: ui.Context, first: date, last: date) -> dict[date, str]:
+    """{day: "Closed: Christmas Day"} for each day from `first` to `last` the center is closed (rules.closed_days: a
+    red day, or a closure on the calendars that names no place), as Booking says it. Bookings on it still show."""
+    return {d: rules.closed_reason(kind, name).rstrip(".")
+            for d, (kind, name) in rules.closed_days(first, last, ctx.snap.events).items() if kind == rules.CLOSED}
+
+
+def closed_html(words: str) -> str:
+    """Under a closed day's heading: "Closed: Christmas Day", an icon and words, muted as time off is."""
+    return f"<div class='rb-cell rb-off rb-closed'>{icons.icon('block')}{html.escape(ui.keep_together(words))}</div>"
 
 
 def time_off_list(ctx: ui.Context, staff_id: str, first: date, last: date) -> pd.DataFrame:
@@ -337,21 +457,27 @@ def _confirm_all(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: da
 def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, last: date,
             gone: pd.DataFrame | None = None) -> None:
     off = _time_off_days(ctx, staff_id, first, last)
+    shut = closed_days(ctx, first, last)
     gone = gone if gone is not None and not gone.empty else events.iloc[0:0]
     both = pd.concat([events, gone]) if not gone.empty else events
-    days = sorted({d for d in both["start"].dt.date} | set(off)) if not both.empty else sorted(off)
+    days = sorted({d for d in both["start"].dt.date} | set(off) | set(shut)) if not both.empty \
+        else sorted(set(off) | set(shut))
     if not days:
         st.info(f"Nothing on the shared calendars for {range_words(first, last)}.")
         return
     now = answer.now(ctx)
     gone_ids = set(gone["event_id"])
     spans = time_off_spans(ctx, staff_id, first, last)
+    hits = hits_by_booking(conflict_hits(ctx, events, staff_id))
     for d in days:
         today = d == ui.today(ctx)
-        ui.subsection(f"{d:%A, %B} {d.day}" + (" · today" if today else ""))
+        # A date never splits, and no line starts with "·" (ui.keep_together). On a phone the short date, one line.
+        ui.subsection(ui.keep_together(day_heading(d, today)))
         hours = usually(ctx, staff_id, d)
         if hours:
             st.caption(hours)
+        if d in shut:
+            st.markdown(closed_html(shut[d]), unsafe_allow_html=True)
         if d in off:
             st.markdown(f"<div class='rb-cell rb-off'>{html.escape(off[d])}</div>", unsafe_allow_html=True)
         todays = both[both["start"].dt.date == d].sort_values(["start", "title"]) if not both.empty else both
@@ -363,19 +489,30 @@ def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, l
                       ("" if ev["status"] == "confirmed" else f"{ui.status_text(ev['status'])} · "))
             if not dropped and ui.changes(ctx, ev):  # a published Roundup plan changed it lately (never a draft's)
                 status += f"{ui.CHANGED_LABEL} · "
-            where = ", ".join(x for x in [ev["location"], *ev["rooms"]] if x)
-            label = (f"**{ui._md(when)}** · {status}{ui._md(ev['title'])}"
-                     + (f" · {ui._md(where)}" if where else "") + f" · {ui._md(ui.type_label(ev))}")
+            off_row = ev["event_type"] == "time off"  # "All day · Time off": no place, no kind said twice
+            where = "" if off_row else ", ".join(x for x in [ev["location"], *ev["rooms"]] if x)
+            # The booking in words ("Ski lesson · R.B.", "Bus 05 · Sample School pickup"), never a code alone.
+            label = (f"**{ui._md(when)}** · {status}{ui._md(own_title(ev, ctx))}"
+                     + (f" · {ui._md(where)}" if where else "") + ("" if off_row else f" · {ui._md(ui.type_label(ev))}"))
             cal = ev.get("cal") or "other"
             key = ui.wkey("my", d, n, ev["event_id"])
-            # Given up: struck through (as a cancelled one is), and the words say so too.
+            mine_hits = [] if dropped else hits.get(str(ev["event_id"]), [])
+            clash = any(h.get("severity") == "conflict" for h in mine_hits)
+            # Given up: struck through (as a cancelled one is), and the words say so too. A conflict: dashed (snk).
             flag = ui.card_flag("cancelled" if dropped else "draft" if draft else ev["status"])
-            st.button(label, key=f"evb-{cal}-{flag}-{key}",
+            st.button(label, key=f"evb-{cal}-{flag}-{'snk-' if clash else ''}{key}",
                       on_click=ui.open_details, args=([ev["event_id"]], PAGE, ev["title"]), width="stretch")
+            _hit_lines(ctx, mine_hits)
             state = "declined" if dropped else planning.answer_for(ctx.plans, ev["event_id"], staff_id)
             _answer_row(ctx, ev, staff_id, f"my-a-{key}", now, state, away=away_from(ev, spans, staff_id))
     if days[-1] < last:
         st.caption(f"Nothing else on the shared calendars through {last:%a %b} {last.day}.")
+
+
+def day_heading(d: date, today: bool) -> str:
+    """A day's heading: "Sunday, December 27 · today" ("Sun Dec 27 · today" on a phone, on one line)."""
+    words = f"{d:%a %b} {d.day}" if ui.is_phone() else f"{d:%A, %B} {d.day}"
+    return words + (" · today" if today else "")
 
 
 def usually(ctx: ui.Context, staff_id: str, d: date) -> str:
@@ -395,21 +532,64 @@ def week_hours(ctx: ui.Context, staff_id: str, first: date) -> tuple[date, float
     return assistant.week_hours(ctx.snap.events, staff_id, first)
 
 
+HOURS_TIP = "Monday to Sunday: everything on your schedule that week, setup and takedown time included."
+
+
+def own_week_words(ctx: ui.Context, staff_id: str, first: date) -> str:
+    """My schedule's week in one line, in words (no tiles): "35¾ of 40 hours this week · 5 days working" (no limit on
+    file: "6½ hours this week · 2 days working"; another week: "in the week of Mon Dec 28"; nothing:
+    "Nothing booked this week"). Monday to Sunday of the week `first` falls in (week_hours), hours to the quarter."""
+    week, hours, days = week_hours(ctx, staff_id, first)
+    when = "this week" if rules.week_start(ui.today(ctx)) == week else f"in the week of {week:%a %b} {week.day}"
+    if not days:
+        return f"Nothing booked {when}"
+    w = assistant.week_numbers(ctx.snap.events, ctx.snap.staff, ctx.plans, staff_id, first)
+    count = (f"{myday.hours_short(hours).removesuffix(' h')} of {myday.hours_spoken(w.limit)} {when}"
+             if w.limit is not None else f"{myday.hours_spoken(hours)} {when}")
+    return f"{count} · {ui.plural(days, 'day')} working"
+
+
 def _summary(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date,
              words: str = "these two weeks") -> None:
-    week, hours, days = week_hours(ctx, staff_id, first)
-    v = ctx.violations
-    v = v[~v["severity"].isin(rules.QUIET)] if not v.empty else v  # allowed or "not a problem": nothing to do
-    probs = v[v["event_ids"].apply(lambda e: bool(set(e) & set(events["event_id"])))] if not v.empty and not events.empty \
-        else v.iloc[0:0]
-    probs = probs[(~probs["rule_id"].isin(rules.STAFF_RULES)) | (probs["subject"] == ctx.staff_name(staff_id))] \
-        if not probs.empty else probs
-    c1, c2, c3 = st.columns(3)
-    c1.metric(f"Hours, week of {week:%b} {week.day}", f"{hours:.1f}",
-              help="Monday to Sunday: everything this person is on that week, setup and takedown time included.")
-    c2.metric("Days working that week", days)
-    c3.metric("Conflicts and checks", len(probs),
-              help=f"On anything this person is booked on {words}. See them on the Conflicts page.")
+    """The week's hours in one line of words (own_week_words), never tiles; a conflict shows on its booking's row
+    (_hit_lines), not as a count up here."""
+    st.markdown(f"<p class='rb-dp-week' title='{html.escape(HOURS_TIP)}'>{icons.icon('time')}<span>"
+                f"{html.escape(ui.keep_together(own_week_words(ctx, staff_id, first)))}</span></p>",
+                unsafe_allow_html=True)
+
+
+def _hit_words(ctx: ui.Context, hit: dict) -> str:
+    """A hit on the person's booking in words, as Conflicts says it: their own outside-hours hit to them ("Check you
+    can do …"), else its one thing to do (clash.headline), each booking by its name (details.named_words)."""
+    from .. import clash
+    from . import conflicts, details
+    text = conflicts._to_you(hit, ctx)[0] if conflicts._own(hit, ctx) else clash.headline(hit, ctx.by_id)
+    return details.named_words(ctx, text, hit)
+
+
+def hits_by_booking(hits: pd.DataFrame) -> dict[str, list[dict]]:
+    """{event id: the hits on it}, conflicts before checks (conflict_hits' rows)."""
+    out: dict[str, list[dict]] = {}
+    if hits is None or hits.empty:
+        return out
+    for h in sorted(hits.to_dict("records"), key=lambda h: h.get("severity") != "conflict"):
+        for i in dict.fromkeys(str(x) for x in (h.get("event_ids") or [])):
+            out.setdefault(i, []).append(h)
+    return out
+
+
+def _hit_lines(ctx: ui.Context, hits: list[dict]) -> None:
+    """Under a booking: each conflict on it, "⚠︎ Conflict: Move one of Pat E.'s two bookings at 10:30 AM", and each
+    check, "ⓘ Check: …" (a mark and words, never color alone)."""
+    if not hits:
+        return
+    lines = []
+    for h in hits:
+        conflict = h.get("severity") == "conflict"
+        kind, cls = ("\u26a0\ufe0e Conflict", "rb-attn") if conflict else ("\u24d8 Check", "rb-note")
+        lines.append(f"<div class='{cls} rb-my-hit'><span><strong>{kind}:</strong> "
+                     f"{html.escape(ui.keep_together(_hit_words(ctx, h)))}</span></div>")
+    st.markdown("".join(lines), unsafe_allow_html=True)
 
 
 def _weekly_hours(ctx: ui.Context, staff_id: str, on: date) -> None:
@@ -458,11 +638,11 @@ def render(ctx: ui.Context) -> None:
     first, last = shown_range(day, span)
     if ui.role_plans(ctx.view.role):
         keep_address(staff_id, day, span)
-    with head:
-        page_help.title(PAGE, "My schedule", shown=f"{name}'s schedule" if planner else "")
-        ui.had_day_line(ctx, PAGE)  # a fresh visit to a day gone by opened on today: that day, once
     if planner:
         sched, avail_tab = _tabs()
+        with head:  # drawn above the tabs: the dates shown are on the title row while the Schedule tab is open
+            page_help.title(PAGE, "My schedule", shown=title_words(f"{name}'s schedule", first, last, sched.open))
+            ui.had_day_line(ctx, PAGE)  # a fresh visit to a day gone by opened on today: that day, once
         with avail_tab:
             if avail_tab.open:
                 _availability_tab(ctx, staff_id)
@@ -473,38 +653,57 @@ def render(ctx: ui.Context) -> None:
         ui.board_clicks(PAGE)  # once: a booking on the pictures (day_panel) opens Details
         ui.show_details(ctx, PAGE)
         return
+    with head:
+        page_help.title(PAGE, "My schedule", shown=title_words("My schedule", first, last))
+        ui.had_day_line(ctx, PAGE)  # a fresh visit to a day gone by opened on today: that day, once
     _toolbar(ctx, span, first, last)
     events = mine(ctx, staff_id, first, last)
-    _summary(ctx, events, staff_id, first, span_words(span))
+    # On a phone the first booking comes first, on the first screen: the week's hours follow the days there.
+    phone = ui.is_phone()
+    if not phone:
+        _summary(ctx, events, staff_id, first, span_words(span))
     # On a phone, or with extra-large text, the side column goes under the days: beside them it's too narrow
     # for its words and the time-off form's dates.
-    stacked = ui.is_phone() or ui.text_scale() >= 1.5
+    stacked = phone or ui.text_scale() >= 1.5
     main, side = (st.container(), st.container()) if stacked else st.columns([2.1, 1], gap="large")
     with main:
         ui.section("Day by day")
         if answer.can_answer(ctx, staff_id):
             planner_words = "the volunteer team" if staff_id in ctx.volunteer_ids else "your program manager"
-            st.caption(f"Confirm each shift so {planner_words} knows you'll be there. Can't make one? Say so here, "
-                       "no need to say why." if ctx.view.staff_id == staff_id else
+            st.caption(("Confirm each shift. Can't make one? Say so here, no need to say why." if phone else
+                        f"Confirm each shift so {planner_words} knows you'll be there. Can't make one? Say so here, "
+                        "no need to say why.") if ctx.view.staff_id == staff_id else
                        "Mark a shift confirmed, or can't make it, for someone who phoned in.")
             _confirm_all(ctx, events, staff_id, first, last)
         _agenda(ctx, events, staff_id, first, last, gone=given_up(ctx, staff_id, first, last))
-        if not events.empty:
-            st.download_button(
-                "Add these to my calendar (.ics)",
-                to_ics(events, f"{C.APP_NAME} – {name}", roster=ctx.roster, plans=ctx.plans).encode("utf-8"),
-                file_name=f"roundup-my-schedule-{first:%Y%m%d}.ics", mime="text/calendar", key="my_ics",
-                on_click="ignore", icon=":material/download:",
-                help="Opens in Outlook, Google Calendar or a phone. It's a copy: download it again after changes.")
-            st.caption(f"A copy of {span_words(span)}, not a live feed: download it again when the schedule changes.")
+        if phone:
+            _summary(ctx, events, staff_id, first, span_words(span))
+        if stacked:  # on a phone, under the week; beside the days on a computer (the side column's first part)
+            _calendar_file(ctx, events, name, first, span)
     with side:
+        if not stacked:
+            _calendar_file(ctx, events, name, first, span)
         _side(ctx, staff_id, first)
     ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)
 
 
+def title_words(lead: str, first: date, last: date, dated: bool = True) -> str:
+    """The title with the dates shown on its row: "My schedule · Sun Dec 27 – Sat Jan 9", "Ellis Heron's schedule ·
+    Wed Dec 30" (each date whole; help.title keeps the page's name in front for screen readers). `dated` False: the
+    title alone (Someone's schedule's Availability tab)."""
+    if not dated:
+        return lead
+    one = ui.keep_together(f"{first:%a %b} {first.day}")
+    if first == last:
+        return f"{lead} · {one}"
+    # On a phone a range drops its weekdays ("Dec 27 – Jan 9"), so the title takes a line less above the days.
+    fmt = "%b" if ui.is_phone() else "%a %b"
+    return f"{lead} · {ui.keep_together(f'{first:{fmt}} {first.day}')} – {ui.keep_together(f'{last:{fmt}} {last.day}')}"
+
+
 def _toolbar(ctx: ui.Context, span: str, first: date, last: date) -> None:
-    """Today, the arrows (by what "Show" shows), the dates and "Show"."""
+    """Today, the arrows (by what "Show" shows) and "Show"; the dates are on the title row (title_words)."""
     step = SPANS[span]
     for key, words in zip(("my_prev", "my_next"), STEP_NAMES.get(span, ())):
         ui.name_button(key, words)  # the arrows' spoken names follow "Show" (ui.BUTTON_NAMES has two weeks)
@@ -512,8 +711,23 @@ def _toolbar(ctx: ui.Context, span: str, first: date, last: date) -> None:
         st.button("Today", key="my_today", on_click=ui.set_day, args=(ui.today(ctx),))
         st.button("", key="my_prev", on_click=ui.shift_day, args=(-step,), icon=":material/chevron_left:")
         st.button("", key="my_next", on_click=ui.shift_day, args=(step,), icon=":material/chevron_right:")
-        st.markdown(f"**{ui.keep_together(range_words(first, last))}**")
-        st.segmented_control("Show", list(SPANS), key=SPAN_KEY, required=True, label_visibility="collapsed")
+        # On a phone "2 weeks", so the three fit one row even with extra-large text.
+        st.segmented_control("Show", list(SPANS), key=SPAN_KEY, required=True, label_visibility="collapsed",
+                             format_func=lambda s: "2 weeks" if s == "Two weeks" and ui.is_phone() else s)
+
+
+def _calendar_file(ctx: ui.Context, events: pd.DataFrame, name: str, first: date, span: str) -> None:
+    """Add to my calendar: what the page shows as a calendar file (.ics), a copy, not a live feed. Nothing when
+    nothing is booked. Staff only, volunteers counted (ics.to_ics(roster=, plans=))."""
+    if events.empty:
+        return
+    st.download_button(
+        "Add these to my calendar (.ics)",
+        to_ics(events, f"{C.APP_NAME} – {name}", roster=ctx.roster, plans=ctx.plans).encode("utf-8"),
+        file_name=f"roundup-my-schedule-{first:%Y%m%d}.ics", mime="text/calendar", key="my_ics",
+        on_click="ignore", icon=":material/download:",
+        help="Opens in Outlook, Google Calendar or a phone. It's a copy: download it again after changes.")
+    st.caption(f"A copy of {span_words(span)}, not a live feed: download it again when the schedule changes.")
 
 
 def _side(ctx: ui.Context, staff_id: str, first: date) -> None:
@@ -540,11 +754,20 @@ def _side(ctx: ui.Context, staff_id: str, first: date) -> None:
         with st.expander("Add time off" if assign.time_off_at_once(ctx, staff_id) else "Ask for time off",
                          icon=":material/event_busy:"):
             assign.time_off_form(ctx, staff_id, "my-o", first)
-    ui.section("Waiting for approval")
-    assign.pending_list(ctx, {staff_id}, key="my-pend")
+    if waiting_shown(ctx, staff_id):  # never an empty "Waiting for approval"
+        ui.section("Waiting for approval")
+        assign.pending_list(ctx, {staff_id}, key="my-pend")
     if not (ctx.can("availability") or own):
         st.caption(f"Viewing as {ctx.view.role}: staff send their own availability and ask for time off; "
-                   "program managers approve them on Team availability.")
+                   "program managers approve them.")
+
+
+def waiting_shown(ctx: ui.Context, staff_id: str) -> bool:
+    """Whether the side column draws "Waiting for approval": something of theirs waits (assign._pending), or what an
+    Approve or Decline there just did is still to be said (its line stays where the row was)."""
+    if assign._pending(ctx, {staff_id}):
+        return True
+    return any(str(w).startswith("my-pend-") for w in st.session_state.get(assign.NOTES, {}))
 
 
 # ---------------------------------------------------------------------------
@@ -696,16 +919,26 @@ def _someone(ctx: ui.Context, staff_id: str, name: str, first: date, last: date,
     _confirmed_line(ctx)
     assign.show_done("my-someone")
     yes, waiting, clashes = answer_counts(ctx, events, staff_id, first, last, now)
-    st.markdown(f"<p class='rb-dp-week'>{icons.icon('time')}<span>"
-                f"{html.escape(ui.keep_together(week_words(ctx, staff_id, first)))}</span></p>"
-                f"<p class='rb-my-counts'>{html.escape(ui.keep_together(counts_words(yes, waiting, clashes)))}</p>",
-                unsafe_allow_html=True)
-    stacked = ui.is_phone() or ui.text_scale() >= 1.5
-    main, side = (st.container(), st.container()) if stacked else st.columns([2.1, 1], gap="large")
-    with main:
+
+    def summary() -> None:
+        st.markdown(f"<p class='rb-dp-week'>{icons.icon('time')}<span>"
+                    f"{html.escape(ui.keep_together(week_words(ctx, staff_id, first)))}</span></p>"
+                    f"<p class='rb-my-counts'>{html.escape(ui.keep_together(counts_words(yes, waiting, clashes)))}</p>",
+                    unsafe_allow_html=True)
         if answer.can_answer(ctx, staff_id):
             _confirm_all(ctx, events, staff_id, first, last)
+
+    # On a phone today's picture comes first, on the first screen: the week's line, the answers counted and
+    # Confirm all follow the days there. On a computer they lead.
+    phone = ui.is_phone()
+    if not phone:
+        summary()
+    stacked = phone or ui.text_scale() >= 1.5
+    main, side = (st.container(), st.container()) if stacked else st.columns([2.1, 1], gap="large")
+    with main:
         _week_drawn(ctx, events, gone, staff_id, short, first, last, now)
+        if phone:
+            summary()
     with side:
         _side(ctx, staff_id, first)
 
@@ -748,13 +981,17 @@ def _week_drawn(ctx: ui.Context, events: pd.DataFrame, gone: pd.DataFrame, staff
     widths = sorted({n for _, n in parts.values() if n})
     st.html("<style>" + day_panel.CSS + "\n".join(day_panel._cols_css(n) for n in widths) + "</style>")
     off = _time_off_days(ctx, staff_id, first, last)
+    shut = closed_days(ctx, first, last)
     spans = time_off_spans(ctx, staff_id, first, last)
+    hits = hits_by_booking(conflict_hits(ctx, events, staff_id))
     both = pd.concat([events, gone]) if not gone.empty else events
     gone_ids = set(gone["event_id"]) if not gone.empty else set()
     for d in days:
         today = d == ui.today(ctx)
         # A date never splits, and no line starts with "·" (ui.keep_together).
-        ui.subsection(ui.keep_together(f"{d:%A, %B} {d.day}" + (" · today" if today else "")))
+        ui.subsection(ui.keep_together(day_heading(d, today)))
+        if d in shut:
+            st.markdown(closed_html(shut[d]), unsafe_allow_html=True)
         if d in off:
             st.markdown(f"<div class='rb-cell rb-off'>{html.escape(off[d])}</div>", unsafe_allow_html=True)
         body = parts[d][0]
@@ -768,12 +1005,13 @@ def _week_drawn(ctx: ui.Context, events: pd.DataFrame, gone: pd.DataFrame, staff
             answer.confirm_day(ctx, waiting, staff_id, f"my-day-{d.isoformat()}", day=d,
                                what=f"{ui.plural(len(waiting), 'booking')} for {short}")
         for n, ev in enumerate(recs):
-            _booking_row(ctx, ev, staff_id, short, d, n, now, dropped=ev["event_id"] in gone_ids,
-                         away=away_from(ev, spans, staff_id))
+            dropped = ev["event_id"] in gone_ids
+            _booking_row(ctx, ev, staff_id, short, d, n, now, dropped=dropped,
+                         away=away_from(ev, spans, staff_id), hits=[] if dropped else hits.get(str(ev["event_id"]), []))
 
 
 def _booking_row(ctx: ui.Context, ev: dict, staff_id: str, short: str, d: date, n: int, now, *, dropped: bool,
-                 away: str) -> None:
+                 away: str, hits: list[dict] | None = None) -> None:
     """One booking under the day's picture: the booking (it opens Details), its answer, then Confirm for them and
     Can't make it (or "I can make it after all"), Mark <name> out and Find cover."""
     from . import fill
@@ -783,13 +1021,15 @@ def _booking_row(ctx: ui.Context, ev: dict, staff_id: str, short: str, d: date, 
               ("" if ev["status"] == "confirmed" else f"{ui.status_text(ev['status'])} · "))
     if not dropped and ui.changes(ctx, ev):
         status += f"{ui.CHANGED_LABEL} · "
-    label = f"**{ui._md(when)}** · {status}{ui._md(ui.title_words(ev, ctx))}"
+    label = f"**{ui._md(when)}** · {status}{ui._md(own_title(ev, ctx))}"
     cal = ev.get("cal") or "other"
     key = ui.wkey("my-s", d, n, ev["event_id"])
     flag = ui.card_flag("cancelled" if dropped else "draft" if draft else ev["status"])
-    st.button(label, key=f"evb-{cal}-{flag}-{key}", on_click=ui.open_details,
+    clash = any(h.get("severity") == "conflict" for h in hits or ())
+    st.button(label, key=f"evb-{cal}-{flag}-{'snk-' if clash else ''}{key}", on_click=ui.open_details,
               args=([ev["event_id"]], PAGE, ev["title"]), width="stretch")
-    state = "declined" if dropped else planning.answer_for(ctx.plans, ev["event_id"], staff_id)
+    _hit_lines(ctx, hits or [])
+    state ="declined" if dropped else planning.answer_for(ctx.plans, ev["event_id"], staff_id)
     may = answer.can_answer(ctx, staff_id) and answer.answerable(ev, now)
     eid = str(ev["event_id"])
     on_it = not dropped and staff_id in (ev.get("staff") or [])

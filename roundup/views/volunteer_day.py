@@ -6,19 +6,22 @@ weeks.
   only the volunteer team makes (w12 sign-off: a program manager's or Leadership's offer of volunteer spots waits
   for the team). Each is To do's own row (Pick it up, No thanks) with "! Urgent · The volunteer team asks for help
   with this one." under it; "Taken: …" and "Filled: …" follow, muted. An answer shows in its row's place, as To
-  do's do, and To do doesn't list them again. Nothing here lists or counts a spot the team hasn't offered.
+  do's do, and To do doesn't list them again. Nothing here lists or counts a spot the team hasn't offered. A quiet
+  line says "The volunteer team offers spots here when they need you." (alone with no offers, under them otherwise).
 - Your next shift (_card): when it is, what it is and where, "Who's leading it: …" (staff, first name and initial),
   "You're one of 3 volunteers" (counted, never named), whether it's confirmed; Confirm and Can't make it on the card
   while it waits for an answer, Add to my calendar (that one shift as a calendar file: no notes, nobody's name) and
   Details. It comes first, before the spots, except on the run an answer is given under the spots: that list stays
   where it was clicked (_answered_here).
 - Then To do (without the spots or a Confirm the page already has), Your shifts (the next two weeks, dated, with
-  Confirm all for two or more), and whom to ask on the day.
+  Confirm all for two or more; never another volunteer's name from a booking's notes, own_eyes), and whom to ask
+  on the day.
 
 No check-in, nothing sends, and "Can't make it" asks no reason.
 """
 from __future__ import annotations
 
+import copy
 import html
 from datetime import date, timedelta
 
@@ -37,6 +40,10 @@ CARD_FIRST = "_rb_vol_card_first"  # whether the last run drew the card before t
 NEXT_KEY = "home-next-see"
 URGENT = f"{readiness.ICONS[readiness.NEEDS]} Urgent"
 ASKS = "The volunteer team asks for help with this one."
+# Under Spots that need you, or in its place with none waiting: other short spots are the volunteer team's to offer
+# (w12 sign-off), never listed or counted here.
+TEAM_OFFERS = "The volunteer team offers spots here when they need you."
+NO_SPOTS_BOX = "home_spots_none"  # where TEAM_OFFERS stands alone, with no spots offered
 
 
 def is_spot(t: todo.Todo) -> bool:
@@ -65,6 +72,8 @@ def _spots(ctx: ui.Context, found: list[todo.Todo]) -> bool:
     kept = home._answers(SPOTS, done)
     if not rows and not kept:
         st.session_state.pop(f"_rb_places_{SPOTS}", None)
+        with st.container(key=NO_SPOTS_BOX):  # the team's line alone: no list of spots, so not SPOTS_BOX
+            team_line()
         return False
     with st.container(key=SPOTS_BOX):
         ui.section("Spots that need you")
@@ -79,7 +88,30 @@ def _spots(ctx: ui.Context, found: list[todo.Todo]) -> bool:
                 home._todo_done(ctx, kept[p.removeprefix(home.DONE_AT)], p.removeprefix(home.DONE_AT))
             else:
                 st.empty()
+        team_line()
     return True
+
+
+def team_line() -> None:
+    """One quiet line: spots are the volunteer team's to offer, and show here when they ask (TEAM_OFFERS)."""
+    st.markdown(f"<p class='rb-muted rb-team-offers'>{icons.icon('volunteer')}{html.escape(TEAM_OFFERS)}</p>",
+                unsafe_allow_html=True)
+
+
+class _NamesOff(ui.Context):
+    """A volunteer's own eyes (own_eyes): their bookings name no other volunteer, even with volunteer names on."""
+
+    @property
+    def volunteer_names_ok(self) -> bool:
+        return False
+
+
+def own_eyes(ctx: ui.Context) -> ui.Context:
+    """The session as a volunteer sees their own shifts: the same, but other volunteers are counted, never named
+    (owner question 7, Wave 22: not even a first name from a booking's notes, with volunteer names on)."""
+    seen = copy.copy(ctx)
+    seen.__class__ = _NamesOff
+    return seen
 
 
 def when_words(start, today: date, all_day: bool = False) -> str:
@@ -265,7 +297,7 @@ def _shifts(ctx: ui.Context, day: date, mine: pd.DataFrame, gone: pd.DataFrame, 
         if said is not None:
             st.markdown(answer.done_html(said.ok, said.words), unsafe_allow_html=True)
         gone_ids = set(gone["event_id"]) if not gone.empty else set()
-        home._my_items(ctx, listed, day, dated=True, gone=gone_ids, done=done)
+        home._my_items(own_eyes(ctx), listed, day, dated=True, gone=gone_ids, done=done)
 
 
 def render(ctx: ui.Context) -> None:
@@ -290,6 +322,7 @@ def render(ctx: ui.Context) -> None:
     if not listing and not spots and mine.empty and gone.empty and todo.next_event(ctx) is None \
             and not home._todo_answer_waiting():
         home._todo_panel(ctx, listing, empty_day=day)  # nothing to do, nothing booked: one empty state
+        team_line()
     else:
         # Their next shift first, with Confirm on it (M9, ST1; reconcile question C, its default), then the spots the
         # volunteer team offered them (owner answer 1). On the run an answer is given under the spots, the list stays

@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, offers, planning, rules, store, ui
+from roundup import data, myday, offers, planning, rules, store, ui
 from roundup.views import answer
 from roundup.views import my_schedule as my
 
@@ -178,9 +178,11 @@ def waiting(evs: pd.DataFrame, staff_id: str, first: date, last: date) -> list[s
             if answer.answerable(e, NOW) and not planning.answer_for(plans, e["event_id"], staff_id)]
 
 
-def hours_metric(at) -> tuple[str, str]:
-    [m] = [m for m in at.metric if m.label.startswith("Hours, week of")]
-    return m.label, m.value
+def own_week(at) -> str:
+    """My schedule's week in words, under the toolbar ("6½ of 40 hours this week · 4 days working"); never a tile."""
+    assert not at.metric  # no tiles (Wave 22)
+    [line] = [re.search(r"<span>(.*?)</span></p>", m.value).group(1) for m in at.markdown if "rb-dp-week" in m.value]
+    return " ".join(plain(line).split())
 
 
 def week_line(at) -> str:
@@ -203,7 +205,8 @@ def test_a_staff_members_hours_include_the_days_before_today(monkeypatch):
     assert float(rules.staff_daily_hours(week[week["start"].dt.date < NOW.date()])["hours"].sum()) > 0
     at = open_as(monkeypatch, "my", STAFF, view_person=sid)
     assert errors(at) == []
-    assert hours_metric(at) == ("Hours, week of Dec 14", f"{whole:.1f}")
+    assert own_week(at).startswith(f"{myday.hours_short(whole).removesuffix(' h')} ")
+    assert "this week" in own_week(at)  # Monday Dec 14 to Sunday: the week the page opens in
 
 
 def test_a_volunteer_who_picked_up_a_spot_has_hours(monkeypatch):
@@ -216,16 +219,15 @@ def test_a_volunteer_who_picked_up_a_spot_has_hours(monkeypatch):
     spot = next(e for e in week.sort_values("start").to_dict("records")
                 if any(kind == "volunteers" for kind, _ in offers.offerable(e)))
     at = open_as(monkeypatch, "my", VOL, view_volunteer=vol)
-    assert errors(at) == [] and hours_metric(at)[1] == "0.0"
+    assert errors(at) == [] and own_week(at) == "Nothing booked this week"
     db = _store(at)
     db.offer_shift(VT, spot["event_id"], "volunteers", [vol])
     rows = db.rows("shift_offers")
     assert db.take_offer(VOL, vol, int(rows[rows["staff_id"] == vol].iloc[-1]["id"])) == store.TAKE_OK
     at.run()
     assert errors(at) == []
-    label, value = hours_metric(at)
-    assert label == "Hours, week of Dec 14" and float(value) > 0
-    assert [m.value for m in at.metric if m.label == "Days working that week"] == ["1"]
+    line = own_week(at)
+    assert line.endswith("this week · 1 day working") and not line.startswith(("0 ", "Nothing"))
 
 
 def test_confirm_all_confirms_every_shift_still_waiting(monkeypatch):
@@ -260,7 +262,9 @@ def test_a_planners_picker_starts_empty_and_asks(monkeypatch):
     name = data.load_snapshot("sample").staff.set_index("staff_id").loc[sid, "name"]
     picker.set_value(sid).run()
     assert errors(at) == []
-    assert plain(h1s(at)[0]).endswith(f"{name}'s schedule") and week_line(at) and not at.info
+    # The dates shown are on the title row: "Ellis Heron's schedule · Mon Dec 14 – Sun Dec 20".
+    assert re.search(rf"{re.escape(name)}'s schedule · \w{{3}} \w{{3}} \d+( – \w{{3}} \w{{3}} \d+)?$",
+                     " ".join(plain(h1s(at)[0]).split())) and week_line(at) and not at.info
     at = open_as(monkeypatch, "my", PM, my_person=sid)
     assert errors(at) == [] and at.selectbox(key="my_person").value == sid and not at.info
 
@@ -345,10 +349,11 @@ def names() -> dict[str, str]:
 
 
 def dates_shown(at) -> list[str]:
-    """The toolbar's dates, as read ("Thu Dec 17", "Mon Dec 14 – Sun Dec 20")."""
+    """The dates shown, as the title row reads them ("Thu Dec 17", "Mon Dec 14 – Sun Dec 20"; Wave 22: on the title
+    row, no longer a line of their own in the toolbar)."""
     day = r"[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}"
-    return [m.group(1) for m in (re.fullmatch(rf"\*\*({day}(?: – {day})?)\*\*", plain(m.value)) for m in at.markdown)
-            if m]
+    titles = [" ".join(plain(re.sub(r"<[^>]+>", " ", h)).split()) for h in h1s(at)]
+    return [m.group(1) for m in (re.search(rf"'s schedule · ({day}(?: – {day})?)$", t) for t in titles) if m]
 
 
 def address(at) -> tuple:
@@ -361,7 +366,7 @@ def test_a_link_opens_someones_day_or_week_for_a_role_that_plans(monkeypatch):
         at = open_as(monkeypatch, "my", role, query={"person": sid, "day": "2026-12-17", "span": "day"})
         assert errors(at) == []
         assert at.selectbox(key="my_person").value == sid and not at.info
-        assert plain(h1s(at)[0]).endswith(f"{names()[sid]}'s schedule")
+        assert f"{names()[sid]}'s schedule · " in " ".join(plain(h1s(at)[0]).split())
         assert at.button_group(key=my.SPAN_KEY).value == my.DAY
         assert dates_shown(at) == ["Thu Dec 17"]
         assert " h this week" in week_line(at)  # Dec 17 is in this week (Mon Dec 14 to Sun Dec 20)

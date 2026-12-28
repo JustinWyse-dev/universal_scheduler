@@ -8,6 +8,10 @@ change and for at least one tick, and bookings the new hours would leave out are
 anyway". "Not available on any of these dates" is its own answer, sent only after a yes. When nothing has
 changed, one button says so. Underneath: what they've sent before.
 
+Their usual week is said once, in words, at the top (usual_words: "Your usual week: weekday mornings; Mon, Wed and
+Fri afternoons"). The grid has no toolbar; on a phone or with larger text each day is a row of Morning, Afternoon and
+Evening buttons (st.pills), so the words stay whole. An instructor's change says "A program manager approves it."
+
 Program managers (and the volunteer team, for volunteers) can open anyone's and fill it in for them; their
 picker starts empty, their own programs' people first. A planner reads it in the third person ("Their usual week",
 "Dates they can't make", "Save their availability"), and where the store wouldn't let them save it (store.RIGHTS,
@@ -27,7 +31,7 @@ from .. import avail, icons, planning, people, rules, ui
 from .. import config as C
 from .. import help as page_help
 from . import assign
-from .my_schedule import UNMATCHED
+from .my_schedule import UNMATCHED, narrow_labels, pick_person
 from ..store import NotAllowed
 
 PAGE = "my-availability"
@@ -65,10 +69,11 @@ def _person(ctx: ui.Context) -> dict | None:
         return None
     labels = {r["staff_id"]: (people.short_name(r["name"]) if r["role"] == "volunteer" else r["name"]) + f" · {r['role']}"
               for r in pool.to_dict("records")}
-    sid = st.selectbox("Whose availability", list(labels), index=None, placeholder="Pick a person",
-                       format_func=labels.get, key="ma_person", width=round(360 * ui.text_scale()),
-                       help="Instructors and volunteers open their own here without being asked.")
-    if sid is None or sid not in labels:
+    labels = narrow_labels(labels)
+    # A name typed and Enter lists who matches and opens nobody until one is picked (my_schedule.pick_person).
+    sid = pick_person(labels, key="ma_person", label="Whose availability",
+                      help="Instructors and volunteers open their own here without being asked.")
+    if sid is None:
         return None
     return pool[pool["staff_id"] == sid].iloc[0].to_dict()
 
@@ -85,6 +90,75 @@ def _name(person: dict) -> str:
 
 READ_ONLY = "They change it on My availability."
 SENDING = "You're sending"
+APPROVES = "A program manager approves it. Until then your current availability stands."
+_WEEKDAYS, _WEEKEND = (0, 1, 2, 3, 4), (5, 6)
+
+
+def _days_words(days: list[int]) -> str:
+    """'Mon, Wed and Fri' (weekdays by their short names, in week order)."""
+    names = [avail.WEEKDAYS[d][:3] for d in sorted(days)]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _part_phrase(days: tuple[int, ...], parts: list[str]) -> str:
+    """'weekday mornings', 'Mon, Wed and Fri afternoons', 'mornings and evenings every day', 'weekends, all day'."""
+    whole = len(parts) == len(avail.PARTS)
+    nouns = " and ".join(p.lower() + "s" for p in parts)
+    if days == tuple(range(7)):
+        return "every day, all day" if whole else f"{nouns} every day"
+    lead = "weekday" if days == _WEEKDAYS else "weekend" if days == _WEEKEND else _days_words(list(days))
+    if whole:
+        return f"{lead}s, all day" if days in (_WEEKDAYS, _WEEKEND) else f"{lead}, all day"
+    return f"{lead} {nouns}"
+
+
+def _hours_phrase(days: tuple[int, ...], hours: str) -> str:
+    """'Wed 8:30 AM–5:00 PM', 'weekdays 9:00 AM–3:00 PM', 'every day 9:00 AM–3:00 PM'."""
+    lead = ("every day" if days == tuple(range(7)) else "weekdays" if days == _WEEKDAYS else
+            "weekends" if days == _WEEKEND else _days_words(list(days)))
+    return f"{lead} {hours}"
+
+
+def usual_words(spans: dict | None) -> str:
+    """The usual week on file in words, said once: "weekday mornings; Mon, Wed and Fri afternoons". A day whose hours
+    are exactly some parts of the day is said by its parts, each part with the days it's on, parts on the same days
+    together ("weekday mornings and afternoons"); a day with other hours says them, days with the same hours together
+    ("Wed 8:30 AM–5:00 PM; Thu, Fri, Sat and Sun 8:30 AM–3:30 PM"). "" with nothing on file or no hours."""
+    items: dict[int, list[tuple[str, str]]] = {}
+    for wd, a, b in avail.as_list(spans):
+        items.setdefault(int(wd), []).append((a, b))
+    by_part: dict[str, list[int]] = {}
+    by_hours: dict[str, list[int]] = {}
+    for wd in sorted(items):
+        got = sorted(items[wd])
+        parts = [p for p in avail.PARTS if any(a <= C.AVAILABILITY_PARTS[p][0] and C.AVAILABILITY_PARTS[p][1] <= b
+                                               for a, b in got)]
+        if parts and [(a, b) for _, a, b in avail.grid_to_spans({wd: set(parts)})] == got:
+            for p in parts:
+                by_part.setdefault(p, []).append(wd)
+        else:
+            by_hours.setdefault(", ".join(f"{avail._clock(a)}–{avail._clock(b)}" for a, b in got), []).append(wd)
+    same: dict[tuple[int, ...], list[str]] = {}
+    for p in avail.PARTS:
+        if p in by_part:
+            same.setdefault(tuple(by_part[p]), []).append(p)
+    bits = [_part_phrase(days, parts) for days, parts in same.items()]
+    bits += [_hours_phrase(tuple(days), hours) for hours, days in by_hours.items()]
+    return "; ".join(bits)
+
+
+def usual_html(person: dict, spans: dict | None, own: bool) -> str:
+    """"Your usual week: weekday mornings; Mon, Wed and Fri afternoons." (to a planner "Their usual week: …"), once on
+    the page; with nothing on file it says Roundup doesn't judge when they're free until there is."""
+    who = "Your" if own else "Their"
+    found = usual_words(spans) if spans is not None else ""
+    if spans is None:
+        text = (f"nothing on file yet. Until there is, Roundup doesn't judge when "
+                f"{'you are' if own else 'they are'} free.")
+    else:
+        text = assign.full_stop(found) if found else "not available on any day."
+    return (f"<div class='rb-summary rb-usual'>{icons.icon('schedule')}<span><strong>{who} usual week:</strong> "
+            f"{html.escape(ui.keep_together(text))}</span></div>")
 
 
 def _may_send(ctx: ui.Context, person: dict) -> bool:
@@ -111,16 +185,16 @@ def _requests(ctx: ui.Context, person: dict, today: date) -> list[dict]:
         st.markdown(
             f"<div class='rb-card{' rb-card-alert' if soon else ''}'><div class='rb-card-head'>"
             f"<strong>{html.escape(r['title'])}</strong>{_status_chip(status)}</div>"
-            f"<div class='rb-muted'>{icons.icon('date')}{html.escape(avail.period_text(r))} · "
-            f"{icons.icon('time')}{html.escape(due)}</div></div>", unsafe_allow_html=True)
+            f"<div class='rb-muted'>{icons.icon('date')}{html.escape(ui.keep_together(avail.period_text(r)))} · "
+            f"{icons.icon('time')}{html.escape(ui.keep_together(due))}</div></div>", unsafe_allow_html=True)
     return reqs
 
 
 def _target(reqs: list[dict], person: dict, ctx: ui.Context, today: date) -> tuple[dict | None, date, date | None]:
     """What this answer is for: an open request (its dates) or "from a date, until changed"."""
-    options = {f"req-{r['id']}": f"{r['title']} ({avail.period_text(r)})" for r in reqs}
-    options["open"] = ("My regular week, from a date until I change it" if _own(ctx, person) else
-                       "Their regular week, from a date until it's changed")
+    options = {f"req-{r['id']}": f"{r['title']} ({ui.keep_together(avail.period_text(r))})" for r in reqs}
+    options["open"] = ("My usual week, from a date until I change it" if _own(ctx, person) else
+                       "Their usual week, from a date until it's changed")
     first_open = next((k for k, r in zip(options, reqs)
                        if (avail.latest_response(ctx.plans, person["staff_id"], int(r["id"])) or {}).get("status")
                        not in ("approved", "proposed")), next(iter(options)))
@@ -147,25 +221,51 @@ def _grid_editor(ctx: ui.Context, person: dict, start: date,
     """The weekly grid. Returns what's on file, the ticks it started with and the ticks as they are now; above
     it, the exact hours on file, which a day left as it is keeps."""
     on_file, before = _prefill(ctx, person["staff_id"], start)
-    # "Wed" on a phone or with large text: the grid is a canvas, and its narrow Day column cut "Wednesday" off.
-    short = ui.is_phone() or ui.text_scale() > 1
-    df = pd.DataFrame([{"Day": wd[:3] if short else wd, **{p: p in before[i] for p in avail.PARTS}}
-                       for i, wd in enumerate(avail.WEEKDAYS)])
     hours = " · ".join(f"{p} {rules.fmt_time(pd.Timestamp('2000-01-01 ' + a))}–"
                        f"{rules.fmt_time(pd.Timestamp('2000-01-01 ' + b))}" for p, (a, b) in C.AVAILABILITY_PARTS.items())
-    days = avail.day_hours(avail.as_list(on_file))
     own = _own(ctx, person)
-    if days:
-        st.caption(ui.keep_together("On file: " + " · ".join(days) + ".")
-                   + (" A day you leave as it is keeps these exact hours." if own else
-                      " A day left as it is keeps these exact hours."))
-    st.caption(ui.keep_together(f"Tick when {'you' if own else 'they'} can work. {hours}."))  # never "5:00 / PM"
+    # The usual week is said once, at the top of the page (usual_html); here only hours on file for these dates
+    # that differ from it (a week sent for a set period).
+    usual = avail.week_spans(ctx.plans, person["staff_id"], ui.today(ctx))
+    if on_file and avail.as_list(on_file) != avail.as_list(usual):
+        st.caption(ui.keep_together(f"On file for these dates: {assign.full_stop(usual_words(on_file))}"))
+    keeps = (" A day you leave as it is keeps its exact hours." if own else
+             " A day left as it is keeps its exact hours.") if on_file else ""
+    st.caption(ui.keep_together(f"Tick when {'you' if own else 'they'} can work. {hours}.") + keeps)  # never "5:00 / PM"
+    if parts_as_rows():
+        return on_file, before, _grid_rows(before, key)
+    df = pd.DataFrame([{"Day": wd, **{p: p in before[i] for p in avail.PARTS}} for i, wd in enumerate(avail.WEEKDAYS)])
+    st.html(f"<style>.st-key-{key} [data-testid='stElementToolbar'] {{ display:none !important; }}</style>")
     edited = st.data_editor(
         df, key=key, hide_index=True, width="stretch", disabled=["Day"], num_rows="fixed",
         column_config={"Day": st.column_config.TextColumn("Day", width="small"),
                        **{p: st.column_config.CheckboxColumn(p, width="small") for p in avail.PARTS}})
     after = {i: {p for p in avail.PARTS if bool(row[p])} for i, row in enumerate(edited.to_dict("records"))}
     return on_file, before, after
+
+
+def parts_as_rows() -> bool:
+    """On a phone or with larger text the grid is a row per day of the parts' own words ("Morning", "Afternoon",
+    "Evening", whole and wrapping), not the table: a canvas, whose narrow columns cut "Afternoon" off there."""
+    return ui.is_phone() or ui.text_scale() > 1
+
+
+def _row_key(key: str, wd: int) -> str:
+    return f"{key}_d{wd}"
+
+
+def _grid_rows(before: dict[int, set[str]], key: str) -> dict[int, set[str]]:
+    """The week as a row per day: the day's name, then its parts to pick (st.pills, several at once), each in words.
+    Starts from what's on file (`before`); returns the ticks as they are now."""
+    after: dict[int, set[str]] = {}
+    with st.container(key=f"rb_parts_{key}", gap="small"):
+        for wd, name in enumerate(avail.WEEKDAYS):
+            k = _row_key(key, wd)
+            if k not in st.session_state:
+                st.session_state[k] = [p for p in avail.PARTS if p in before.get(wd, ())]
+            picked = st.pills(name, avail.PARTS, selection_mode="multi", key=k)
+            after[wd] = {p for p in avail.PARTS if p in (picked or ())}
+    return after
 
 
 def _last_day(start: date, end: date | None) -> date:
@@ -255,7 +355,7 @@ def _form(ctx: ui.Context, person: dict, reqs: list[dict], today: date) -> None:
             _none_popover(ctx, person, req, start, end, approves, tag)
     assign.show_done(f"ma-{sid}")
     if approves and own:
-        st.caption("A program manager approves it on Team availability. Until then your current availability stands.")
+        st.caption(APPROVES)
 
 
 def _none_popover(ctx: ui.Context, person: dict, req: dict, start: date, end: date | None, approves: bool,
@@ -279,6 +379,10 @@ def _grid_now(before: dict[int, set[str]], key: str, drawn: dict[int, set[str]])
     """The grid as ticked at the click: the ticks it started with (`before`, from what's on file) with the
     editor's changes laid over them, so a box ticked just before Send counts. The grid drawn last run if the
     changes can't be read."""
+    rows = [_row_key(key, wd) for wd in range(len(avail.WEEKDAYS))]
+    if any(k in st.session_state for k in rows):  # the row per day (parts_as_rows): each day's picks as they are
+        return {wd: {p for p in avail.PARTS if p in (st.session_state.get(k, sorted(before.get(wd, ()))) or ())}
+                for wd, k in enumerate(rows)}
     state = st.session_state.get(key)
     if not isinstance(state, dict):
         return drawn
@@ -348,6 +452,8 @@ def _start_over(keys: tuple) -> None:
     nothing above the buttons still says what was just sent (a callback's own run)."""
     for k in keys:
         st.session_state.pop(k, None)
+    for wd in range(len(avail.WEEKDAYS)):  # the row per day's picks too (parts_as_rows)
+        st.session_state.pop(_row_key(keys[0], wd), None)
 
 
 def _same(ctx: ui.Context, person: dict, req: dict | None, start: date, end: date | None,
@@ -385,7 +491,7 @@ def _history(ctx: ui.Context, person: dict) -> None:
         a = planning._d(m["effective_from"])
         to = "" if planning._blank(m.get("effective_to")) else planning._d(m["effective_to"])
         rid = pd.to_numeric(m.get("request_id"), errors="coerce")
-        title = titles.get(int(rid), "") if pd.notna(rid) else "Regular week"
+        title = titles.get(int(rid), "") if pd.notna(rid) else "Usual week"
         dates = f"{a:%b} {a.day} – {to:%b} {to.day}" if to else f"From {a:%b} {a.day}"
         status = m["status"] if m["status"] in avail.STATUS_WORDS else "replaced"
         cards.append(f"<div class='rb-card'><div class='rb-card-head'><span>{html.escape(title or 'Availability')}"
@@ -408,6 +514,9 @@ def person_view(ctx: ui.Context, person: dict) -> None:
     narrow = ui.is_phone()
     main, side = (st.container(), st.container()) if narrow else st.columns([1.6, 1], gap="large")
     with main:
+        # The usual week on file, said once and first (never again as "On file" over the grid).
+        st.markdown(usual_html(person, avail.week_spans(ctx.plans, person["staff_id"], today), own),
+                    unsafe_allow_html=True)
         reqs = _requests(ctx, person, today)
         if _may_send(ctx, person):
             _form(ctx, person, reqs, today)
@@ -419,16 +528,6 @@ def person_view(ctx: ui.Context, person: dict) -> None:
             st.markdown(f"<div class='rb-attn rb-attn-check'>{icons.icon('info')}<span>{html.escape(READ_ONLY)}"
                         "</span></div>", unsafe_allow_html=True)
     with side:
-        ui.section("Your regular week" if own else "Their usual week")
-        spans = avail.week_spans(ctx.plans, person["staff_id"], today)
-        if spans is None:
-            who = "you're" if own else "they're"
-            st.caption(f"Nothing on file yet: until there is, Roundup doesn't judge when {who} free. Answers for a "
-                       "set of dates are below.")
-        else:  # the hours themselves, never rounded to parts of the day
-            text = ui.keep_together(avail.week_summary(avail.as_list(spans)))
-            st.markdown(f"<div class='rb-summary'>{icons.icon('schedule')}<span>{html.escape(text)}"
-                        "</span></div>", unsafe_allow_html=True)
         _history(ctx, person)
 
 
