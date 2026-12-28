@@ -1,13 +1,12 @@
 """Home, round 2 (Wave 13): each role's Home opens on its own first parts, in order, on a computer (1366 px) and on a
 phone (375 px: ui.is_phone faked, and ui.use_lists, as a phone's browser asks for lists), with one h1 and one Help.
 
-- a program manager on one program: the chips, the day's picture, Fix first (on a phone Fix first comes before the
-  day: the problems first);
-- a program manager on Whole center, and Leadership: the chips, the scoreboard (a phone's program cards), the rail;
+- a program manager on one program, on Whole center, and Leadership (Wave 23: three parts): the day's picture, Needs
+  you today, This week (on a phone Needs you today comes before the day: the problems first), and nothing under them;
 - a staff member: Now and next and Today (side by side on a computer, Today on the left; on a phone Now and next
   first);
 - a volunteer: Spots that need you, or the shift card;
-- the volunteer team: Urgent spots to offer, then the coverage board;
+- the volunteer team: Urgent spots to offer, then the coverage board, and no To do under them (Wave 23);
 - Lodge & operations: the count line, then the grid (a list on a phone);
 - Group reservations: the count line, then the groups table, then Holds to follow up.
 
@@ -18,7 +17,7 @@ from __future__ import annotations
 import pytest
 
 from roundup import ui
-from roundup.views import center_home, home, manager_home, my_day, volunteer_day
+from roundup.views import home, manager_home, my_day, volunteer_day
 
 from .test_home import LEAD, PM, TODAY, VT, sample_only  # noqa: F401  (sample_only: sample data, the clock pinned)
 from .test_manager_boards import _order
@@ -33,14 +32,13 @@ def key(name: str) -> str:
     return f"|{name}|"
 
 
-CHIPS, PICTURE, RAIL = key("rb_hold_home_chips"), key(home.DAY_BOX), "rb-rail-head"
-SCOREBOARD = key(center_home.SCOREBOARD)
-CENTER = ([CHIPS, SCOREBOARD, PICTURE, RAIL], [CHIPS, SCOREBOARD, RAIL])
+PICTURE, NEEDS, WEEK = key(home.DAY_BOX), key("home_ff_home"), key(manager_home.WEEK_BOX)
+PLANNER = ([PICTURE, NEEDS, WEEK], [NEEDS, PICTURE, WEEK])
 # (role, the program picked or None): (the first parts on a computer, on a phone), in the order drawn.
 FIRST_PARTS = {
-    (PM, "Recreation"): ([CHIPS, PICTURE, "Fix first ("], [CHIPS, "Fix first (", PICTURE]),
-    (PM, WHOLE): CENTER,
-    (LEAD, None): CENTER,
+    (PM, "Recreation"): PLANNER,
+    (PM, WHOLE): PLANNER,
+    (LEAD, None): PLANNER,
     (STAFF, None): ([key(my_day.TODAY_BOX), key(my_day.NOW_BOX)], [key(my_day.NOW_BOX), key(my_day.TODAY_BOX)]),
     (VT, None): (["Urgent spots to offer (", ">Volunteer coverage<"],) * 2,
     (LODGE, None): ([key("rb_hold_lodge_counts"), PICTURE],) * 2,
@@ -79,11 +77,12 @@ def test_each_home_opens_on_its_own_first_parts_in_order(monkeypatch, role, prog
     found = [_where(order, p) for p in parts]
     assert None not in found, dict(zip(parts, found))
     assert found == sorted(found), dict(zip(parts, found))
-    # To do comes after them (or isn't on the page at all), never before.
     todo_at = [i for i in (_where(order, t) for t in TODO) if i is not None]
-    assert todo_at and min(todo_at) > found[0], (role, program, phone)
-    if role in (PM, LEAD):  # no tiles: the chips count the day
+    if role in (PM, LEAD, VT):  # Wave 23: nothing under their parts, To do included (the menu holds it)
+        assert not todo_at, (role, program, phone)
         assert "rb_kpi_0" not in {str(b.key) for b in at.button}
+    else:  # To do comes after them (or isn't on the page at all), never before.
+        assert todo_at and min(todo_at) > found[0], (role, program, phone)
 
 
 @pytest.mark.parametrize("phone", [False, True], ids=["1366", "375"])

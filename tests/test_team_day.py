@@ -3,7 +3,7 @@ Invented data only.
 
 The ✕ row sits inside the grid; every bar holds the longest of its words that fits and opens Details; each person's
 shift, on call and time off are drawn on their lane (time off never with its entry's words or a reason); a navy line
-marks now on today only; Fix first's numbers pin their bars and the chip filter dims the rest; a tall team scrolls
+marks now on today only; Needs you today's numbers pin their bars and the chip filter dims the rest; a tall team scrolls
 inside its box; volunteers are counted, never named."""
 from __future__ import annotations
 
@@ -211,7 +211,7 @@ def test_a_pin_sits_on_its_bar_and_the_filter_dims_the_rest():
     markup = _html(ctx, pins={"cycling": 1, "noon": 2})
     bar = _bar_of(markup, "cycling")
     assert re.search(r'<span class="rb-td-pin" aria-hidden="true">1</span>', bar)
-    assert "Fix first 1" in html.unescape(re.search(r'aria-label="([^"]*)"', bar).group(1))
+    assert "Needs you today 1" in html.unescape(re.search(r'aria-label="([^"]*)"', bar).group(1))
     assert '<span class="rb-td-pin" aria-hidden="true">2</span>' in _bar_of(markup, "noon")
     assert "rb-td-pin" not in _bar_of(markup, "morning")
     dimmed = _html(ctx, only=frozenset({"noon"}))
@@ -309,7 +309,7 @@ def test_a_now_line_on_today_only(monkeypatch):
     markup = _html(ctx)
     line = re.search(r'<div class="rb-td-now"[^>]*>', markup).group(0)
     assert 'title="Now, 10:43 AM"' in line and "grid-column:12 / 13" in line  # 10:30 from 8 AM: the 11th quarter
-    assert "navy line: now, 10:43 AM" in _text(markup)
+    assert "navy line" not in _text(markup)  # no key line: what the now line means is in Help
     other = team_day.html_of(ctx, date(2026, 12, 10), program="Recreation", people=["pat"], volunteers=0,
                              lessons=[], off=0)[0]
     assert "rb-td-now" not in other and "navy line" not in _text(other)
@@ -335,16 +335,14 @@ def _hit(event_id: str) -> pd.DataFrame:
                           "review_note": "", "reviewed_by": "", "reviewed_at": ""}], columns=rules.VIOLATION_COLUMNS)
 
 
-def test_a_conflict_is_dashed_and_marked_and_the_key_says_every_mark():
+def test_a_conflict_is_dashed_and_marked_and_no_key_line_explains_it():
     ctx = _ctx(violations=_hit("afternoon"))
     markup = _html(ctx)
     bar = _bar_of(markup, "afternoon")
     assert "rb-dp-conflict" in bar and "⚠︎ Archery · Afternoon Group" in html.unescape(bar)
-    key = _text(re.search(r'<p class="rb-dp-foot rb-td-key">.*?</p>', markup).group(0))
-    for words in ("✕ No instructor", "! Needs people", "⚠︎ Conflict", "✎ Changed in Roundup", "dotted: draft",
-                  "? Not confirmed", "grey: Time off"):
-        assert words in key
-    assert "navy line" not in key  # not today
+    # Wave 23: no legend on the page (Help says what each mark means); each bar says its own in words.
+    assert "rb-td-key" not in markup and "dotted: draft" not in _text(markup)
+    assert not hasattr(team_day, "key_line")
 
 
 def test_not_confirmed_shows_in_the_words_on_a_booking_still_to_come(monkeypatch):

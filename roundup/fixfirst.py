@@ -1,5 +1,5 @@
-"""Fix first: the day's problems that are this role's to fix, numbered, most urgent first (the Dec 22 Home benchmark,
-refinement 1: To do becomes "Fix first" and "To approve" beside the day).
+"""Needs you today (it was Fix first): the day's problems that are this role's to fix, numbered, most urgent first
+(the Dec 22 Home benchmark, refinement 1; Wave 23 named it for what it says).
 
 One list for the day shown, nothing that has ended, each booking once (its first kind wins), in this order, then by
 start:
@@ -14,7 +14,8 @@ start:
 6. volunteers still short.
 
 Each item is numbered from 1 (`n`): the same number goes on its bar in the picture (pins). `order` does the ordering
-and is pure; `items` gathers its inputs from a ui.Context. Drawn by views/home_rail.fix_first. Volunteers are counted,
+and is pure; `items` gathers its inputs from a ui.Context. Drawn by views/home_rail.needs_today (needs_compact
+above the ski manager's board). Volunteers are counted,
 never named; why someone can't make a shift is never asked or kept. Tests: tests/test_fix_first.py.
 """
 from __future__ import annotations

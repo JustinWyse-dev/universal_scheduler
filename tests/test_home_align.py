@@ -1,7 +1,7 @@
-"""Home for program managers and Leadership in the one design (Wave 16, home-planners): Fix first's best fit with
-role, level and an hours bar, Fill this booking from Fix first, a fix settled in place, conflicts decided in Home's
-pop-up, the one chip look, the Team day's Open row and fold, the week's day buttons on a phone, Whole center's total
-row, the tabs become links and an unknown ?cal= said.
+"""Home for program managers and Leadership (Wave 16, kept in Wave 23): Needs you today's best fit with role, level
+and an hours bar, Fill this booking from it, a fix settled in place, Leadership's decisions in Home's pop-up, the one
+chip look (chips.py, still the Calendar's and the boards'), the Team day's Open row and fold, and an unknown ?cal=
+said.
 
 Invented people and bookings only, or the sample (its invented names are never written here: the sample is searched
 for what a test needs). The pages run in sample mode with data/raw/ pointed at an empty folder and the clock pinned."""
@@ -15,11 +15,11 @@ from types import SimpleNamespace
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from roundup import center, data, fixfirst, store, ui
+from roundup import data, fixfirst, store, ui
 from roundup import config as C
 from roundup.views import chips, home, home_rail, manager_home, team_day
 
-from .test_manager_boards import _order, _page_links
+from .test_manager_boards import _order
 from .test_pages import errors, open_as
 from .test_todo import LEAD, PM, TODAY
 
@@ -190,7 +190,7 @@ def test_c_a_save_leaves_its_done_line_where_the_item_was_and_the_next_takes_num
 
 
 # ---------------------------------------------------------------------------
-# d. Only Leadership decides: Decide opens Home's Conflicts pop-up, nothing decides in the rail
+# d. A decision only Leadership makes: Decide opens Home's Conflicts pop-up, nothing decides in Needs you today
 # ---------------------------------------------------------------------------
 def _lead_app():
     import streamlit as st
@@ -198,8 +198,10 @@ def _lead_app():
     from roundup.views import home_rail
     from tests.test_home_align import _planned
     ctx = _planned("Leadership")
-    st.session_state["hits"] = [str(h["key"]) for h in home_rail.lead_hits(ctx)]
-    home_rail.only_leadership(ctx, key="home")
+    hits = home_rail.lead_hits(ctx)
+    st.session_state["hits"] = [str(h["key"]) for h in hits]
+    for h in hits[:home_rail.SHOWN]:  # as Needs you today draws a decision only Leadership makes
+        home_rail._lead_row(ctx, h, "home")
 
 
 def test_d_only_leadership_decides_in_homes_pop_up():
@@ -210,7 +212,7 @@ def test_d_only_leadership_decides_in_homes_pop_up():
     labels = [b.label for b in at.button]
     assert not [x for x in labels if x in ("Approve as an exception", "Not a problem", "Approve")]
     decide = [b for b in at.button if b.label == "Decide"]
-    assert len(decide) == min(len(hits), home_rail.LEAD_SHOWN)
+    assert len(decide) == min(len(hits), home_rail.SHOWN)
     decide[0].click().run()
     assert not at.exception, at.exception
     opened = at.session_state[home.CONFLICTS]
@@ -258,82 +260,6 @@ def test_f_a_zero_kind_is_drawn_quiet_and_cant_be_picked():
     assert "! 0 need people" in said and "? 0 staffing unknown" in said and "0 ready" not in said
 
 
-# ---------------------------------------------------------------------------
-# g, o. A phone: the week's day buttons after the switcher, the chips with their words, one Filters pop-over
-# ---------------------------------------------------------------------------
-def test_g_o_a_phone_keeps_the_chips_words_and_folds_the_filters(monkeypatch):
-    monkeypatch.setattr(ui, "is_phone", lambda: True)
-    monkeypatch.setattr(ui, "use_lists", lambda: True)
-    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
-    assert errors(at) == []
-    order = _order(at.main)
-    switcher = next(i for i, p in enumerate(order) if f"|{manager_home.KEY}|" in p)
-    week = next(i for i, p in enumerate(order) if f"|{manager_home.WEEK_KEY}0|" in p)
-    chip_head = next(i for i, p in enumerate(order) if "rb-chips-head" in p)
-    assert switcher < week < chip_head  # o: the day buttons right after the switcher
-    assert all(f"|{manager_home.WEEK_KEY}" not in p for p in order[switcher + 1:week])
-    for p in at.button_group:
-        if p.key == "home_chips_pick":
-            assert all(re.search(r"\d+ [a-z]", o.replace(ui.NBSP, " ")) for o in p.options), p.options
-    assert chips.KEY_LINE not in _md(at)
-    labels = _popovers(at.main)
-    assert [x for x in labels if x == "Filters" or x.startswith("Filters (")], labels  # "Filters (N on)" once narrowed
-    assert manager_home.filters_on is not None
-    # The pills and the day buttons wrap: nothing scrolls sideways, so no chip or day is hidden off the edge.
-    assert "overflow-x" not in chips.css("home_chips", ["no_instructor"], phone=True)
-    assert "flex-wrap:wrap !important" in manager_home._week_css(2, 2, phone=True)
-
-
-# ---------------------------------------------------------------------------
-# h, k. Leadership's Whole center opens on its problems; its total row is the chips' counts
-# ---------------------------------------------------------------------------
-def _total_row(at) -> dict[str, int]:
-    found = {}
-    for b in at.button:
-        key = str(b.key or "")
-        if key.startswith("home-sbt-"):
-            found[key.rsplit("-", 1)[1]] = int(re.search(r"\d+", b.label).group(0))
-    return found
-
-
-def test_h_k_leadership_opens_on_problems_and_the_total_row_is_the_chips(monkeypatch):
-    seen, real = [], center.shared
-    monkeypatch.setattr(center, "shared", lambda rows: seen.append(real(rows)) or seen[-1])
-    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
-    assert errors(at) == []
-    picked = at.session_state["home_chips_pick"]
-    assert picked and set(picked) <= set(chips.PROBLEMS)
-    [pills] = [p for p in at.button_group if p.key == "home_chips_pick"]
-    counts = {}
-    for o in pills.options:
-        kind = next(k for k, m in chips.MARKS.items() if o.startswith(m))
-        counts[kind] = int(re.search(r"\d+", o).group(0))
-    total = _total_row(at)
-    assert total, "the scoreboard ends with its Whole center row"
-    for kind in ("no_instructor", "need_people", "staffing_unknown", "ready"):
-        assert total.get(kind, 0) == counts.get(kind, 0), kind
-    # The quiet line about a shared conflict shows only when two rows do count one (cp3a #22; center.shared).
-    assert seen and (center.SHARED_NOTE in _text(_md(at))) == seen[-1]
-    at.button(key="home_chips_all").click().run()
-    assert errors(at) == [] and at.session_state["home_chips_pick"] == []
-    # A program manager opens with nothing picked.
-    pm = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
-    assert errors(pm) == [] and not pm.session_state["home_chips_pick"]
-
-
-def test_k_a_conflict_no_row_counts_gets_the_other_row():
-    rows = [{"program": "Recreation", "conflict_keys": ["k1"]}]
-    day_conf = [{"key": "k1", "rule_id": "r", "subject": "", "event_ids": ("a",)},
-                {"key": "k9", "rule_id": "r", "subject": "", "event_ids": ("q",)}]
-    other = center.other_row(rows, day_conf)
-    assert other["program"] == center.OTHER and other["conflicts"] == 1 and other["ids"]["conflicts"] == ["q"]
-    assert center.other_row(rows, day_conf[:1]) is None
-    assert dict((k, w) for k, w, _ in center.COLUMNS)["staffing_unknown"] == "Staffing unknown"
-
-
-# ---------------------------------------------------------------------------
-# i, j. The Team day: a fold past ten, no scroll box; the Open row; a name opens Someone's schedule
-# ---------------------------------------------------------------------------
 def _team_app():
     from datetime import date as _date
     from types import SimpleNamespace as _NS
@@ -401,87 +327,13 @@ def test_j_the_gap_row_is_open_and_a_name_opens_someone_s_schedule(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# m, n. Under the day: links with counts, no tabs; an unknown ?cal= said once
+# n. An unknown ?cal= said once
 # ---------------------------------------------------------------------------
-def test_m_one_program_links_vehicles_and_team_availability_with_their_counts(monkeypatch):
-    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
-    assert errors(at) == []
-    assert not at.tabs  # no Who's working tab: the Team day shows the same people
-    words = [w for w, _ in _page_links(at.main)]
-    vr = [w for w in words if w.startswith("Vehicles & rooms: ")]
-    ta = [w for w in words if w.startswith("Team availability: ")]
-    assert vr and ta, words
-    assert re.search(r"\d+ double-booked|nothing double-booked", vr[0])
-    assert re.search(r"\d+ waiting for approval|nothing waiting", ta[0])
-    query = dict(_page_links(at.main))[vr[0]]
-    assert f"day={TODAY.isoformat()}" in query
-
-
 def test_n_an_unknown_cal_is_said_once_and_the_default_shows(monkeypatch):
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat(), "cal": "xyz"}, view_depts=["Recreation"])
     assert errors(at) == []
     said = _text(_md(at))
     assert said.count("No program called") == 1 and "showing Recreation" in said
-    assert at.segmented_control(key=manager_home.KEY).value == "Recreation"
+    assert at.selectbox(key=manager_home.KEY).value == "Recreation"
     assert manager_home.close_to("equestrain", ["Equestrian", "Recreation", manager_home.WHOLE]) == "Equestrian"
     assert manager_home.close_to("zzzz", ["Equestrian", manager_home.WHOLE]) == ""
-
-
-# ---------------------------------------------------------------------------
-# The next 14 days: every program a row, two weeks, each day's worst count (cp3a #9)
-# ---------------------------------------------------------------------------
-def test_the_next_14_days_keep_every_program_a_row_in_two_weeks_each_day_its_worst_count():
-    from datetime import date, timedelta
-
-    from roundup.views import center_home
-    days = [date(2026, 12, 16) + timedelta(days=i) for i in range(14)]
-
-    def cell(d, n, conflicts=0):
-        marks = [m for m in (("\u2715", n), ("\u26a0\ufe0e", conflicts)) if m[1]]
-        return {"day": d, "marks": marks, "ids": ["x"] if marks else [],
-                "counts": {"no_instructor": n, "need_people": 0, "conflicts": conflicts, "staffing_unknown": 0}}
-    f = {"days": days, "by_day": {},
-         "rows": [{"program": "Ski & Snowboard", "cells": [cell(d, 24 if i == 0 else 0, 3 if i == 0 else 0)
-                                                           for i, d in enumerate(days)]},
-                  {"program": "Recreation", "cells": [cell(d, 2 if i == 8 else 0) for i, d in enumerate(days)]}]}
-    first, second = center_home.table_html(f, days[0], 0), center_home.table_html(f, days[0], 1)
-    for t in (first, second):  # both programs are rows of both weeks: nothing folds out of the table
-        assert len(re.findall(r"<th scope='col'", t)) == 8
-        assert ">Ski &amp; Snowboard</th>" in t and ">Recreation</th>" in t
-    # A day's cell is its worst count alone; every count is in its spoken name.
-    assert "\u2715</span>\u00a024" in first and "\u26a0\ufe0e</span>\u00a03" not in first
-    assert "24 need an instructor, 3 conflicts" in first
-    assert "\u2715</span>\u00a02<" in second and "Dec 16" not in second.split("<tbody>")[0]
-    # The blank mark is never the key line's own separator.
-    assert center.NOTHING != "\u00b7" and f"{center.NOTHING} nothing needs anyone." in center_home.KEY_LINE
-
-
-# ---------------------------------------------------------------------------
-# L9: Home settles. Each part a click redraws is one holding box (rb_hold_), which keeps its room while it is drawn
-# again (ui._theme_marker), so what's under it never jumps up and back down.
-# ---------------------------------------------------------------------------
-def _keyed(node, key: str):
-    """The container keyed `key` (its id holds the key) under `node`, or None."""
-    for child in getattr(node, "children", {}).values():
-        if key in str(getattr(getattr(child, "proto", None), "id", "")):
-            return child
-        found = _keyed(child, key)
-        if found is not None:
-            return found
-    return None
-
-
-def test_l9_the_scoreboard_the_chips_the_day_and_the_rail_are_each_one_holding_box(monkeypatch):
-    from roundup.views import center_home
-    boxes = (center_home.SCOREBOARD, chips.BOX, home.DAY_BOX, home_rail.RAIL_BOX)
-    assert all(key.startswith("rb_hold_") for key in boxes), boxes
-    lead = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})  # Whole center
-    assert errors(lead) == []
-    for key in boxes:
-        assert _keyed(lead.main, key) is not None, key
-    pm = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])  # one program
-    assert errors(pm) == []
-    rail = _keyed(pm.main, home_rail.RAIL_BOX)
-    assert rail is not None and _keyed(rail, "home_ff_home") is not None  # Fix first is in the rail's box
-    for key in (chips.BOX, home.DAY_BOX):
-        assert _keyed(pm.main, key) is not None, key

@@ -1,6 +1,6 @@
-"""The rail beside a program manager's and Leadership's day (views/home_rail.py) and the order of their Home
-(views/manager_home.py; Home, round 2): Fix first with the best fit approved in place, To approve with the menu's
-number, Only Leadership decides, and the day board top to bottom on a computer and on a phone.
+"""Needs you today beside a program manager's and Leadership's day (views/home_rail.py, Wave 23) and the order of
+their Home (views/manager_home.py): the day's needs with the best fit approved in place, Leadership's decisions due
+among them, the Waiting row with one Review, and the parts top to bottom on a computer and on a phone.
 
 The sample's invented people and bookings only (searched for, never named here); the clock pinned to 7 AM on
 Wed Dec 16, 2026, before the day's first lesson."""
@@ -14,9 +14,9 @@ import pytest
 
 from roundup import avail, data, fixfirst, store, ui
 from roundup import config as C
-from roundup.views import center_home, home, home_rail, manager_home
+from roundup.views import home, home_rail, manager_home
 
-from .test_manager_boards import TODO_FOLD, _at, _order
+from .test_manager_boards import _at, _order
 from .test_pages import errors, h1s, open_as
 from .test_todo import LEAD, PM, TODAY
 
@@ -44,6 +44,15 @@ def _rail(at) -> str:
                           if "rb-ff" in str(m.value) or "rb-rail-head" in str(m.value)))
 
 
+def _heads(at) -> list[str]:
+    """The words of every column heading (rb-rail-head) on the page, in order, without their icons."""
+    out = []
+    for m in at.markdown:
+        for head in re.findall(r"<div class='rb-rail-head[^']*'>(.*?)</div>", str(m.value), flags=re.S):
+            out.append(_text(re.sub(r"<span class=\"rb-ms[^\"]*\"[^>]*>[^<]*</span>", "", head)))
+    return out
+
+
 def _planned(role: str, programs=()) -> ui.Context:
     db = store.Store.open("sample")
     snap, violations, attention, plans = ui.load_planned("sample", role, db)
@@ -61,7 +70,7 @@ def test_fix_first_numbers_the_days_problems_and_approves_the_best_fit_in_place(
     assert "rb-st-no_instructor" in first and "✕" in first and "No instructor." in _text(first)
     assert "data-rb-open" in first  # the booking opens Details
     rail = _rail(at)
-    assert "Fix first (" in rail and "Best fit: " in rail
+    assert "Needs you today (" in rail and "Best fit: " in rail
     [go] = [b for b in at.button if str(b.key or "").endswith("-fit-publish")]
     assert go.label == "Assign and publish"
     eid = re.search(r"&quot;ids&quot;: \[&quot;([^&]+)&quot;", first) or re.search(r'"ids": \["([^"]+)"', first)
@@ -108,103 +117,112 @@ def test_a_role_without_the_assignments_right_gets_no_assign_buttons(monkeypatch
         assert bool(fit) is buttons, role
 
 
-def test_nothing_to_fix_says_so_with_the_next_days_line():
-    assert home_rail.nothing_words(TODAY, TODAY, True) == "Nothing to fix today or tomorrow."
-    assert home_rail.nothing_words(TODAY, TODAY, False) == "Nothing to fix today."
-    assert home_rail.nothing_words(TODAY.replace(day=23), TODAY, True) == "Nothing to fix on Wed Dec 23."
-    row = {"no_instructor": 1, "need_people": 0, "conflicts": 6, "staffing_unknown": 2}
-    assert home_rail.tomorrow_words(row).replace(ui.NBSP, " ") == (
-        "✕ 1 needs an instructor · \u26a0\ufe0e 6 conflicts · ? 2 staffing unknown")
-    assert home_rail.tomorrow_words({"ready": 3}) == ""
+def test_nothing_needs_you_says_so_and_nothing_about_tomorrow():
+    assert home_rail.nothing_words(TODAY, TODAY) == "Nothing needs you today."
+    assert home_rail.nothing_words(TODAY.replace(day=23), TODAY) == "Nothing needs you on Wed Dec 23."
+    assert home_rail.heading(2, TODAY.replace(day=23), TODAY) == "Needs you on Wed Dec 23 (2)"
+    for gone in ("_tomorrow", "tomorrow_words", "_all_conflicts", "_approval_rows", "_also", "ALSO_LINKS",
+                 "APPROVE_SHOWN", "only_leadership", "to_approve", "lead_items"):
+        assert not hasattr(home_rail, gone), gone
 
 
 # ---------------------------------------------------------------------------
-# To approve and Only Leadership decides
+# The Waiting row and Leadership's decisions
 # ---------------------------------------------------------------------------
-def test_to_approve_counts_what_the_menu_counts_and_review_opens_team_availability(monkeypatch):
+def test_the_waiting_row_counts_what_waits_and_review_opens_team_availability(monkeypatch):
     switched = []
     monkeypatch.setattr(home.st, "switch_page", lambda page, query_params=None: switched.append(query_params))
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    n = avail.to_approve(avail.waiting_for(_planned(LEAD), NOW))
-    assert n > 0  # the sample has time off and availability waiting
-    assert f"To approve ({n})" in _rail(at)
-    # The kinds line keeps each count with its words: never "· 1" at a line's end and "change to hours" under it.
-    [line] = [str(m.value) for m in at.markdown if "rb-ff-next" in str(m.value) and "rb-pl-head" not in str(m.value)]
-    counts = re.findall(r"\b\d+(.)\S", re.sub(r"<[^>]+>", "", line))
+    found = home_rail.waiting_found(_planned(LEAD))
+    assert found and set(found) - {"drafts"}  # the sample has time off and availability waiting
+    [line] = [str(m.value) for m in at.markdown if "rb-ff-wait" in str(m.value) and "<p" in str(m.value)]
+    said = _text(re.sub(r"<span class=\"rb-ms[^\"]*\"[^>]*>[^<]*</span>", "", line))
+    assert said.startswith(home_rail.WAITING_HEAD) and home_rail.waiting_short(found) in said
+    assert "To approve" not in _rail(at)  # no inbox of cards on Home: Team availability's To approve decides
+    # The kinds line keeps each count with its words: never "· 1" at a line's end and its words under it.
+    counts = re.findall(r"\b\d+(.)\S", re.sub(r"<[^>]+>", "", line.split("</span>", 2)[-1]))
     assert counts and set(counts) == {ui.NBSP}, line
+    # The Waiting row is the column's last row of Needs you today, never counted in its number.
+    order = _order(at.main)
+    assert _at(order, "|home_wait_home|") > max(i for i, p in enumerate(order) if p.split("|")[1].startswith(
+        ("rb_ff_item_", "rb_lead_", "rb_ff_more_")) or "rb-ok" in p)
     at.button(key="home_appr_review").click().run()
     assert switched == [{"tab": "approve"}]
 
 
-def test_only_leadership_decides_is_leaderships_alone(monkeypatch):
+def test_only_drafts_waiting_review_opens_assignments_drafts(monkeypatch):
+    switched = []
+    monkeypatch.setattr(ui, "PAGES", {"assign": "assign-page"})
+    from types import SimpleNamespace
+    monkeypatch.setattr(home_rail, "st", SimpleNamespace(
+        session_state={}, switch_page=lambda page, query_params=None: switched.append((page, query_params))))
+    home_rail._review(True)
+    assert switched == [("assign-page", {"tab": "drafts"})]
+
+
+def test_leaderships_decisions_due_join_needs_you_today_and_a_program_manager_gets_none(monkeypatch):
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
     order = _order(at.main)
-    heads = [_text(p) for p in order if "rb-rail-head" in p]
-    assert heads[0].endswith(("Only Leadership decides", ")")) and "Only Leadership decides" in heads[0]
+    assert not [p for p in order if "Only Leadership decides" in p]
     ctx = _planned(LEAD)
-    # One row per hit (Wave 16), found as To do's "lead-approve" row finds them.
-    hits = home_rail.lead_hits(ctx)
-    if hits:
-        assert f"Only Leadership decides ({len(hits)})" in heads[0]
-    lead = home_rail.lead_items(ctx)
-    assert bool(lead) == bool(hits)
+    due = home_rail.lead_due(ctx, TODAY)
+    assert all(h in home_rail.lead_hits(ctx) for h in due)
+    rows = [p for p in order if p.split("|")[1].startswith("rb_lead_")]
+    items = [p for p in order if p.split("|")[1].startswith("rb_ff_item_")]
+    assert len(rows) + len(items) <= home_rail.SHOWN
+    if due and len(items) < home_rail.SHOWN:
+        assert rows and [b for b in at.button if b.label == "Decide"]
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == []
-    assert "Only Leadership decides" not in _rail(at)
-    assert home_rail.lead_items(_planned(PM)) == []
+    assert not [p for p in _order(at.main) if p.split("|")[1].startswith("rb_lead_")]
+    assert home_rail.lead_hits(_planned(PM)) == []
 
 
 # ---------------------------------------------------------------------------
 # The day board's order
 # ---------------------------------------------------------------------------
-def test_a_program_managers_day_board_top_to_bottom_on_a_computer(monkeypatch):
+def test_a_program_managers_home_top_to_bottom_on_a_computer(monkeypatch):
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == []
     assert len(h1s(at)) == 1
     order = _order(at.main)
-    parts = [_at(order, "rb-chips-head"), _at(order, "rb-dp-grid"), _at(order, f"|{manager_home.WEEK_KEY}0|"),
-             _at(order, "Fix first ("), _at(order, "To approve ("), _at(order, "On duty</div>"), _at(order, TODO_FOLD),
-             _at(order, "|Vehicles & rooms: "), _at(order, "|Team availability: ")]
+    parts = [_at(order, "|home_toolbar|"), _at(order, "rb-dp-grid"), _at(order, "Needs you today"),
+             _at(order, f"|{manager_home.WEEK_KEY}0|")]
     assert parts == sorted(parts), parts
+    for gone in ("rb-chips-head", "On duty</div>", "|All of To do (", "|Vehicles & rooms: ", "|Team availability: ",
+                 "Fix first ("):
+        assert not [p for p in order if gone in p], gone
     assert "rb_kpi_0" not in {str(b.key) for b in at.button}
-    # Wave 16: the tabs became quiet links with their counts; one program has no Who's working (its Team day).
     assert not at.tabs
 
 
-def test_leadership_opens_on_whole_center_by_program_with_its_rail(monkeypatch):
+def test_leadership_opens_on_whole_center_with_needs_you_today_then_this_week(monkeypatch):
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
     assert at.session_state[manager_home.KEY] == manager_home.WHOLE
-    assert at.session_state["home_view"] == "By program"
-    assert any("Center today: " in str(m.value) for m in at.markdown)
-    order = _order(at.main)
-    heads = [_text(p.split("|", 3)[-1]) for p in order if "rb-rail-head" in p]
-    assert "Only Leadership decides" in heads[0] and "To approve" in heads[1]
-    assert "On duty" in " ".join(heads[2:4])  # after the Changed slot, when it has anything
+    assert not any("Center today: " in str(m.value) for m in at.markdown)  # no chip line
+    heads = _heads(at)
+    assert heads[0].startswith("Needs you today") and heads[1] == "This week", heads
+    assert len(heads) == 2, heads
 
 
-def test_on_a_phone_the_problems_come_first(monkeypatch):
+def test_on_a_phone_needs_you_today_comes_first(monkeypatch):
     monkeypatch.setattr(ui, "is_phone", lambda: True)
     monkeypatch.setattr(ui, "use_lists", lambda: True)
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == []
     order = _order(at.main)
-    # Wave 16: the switcher, the week's day buttons, the chips, Fix first (the problems first), then the day; the
-    # rest of the rail under it.
-    parts = [_at(order, f"|{manager_home.KEY}|"), _at(order, f"|{manager_home.WEEK_KEY}0|"),
-             _at(order, "rb-chips-head"), _at(order, "Fix first ("), _at(order, "rb_hold_home_day"),
-             _at(order, "To approve (")]
+    parts = [_at(order, f"|{manager_home.KEY}|"), _at(order, "Needs you today"), _at(order, "rb_hold_home_day"),
+             _at(order, f"|{manager_home.WEEK_KEY}0|")]
     assert parts == sorted(parts), parts
-    # Leadership's Whole center on a phone: the chips, the programs as cards, the rail, then the days ahead that
-    # need help; no picture of the day (views/center_home.py on a phone).
+    # Leadership's Whole center on a phone: Needs you today, the day itself as a list, This week.
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
     order = _order(at.main)
-    assert (_at(order, "rb-chips-head") < _at(order, f"|{center_home.SCOREBOARD}|")
-            < _at(order, "Only Leadership decides") < _at(order, "Days ahead that need help"))
-    assert not [part for part in order if "rb_hold_home_day" in part]
+    assert _at(order, "Needs you today") < _at(order, "rb-cday") < _at(order, f"|{manager_home.WEEK_KEY}0|")
+    assert not [p for p in order if "|home-sb" in p or "Days ahead that need help" in p]
 
 
 def test_fix_first_and_the_picture_number_the_same_bookings():
