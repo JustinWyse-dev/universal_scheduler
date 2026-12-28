@@ -289,20 +289,31 @@ def test_details_asks_the_volunteer_team_for_a_program_manager_and_offers_for_th
 
 
 def test_the_volunteers_tab_says_ask_the_volunteer_team_to_a_program_manager(monkeypatch, sample_snapshot):
+    # Wave 20 (volunteer-spots): each row of the one list has its own next step; the "Offer a spot" picker is gone.
     ev, _ = _volunteer_spot(sample_snapshot)
     if ev is None:
         pytest.skip("No sample booking short of volunteers with a volunteer free then")
-    at = run_page(monkeypatch, "needs", PM, {"programs": C.DEPARTMENT_CALENDARS[ev["department"]]})
+    at = run_page(monkeypatch, "needs", PM, {"programs": C.DEPARTMENT_CALENDARS[ev["department"]],
+                                             "tab": "volunteers"})
     assert errors(at) == []
-    picker = [s for s in at.selectbox if s.key == "needs_vol_day"]
-    assert picker, "the program's volunteer spots can be asked for"
-    assert picker[0].label == "Ask the volunteer team to offer a spot"
-    assert _button(at, "needs_vol_go").label == "Ask the volunteer team"
-    assert at.session_state["_rb_btn_names"]["needs_vol_go"] == "Ask the volunteer team to offer the spot picked"
-    team = run_page(monkeypatch, "needs", VT)
+    if _button(at, "needs_vol_all") is not None:  # How soon opens on Today and Tomorrow: every row
+        _button(at, "needs_vol_all").click().run()
+    assert errors(at) == []
+    assert not [s for s in at.selectbox if s.key in ("needs_vol_day", "needs_vol_pick")]
+    key = f"needs-vol-ask-{ui.wkey(str(ev['event_id']))}"
+    assert _button(at, key).label == "Ask the volunteer team"
+    assert at.session_state["_rb_btn_names"][key].startswith("Ask the volunteer team to offer ")
+    team = run_page(monkeypatch, "needs", VT, {"tab": "volunteers"})
     assert errors(team) == []
-    assert [s.label for s in team.selectbox if s.key == "needs_vol_day"] == ["Offer a spot to volunteers"]
-    assert _button(team, "needs_vol_go").label == "Offer this shift"
+    if _button(team, "needs_vol_all") is not None:
+        _button(team, "needs_vol_all").click().run()
+    assert errors(team) == []
+    assert not [s for s in team.selectbox if s.key in ("needs_vol_day", "needs_vol_pick")]
+    steps = [b.label for b in team.button if str(b.key or "").startswith(("needs-vol-offer-", "needs-vol-up-"))]
+    shown = " ".join(m.value for m in team.markdown)
+    # Each booking's own step: Offer it, or "See Urgent spots to offer" for one that list above holds.
+    assert set(steps) <= {"Offer it"} | {b for b in steps if b.startswith("Offer it to ")}
+    assert steps or "See Urgent spots to offer" in shown
 
 
 # ---------------------------------------------------------------------------

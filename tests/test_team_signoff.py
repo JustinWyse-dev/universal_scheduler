@@ -129,7 +129,9 @@ def test_with_a_store_a_waiting_ask_and_a_suggestion_are_both_listed():
     # Its words: the urgent mark in the needs-people color (never red), counted volunteers, a role as the asker.
     html = signoff.row_html(ctx, found[1], ctx.by_id["far"], 2, 3)
     assert "rb-st rb-st-needs" in html and "Urgent" in html and "rb-st-no_instructor" not in html
-    assert "1 spot" in html and "2 volunteers are free then" in html and "Asked by a program manager" in html
+    # Wave 20 (volunteer-spots): its seats ('0 of 1'), who asked by program; how many are free is on Approve.
+    assert "rb-seats" in html and "Asked by the Recreation program manager" in html
+    assert "free then" not in html and signoff.approve_label(2) == "Approve: offer to 2 volunteers"
     assert "Wren" not in html and "Rue" not in html
     assert " ·" not in html and "\u00a0·" in html  # no line starts with "·" (ui.keep_together)
     assert signoff.free_words(1) == "1 volunteer is free then" and signoff.free_words(0) == "No volunteers are free then."
@@ -229,7 +231,7 @@ def test_the_volunteer_teams_home_opens_on_the_urgent_spots_and_approve_sends_on
     shown = " ".join(m.value for m in at.markdown)
     if "No urgent spots to offer." in shown:
         pytest.skip("The sample has no volunteer spot short within the soon days")
-    assert "Short within 3 days" in shown and "Urgent" in shown
+    assert "Roundup: short within 3 days" in shown and "Urgent" in shown
     assert not [b for b in at.button if str(b.key or "").endswith("-home-no")]  # suggestions have no Decline
     go = next((b for b in at.button if str(b.key or "").endswith("-home-ok") and not b.disabled), None)
     if go is None:
@@ -263,7 +265,7 @@ def test_a_program_managers_ask_reaches_the_team_who_may_decline_it(monkeypatch,
     db.ask_to_offer(PM, eid)
     team = run_page(monkeypatch, "home", VT)
     assert errors(team) == [] and _store(team) is db
-    assert "Asked by a program manager" in " ".join(m.value for m in team.markdown)
+    assert f"Asked by the {e['department']} program manager" in " ".join(m.value for m in team.markdown)
     no = next(b for b in team.button if str(b.key or "").endswith("-home-no"))
     assert no.label == "Decline"
     no.click().run()

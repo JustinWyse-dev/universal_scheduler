@@ -405,7 +405,8 @@ def test_only_the_named_approver_approves_an_exception(monkeypatch):
 def test_the_volunteer_team_opens_on_its_own_tab(monkeypatch):
     at = run_page(monkeypatch, "needs", "Volunteer team")
     assert errors(at) == []
-    assert "Spots to fill" in _texts(at) or any("Spots to fill" in list(df.value.columns) for df in at.dataframe)
+    # Wave 20: the team's working list, its urgent spots first, then every short spot as seats.
+    assert "Urgent spots to offer (" in _texts(at) and "Volunteer spots to fill" in _texts(at)
 
 
 @pytest.mark.parametrize("cal", ["groups", "lodge", "interns", "equestrian"])

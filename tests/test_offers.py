@@ -711,18 +711,28 @@ def test_the_offer_link_in_details_opens_the_offer_on_open_needs(monkeypatch):
 
 
 def test_volunteer_spots_can_be_offered_from_open_needs(monkeypatch):
-    at = run_page(monkeypatch, "needs", VT)
+    """Wave 20: each row of the Volunteers tab has its own next step; the volunteer team's is Offer it, or, for a spot
+    on Urgent spots to offer above the list, that list's Approve (nothing is listed twice with a button)."""
+    at = run_page(monkeypatch, "needs", VT, {"tab": "volunteers"})
     assert errors(at) == []
-    go = _button(at, "needs_vol_go")
-    if go is None:
-        pytest.skip("No volunteer spot open in the sample")
-    go.click().run()
-    assert errors(at) == []
-    assert at.session_state["needs_cover"]["kind"] == "volunteers"
-    offer = _button(at, "-go")
-    if offer is None:
-        pytest.skip("No volunteer free then in the sample")
-    offer.click().run()
+    if _button(at, "needs_vol_all") is not None:  # How soon opens on Today and Tomorrow: every row
+        _button(at, "needs_vol_all").click().run()
+        assert errors(at) == []
+    go = next((b for b in at.button if str(b.key or "").startswith("needs-vol-offer-")), None)
+    if go is not None:
+        go.click().run()
+        assert errors(at) == []
+        assert at.session_state["needs_cover"]["kind"] == "volunteers"
+        offer = _button(at, "-go")
+        if offer is None:
+            pytest.skip("No volunteer free then in the sample")
+        offer.click().run()
+    else:  # every booking short in these days is on Urgent spots to offer
+        ok = next((b for b in at.button if str(b.key or "").endswith("-needs-ok") and not b.disabled), None)
+        if ok is None:
+            pytest.skip("No volunteer spot open in the sample")
+        assert ok.label.startswith("Approve: offer to ")
+        ok.click().run()
     assert errors(at) == []
     row = _store(at).rows("shift_offers").iloc[-1]
     assert (row["kind"], row["offered_by_role"]) == ("volunteers", VT)
