@@ -187,8 +187,10 @@ def test_ski_lesson_ids_do_not_depend_on_other_lessons(ski_rows):
     assert len(after) == len(before) + 1 and {t: after[t] for t in before} == before
     again = pd.concat([ski_rows, ski_rows.loc[[first]]], ignore_index=True)
     ev = ski.events_from_rows(again)
-    twins = ev.loc[ev["title"] == ski_rows.loc[first, "title"], "event_id"]
-    assert len(twins) == 2 and twins.is_unique and twins.iloc[0] == before[ski_rows.loc[first, "title"]]
+    # The event's title says the row's section-level type (ski.lesson_title); its id is made from the row's title.
+    shown = ski.lesson_title(ski_rows.loc[first, "title"], ski_rows.loc[first, "lesson_type"])
+    twins = ev.loc[ev["title"] == shown, "event_id"]
+    assert len(twins) == 2 and twins.is_unique and twins.iloc[0] == before[shown]
 
 
 def _one(**kw) -> dict:

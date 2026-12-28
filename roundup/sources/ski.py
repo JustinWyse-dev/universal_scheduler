@@ -28,12 +28,15 @@ assigned becomes "on call", so the board can show who is free to step in.
 What else each row carries (roundup/skischema.SHEET_COLUMNS, after the ten
 above), for the Audit, the ski TV board and Who could cover:
 - start: the lesson's start time ("09:30"), from a time in its cell or the
-  start-time heading over its group (START_TIME_RE), else "";
+  start-time heading over its group (START_TIME_RE), else "". The lesson's
+  event starts then (lesson_window; else at its half day's start), so every
+  page shows the sheet's time;
 - section: the section heading over it (config.SKI_SECTIONS: a row whose first
   filled cell is one of them starts that section; FLEX and the rows under the
   grid start none);
 - lesson_type: a lesson's section-level type (config.SKI_LESSON_TYPES; every
-  equipment lesson is "Equipment"), never more;
+  equipment lesson is "Equipment"), never more. The lesson's event title says
+  it ("Equipment lesson · R.B.", lesson_title); the row keeps its own title;
 - fill: what its cell's fill marks (config.SKI_FILLS, "other" for any fill
   they don't name, "" for none). The fill the front desk highlights arrivals
   with (config.SKI_DESK_FILLS) reads as none: Roundup never reads a highlight
@@ -661,6 +664,35 @@ def _window(day: date, half: str, shift: bool = False) -> tuple[pd.Timestamp, pd
     return _ts(day, table[half][0]), _ts(day, table[half][1])
 
 
+_HHMM_RE = re.compile(r"(\d{1,2}):(\d{2})")
+
+
+def lesson_window(day: date, half: str, start="") -> tuple[pd.Timestamp, pd.Timestamp]:
+    """A lesson's start and end: its row's own start (the sheet's start column, "HH:MM": a time in its cell or the
+    start-time heading over its group) on its day, to its half day's end (config.SKI_HALF_DAYS). A row with no start
+    takes its half day's start; one that starts at or after its half day's end keeps the half day's length. So every
+    page shows the sheet's time (owner, Dec 23, 2026): the sheet says when the lesson meets."""
+    begin, finish = _window(day, half)
+    found = _HHMM_RE.fullmatch(str(start or "").strip())
+    if found and int(found.group(1)) < 24 and int(found.group(2)) < 60:
+        own = _ts(day, time(int(found.group(1)), int(found.group(2))))
+        finish = finish if own < finish else own + (finish - begin)
+        begin = own
+    return begin, finish
+
+
+def lesson_title(title, lesson_type="") -> str:
+    """'Ski lesson · R.B.' with lesson_type "Equipment" -> 'Equipment lesson · R.B.': the title every page shows, its
+    kind the row's section-level type (config.SKI_LESSON_TYPES), the word the ski TV board and the Ski lessons page
+    say. A row with no type, or a title that isn't "<kind> lesson ...", is left as it is. The sheet's row keeps its
+    own title: the lesson's event id and its check-in key (checkin.lesson_keys) are made from that one."""
+    title, kind = str(title or ""), str(lesson_type or "").strip()
+    head, sep, rest = title.partition(" · ")
+    if not kind or not head.casefold().endswith(" lesson"):
+        return title
+    return f"{kind} lesson{sep}{rest}"
+
+
 def shift_window(day: date, half: str) -> tuple[pd.Timestamp, pd.Timestamp]:
     """A half day's shift hours (config.SKI_SHIFT_HALVES; "DAY" for both): what an OFF on the sheet covers."""
     return _window(day, half, shift=True)
@@ -793,10 +825,11 @@ def events_from_rows(df: pd.DataFrame, *, row_ids: bool = False):
                 for p in parts:
                     ids[p["_row"]] = eid
         # Lessons. An id counts only the same lessons above it that day (same half, instructor and title), never
-        # the others: a lesson added to the sheet never moves a plan to a different lesson.
+        # the others: a lesson added to the sheet never moves a plan to a different lesson. Each starts at its row's
+        # own start (lesson_window) and says its section-level type (lesson_title); the id keeps the row's title.
         seen: dict[tuple, int] = {}
         for r in (x for x in recs if x["kind"] == "lesson"):
-            start, end = _window(day, r["half"])
+            start, end = lesson_window(day, r["half"], r.get("start", ""))
             people = ([r["instructor"]] if r["instructor"] else []) + \
                 [v for v in str(r["volunteers"]).split("; ") if v]
             roles = (["instructor"] if r["instructor"] else []) + ["volunteer"] * (len(people) - bool(r["instructor"]))
@@ -806,7 +839,8 @@ def events_from_rows(df: pd.DataFrame, *, row_ids: bool = False):
             events.append(_base(
                 event_id=eid,
                 source_id=f"{day_text} · {r['half']} · {r['instructor'] or 'unassigned'}",
-                title=r["title"], event_type="individual lesson", start=start, end=end,
+                title=lesson_title(r["title"], r.get("lesson_type", "")), event_type="individual lesson",
+                start=start, end=end,
                 staff=[staff_id_for(n) for n in people], staff_names=people, staff_roles=roles,
                 location=r["location"] or C.SKI_DEFAULT_LOCATION, status=r["status"] or "confirmed",
                 notes=r["notes"]))

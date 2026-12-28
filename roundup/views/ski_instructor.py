@@ -11,7 +11,13 @@ card opens nothing (Details would show its notes and volunteers). Nothing on the
 lesson coverage sheet are the source, and Roundup only reads them.
 
 Whose My days (`whose`): the person signed in (sign-in on: &me= is ignored then), else the person "View as" shows,
-else &me=<staff id> in the address, in sample mode only. With real data the page says one line and shows no schedule
+else &me=<staff id> in the address, in sample mode only. My days is on to start with for the person signed in or the
+one "View as" shows when they have lessons in the posted window (`mine_first`); &me= starts on everyone's.
+
+Their own time off (`own_time_off`): on a day where the person My days is for is on time off over a lesson they are
+on (the away marks: time off on the ski sheet, in Outlook or approved in Roundup), one line on top says so ("You're on
+time off 12:00 PM–3:30 PM: your program manager will find cover for your 1:00 PM lesson.", never a reason), and that
+lesson's card is muted. The page asks nobody to confirm anything. Someone else's time off is only counted. With real data the page says one line and shows no schedule
 until C.SKI_INSTRUCTOR_VIEW_REAL is on. Tests: tests/test_ski_instructor.py.
 """
 from __future__ import annotations
@@ -22,10 +28,10 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import auth, away, data, planning, readiness, skicover, skidays, ui, words
+from .. import auth, away, data, icons, planning, readiness, skicover, skidays, ui, words
 from .. import config as C
 from .. import help as page_help
-from ..rules import fmt_range
+from ..rules import fmt_range, fmt_time
 from ..theme import NO_INSTRUCTOR
 from .my_schedule import UNMATCHED
 
@@ -36,6 +42,8 @@ PICK_UP = "To pick one up, add your name on the lesson coverage sheet."
 NO_SHEET = "Roundup has no copy of the ski sheet yet."
 DAY_KEY = "skii_day"    # the day picker
 MINE_KEY = "skii_mine"  # My days
+MINE_FOR = "_skii_mine_for"  # whose My days MINE_KEY was set for: a new person starts on mine_first's answer
+COVER_WORDS = "your program manager will find cover"
 HALVES = {"AM": "Morning", "PM": "Afternoon"}
 
 # Phone first: cards stack in one column on a phone and sit side by side where there is room, each as tall as its
@@ -54,6 +62,9 @@ ul.rb-skii-cards { list-style: none; margin: .2rem 0 .8rem 0; padding: 0; displa
 ul.rb-skii-cards > li.rb-card { margin: 0; padding: .6rem .8rem; display: flex; flex-direction: column; gap: .15rem;
   min-width: 0; border-left: 6px solid var(--rb-border); }
 ul.rb-skii-cards > li.rb-skii-none { border-left-color: var(--st-no_instructor-border); }
+ul.rb-skii-cards > li.rb-skii-off { border-left-style: dashed; border-left-color: var(--rb-muted); background: none; }
+.rb-skii-own { margin: .1rem 0 .55rem 0; padding: .45rem .75rem; border: 1px dashed var(--rb-muted);
+  border-radius: 8px; color: var(--rb-ink); }
 .rb-skii-time { font-weight: 700; }
 .st-key-rb_skii_controls [data-testid="stSelectbox"] { max-width: 24rem; }
 .st-key-rb_skii_controls [data-testid="stSelectbox"] [role="group"] { min-height: 2.75rem; }
@@ -87,6 +98,17 @@ def whose(ctx: ui.Context) -> tuple[str, bool]:
     if ctx.snap.mode != "sample" or not asked:
         return "", False
     return (asked if asked in instructors else ""), True
+
+
+def is_own(ctx: ui.Context) -> bool:
+    """Is My days for the person signed in or the one "View as" shows (never only &me= in the address)?"""
+    return bool(ctx.view.staff_id) or auth.auth_mode() == auth.AZURE
+
+
+def mine_first(lessons: pd.DataFrame, me: str, own: bool, first: date, last: date) -> bool:
+    """Does My days start on? For the person signed in or the one "View as" shows (`own`) when they have lessons in
+    the posted window; &me= in the address starts on everyone's."""
+    return bool(me) and own and not _mine(lessons, me, first, last).empty
 
 
 def shown_day(asked: date, first: date, last: date) -> date:
@@ -156,13 +178,15 @@ def _names(row: dict) -> dict[str, str]:
     return dict(zip(ids, names)) if len(ids) == len(names) else {sid: "Someone" for sid in ids}
 
 
-def card_html(row: dict, ev: dict | None) -> str:
+def card_html(row: dict, ev: dict | None, me: str = "") -> str:
     """One lesson: its time, its type and resort, who teaches it (or the red mark) and the participant's initials.
-    An instructor on time off is counted, never named."""
+    An instructor on time off is counted, never named. On a lesson `me` (whose My days) is on while on time off, the
+    card is muted and says a program manager finds cover, in place of counting them."""
     gone = set(away.who(ev)) if ev is not None else set()
     names = _names(row)
     teaching = [name for sid, name in names.items() if sid not in gone]
-    n_away = sum(1 for sid in names if sid in gone)
+    mine_off = bool(me) and me in names and me in gone
+    n_away = sum(1 for sid in names if sid in gone and sid != (me if mine_off else None))
     need = str(row.get(skidays.NEED) or "")
     short = need in (skidays.NONE, skidays.DRAFT)
     kind = str(row.get("lesson_type") or "") or str(row.get("section") or "") or "Lesson"
@@ -173,18 +197,94 @@ def card_html(row: dict, ev: dict | None) -> str:
     if teaching:
         draft = " (draft)" if need == skidays.DRAFT else ""
         parts.append(f"<div>Teaching: {_esc(', '.join(teaching) + draft)}</div>")
+    if mine_off:
+        parts.append(f"<div>{icons.icon('unavailable')}{_esc(f'Time off: {COVER_WORDS}.')}</div>")
     if n_away:
         parts.append(f"<div class='rb-muted'>{_esc(away.short_words(n_away))}</div>")
     initials = str(row.get("initials") or "").strip()
     if initials:
         who = "Participants" if ("&" in initials or "," in initials) else "Participant"
         parts.append(f"<div class='rb-muted'>{who}: {_esc(initials)}</div>")
-    return f"<li class='rb-card{' rb-skii-none' if short else ''}'>{''.join(parts)}</li>"
+    marks = (" rb-skii-none" if short else "") + (" rb-skii-off" if mine_off else "")
+    return f"<li class='rb-card{marks}'>{''.join(parts)}</li>"
 
 
-def cards_html(rows: pd.DataFrame, by_id: dict, label: str) -> str:
-    cards = "".join(card_html(r, by_id.get(str(r["event_id"]))) for r in rows.to_dict("records"))
+def cards_html(rows: pd.DataFrame, by_id: dict, label: str, me: str = "") -> str:
+    cards = "".join(card_html(r, by_id.get(str(r["event_id"])), me) for r in rows.to_dict("records"))
     return f"<ul class='rb-skii-cards' aria-label='{html.escape(label, quote=True)}'>{cards}</ul>"
+
+
+# ---------------------------------------------------------------------------
+# Their own time off
+# ---------------------------------------------------------------------------
+def _clock(text) -> object:
+    """'12:00' -> 12:00 (a time), else None."""
+    found = str(text or "").strip()[:5]
+    try:
+        return pd.Timestamp(f"2000-01-01 {found}").time() if found else None
+    except ValueError:
+        return None
+
+
+def time_off_spans(events: pd.DataFrame, plans, me: str, day: date) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """The person's time off on `day`, as (start, end) inside the day, soonest first and joined where they touch:
+    time-off entries on the schedule (the ski sheet's OFF, Outlook's, an approved coverage request; never a cancelled
+    one) and time off approved in Roundup (the plans' availability exceptions). Never a reason."""
+    begin, finish = pd.Timestamp(day), pd.Timestamp(day) + pd.Timedelta(days=1)
+    spans = []
+    if events is not None and not events.empty:
+        off = events[(events["event_type"] == away.TIME_OFF) & (events["status"] != "cancelled")]
+        for start, end, people in zip(off["start"], off["end"], off["staff"]):
+            if me in [str(x) for x in (people if isinstance(people, (list, tuple)) else [])]:
+                a, b = max(pd.Timestamp(start), begin), min(pd.Timestamp(end), finish)
+                if a < b:
+                    spans.append((a, b))
+    exc = getattr(plans, "availability_exceptions", None)
+    if exc is not None and not exc.empty:
+        mine = exc[(exc["staff_id"].astype(str) == me) & (exc["kind"] == "off") & (exc["status"] == "approved")
+                   & (exc["day"].astype(str).str[:10] == day.isoformat())]
+        for r in mine.to_dict("records"):
+            a, b = _clock(r.get("start_time")), _clock(r.get("end_time"))
+            spans.append((pd.Timestamp.combine(day, a) if a else begin, pd.Timestamp.combine(day, b) if b else finish))
+    joined: list[tuple[pd.Timestamp, pd.Timestamp]] = []
+    for a, b in sorted(spans):
+        if joined and a <= joined[-1][1]:
+            joined[-1] = (joined[-1][0], max(joined[-1][1], b))
+        else:
+            joined.append((a, b))
+    return joined
+
+
+def own_time_off(rows: pd.DataFrame, by_id: dict, events: pd.DataFrame, plans, me: str, day: date) -> str:
+    """'You're on time off 12:00 PM–3:30 PM: your program manager will find cover for your 1:00 PM lesson.' when `me`
+    is on time off over lessons they're on that day (their away mark), '' otherwise. Only the time off that overlaps
+    those lessons is said ("all day" for a whole day); never a reason."""
+    if not me or rows is None or rows.empty:
+        return ""
+    mine = []
+    for r in rows.to_dict("records"):
+        ev = by_id.get(str(r["event_id"]))
+        on = [str(x) for x in (r.get("staff") if isinstance(r.get("staff"), (list, tuple)) else [])]
+        if me in on and ev is not None and me in away.who(ev):
+            mine.append(r)
+    if not mine:
+        return ""
+    spans = [(a, b) for a, b in time_off_spans(events, plans, me, day)
+             if any(a < pd.Timestamp(r["end"]) and pd.Timestamp(r["start"]) < b for r in mine)]
+    whole = pd.Timestamp(day), pd.Timestamp(day) + pd.Timedelta(days=1)
+    if not spans or any(a <= whole[0] and b >= whole[1] for a, b in spans):
+        when = "all day"
+    else:
+        when = " and ".join(fmt_range(a, b) for a, b in spans)
+    starts = sorted({pd.Timestamp(r["start"]) for r in mine})
+    times = [fmt_time(t) for t in starts]
+    which = times[0] if len(times) == 1 else ", ".join(times[:-1]) + f" and {times[-1]}"
+    return f"You're on time off {when}: {COVER_WORDS} for your {which} lesson{'s' if len(mine) > 1 else ''}."
+
+
+def _own_line(words: str) -> None:
+    if words:
+        st.markdown(f"<p class='rb-skii-own'>{icons.icon('unavailable')}{_esc(words)}</p>", unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +369,9 @@ def _lessons(ctx: ui.Context, lessons: pd.DataFrame, today: date, first: date, l
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
     day = shown_day(ui.current_day(ctx), first, last)
     ui.keep_day_in_address(day)
+    if st.session_state.get(MINE_FOR) != me:  # a new person starts where mine_first says
+        st.session_state[MINE_FOR] = me
+        st.session_state[MINE_KEY] = mine_first(lessons, me, is_own(ctx), first, last)
     with st.container(key="rb_skii_controls"):
         if expected and not me:
             st.info(UNMATCHED, icon=":material/link_off:")
@@ -282,7 +385,7 @@ def _lessons(ctx: ui.Context, lessons: pd.DataFrame, today: date, first: date, l
         if mine:
             _my_days(ctx, lessons, me, today, first, last)
         else:
-            _one_day(ctx, lessons, day, today)
+            _one_day(ctx, lessons, day, today, me)
 
 
 def _in_window(lessons: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
@@ -292,29 +395,37 @@ def _in_window(lessons: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
     return lessons[(days >= first) & (days <= last)]
 
 
-def _one_day(ctx: ui.Context, lessons: pd.DataFrame, day: date, today: date) -> None:
+def _mine(lessons: pd.DataFrame, me: str, first: date, last: date) -> pd.DataFrame:
+    """The lessons `me` is on from `first` to `last` (time off or not: they stay on it)."""
+    rows = _in_window(lessons, first, last)
+    if rows.empty or not me:
+        return rows.iloc[0:0]
+    return rows[rows["staff"].map(lambda s: me in [str(x) for x in s] if isinstance(s, (list, tuple)) else False)]
+
+
+def _one_day(ctx: ui.Context, lessons: pd.DataFrame, day: date, today: date, me: str = "") -> None:
     rows = _in_window(lessons, day, day)
     if rows.empty:
         page_help.empty(f"No lessons on the ski sheet on {day:%a %b} {day.day}.",
                         data.where_data_stops(ctx.snap, ["ski"], day) or "Pick another day.")
         return
+    _own_line(own_time_off(rows, ctx.by_id, ctx.snap.events, ctx.plans, me, day))
     halves = rows["half"].astype(str)
     for half, words in (*HALVES.items(), ("", "Other times")):
         part = rows[halves == half] if half else rows[~halves.isin(list(HALVES))]
         if part.empty:
             continue
         ui.subsection(ui.keep_together(f"{words} · {ui.plural(len(part), 'lesson')}"))
-        st.markdown(cards_html(part, ctx.by_id, f"{words}, {day_label(day, today)}"), unsafe_allow_html=True)
+        st.markdown(cards_html(part, ctx.by_id, f"{words}, {day_label(day, today)}", me), unsafe_allow_html=True)
 
 
 def _my_days(ctx: ui.Context, lessons: pd.DataFrame, me: str, today: date, first: date, last: date) -> None:
-    rows = _in_window(lessons, first, last)
-    if not rows.empty:
-        rows = rows[rows["staff"].map(lambda s: me in [str(x) for x in s] if isinstance(s, (list, tuple)) else False)]
+    rows = _mine(lessons, me, first, last)
     if rows.empty:
         page_help.empty(f"No lessons for you on the ski sheet from {span(first, last)}.",
                         "Turn off My days to see everyone's lessons.")
         return
     for day, part in rows.groupby(rows["day"].map(lambda d: pd.Timestamp(d).date()), sort=True):
         ui.subsection(ui.keep_together(f"{day_label(day, today)} · {ui.plural(len(part), 'lesson')}"))
-        st.markdown(cards_html(part, ctx.by_id, day_label(day, today)), unsafe_allow_html=True)
+        _own_line(own_time_off(part, ctx.by_id, ctx.snap.events, ctx.plans, me, day))
+        st.markdown(cards_html(part, ctx.by_id, day_label(day, today), me), unsafe_allow_html=True)
