@@ -267,7 +267,7 @@ def test_this_week_has_seven_days_and_says_the_worst_count(monkeypatch):
     # The day shown is navy and bold (the heading color) with a navy bar at its start, never orange; today underlined.
     css = next(m for m in _md(at) if "rb-week-key" in m)
     assert f".st-key-{manager_home.WEEK_KEY}2 button p {{ color:var(--rb-heading)" in css
-    assert f".st-key-{manager_home.WEEK_KEY}2 button {{ border-left-color:var(--rb-heading)" in css
+    assert f".st-key-{manager_home.WEEK_KEY}2 button {{ box-shadow:inset 3px 0 0 var(--rb-heading)" in css
     assert "C75B12" not in css.upper()
     assert chips.MARKS["no_instructor"] == "✕"
 
@@ -284,7 +284,7 @@ def test_a_click_on_the_week_strip_opens_that_day_and_the_week_is_worked_out_onc
     assert "Friday, December 18" in html.unescape(h1s(at)[0]).replace(ui.NBSP, " ")  # a month holds its day
     assert len(calls) == 1  # the same week: kept
     css = next(m for m in _md(at) if "rb-week-key" in m)
-    assert f".st-key-{manager_home.WEEK_KEY}4 button {{ border-left-color" in css  # the day shown
+    assert f".st-key-{manager_home.WEEK_KEY}4 button {{ box-shadow" in css  # the day shown
     # Its spoken name says what each mark means.
     names = json.loads(html.unescape(re.search(r'data-names="([^"]*)"', "".join(_md(at))).group(1)))
     assert names[f"{manager_home.WEEK_KEY}4"].startswith("Friday 18") and "(the day shown)" in names[

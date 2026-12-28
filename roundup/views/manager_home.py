@@ -519,10 +519,12 @@ def _week_css(shown: int, today_at: int) -> str:
     """This week as a list: each day a full-width row, its words on the left; the day shown navy and bold (the
     heading color, never orange) with a navy bar at its start; today underlined."""
     return ("<style>"
-            f".st-key-{WEEK_BOX} .stButton button {{ justify-content:flex-start; text-align:left; width:100%; "
-            "padding-left:.5rem !important; border-left:3px solid transparent !important; min-height:2rem; }\n"
+            f".st-key-{WEEK_BOX} .stButton button {{ justify-content:flex-start !important; text-align:left; "
+            "width:100%; padding-left:.6rem !important; min-height:2rem; }\n"
+            f".st-key-{WEEK_BOX} .stButton button > div, .st-key-{WEEK_BOX} .stButton button "
+            '[data-testid="stMarkdownContainer"] { justify-content:flex-start !important; text-align:left; width:100%; }\n'
             f".st-key-{WEEK_BOX} .stButton button p {{ text-align:left; white-space:normal; }}\n"
-            f".st-key-{WEEK_KEY}{shown} button {{ border-left-color:var(--rb-heading) !important; "
+            f".st-key-{WEEK_KEY}{shown} button {{ box-shadow:inset 3px 0 0 var(--rb-heading) !important; "
             "background:var(--rb-today) !important; }\n"
             f".st-key-{WEEK_KEY}{shown} button p {{ color:var(--rb-heading) !important; font-weight:700; }}\n"
             f".st-key-{WEEK_KEY}{today_at} button p {{ text-decoration:underline; text-underline-offset:.15em; }}\n"
