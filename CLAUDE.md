@@ -160,7 +160,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Closed is closed**: a closure ("CLOSED - MPR2: floor refinishing", "Board Room is closed",
   `outlook.is_closure`; the school district's "Unavailable: MPR2, MPR3" rows) is event_type `closure` with the
   rooms it names (`rules.CLOSURE`), never one side of a double-booking and never a booking (Lodge's count line and
-  lanes; on Lodge's Home and Vehicles & rooms a grey hatching with its reason, "Closed: floor refinishing"); rule
+  lanes; on Lodge's Home and Vehicles & rooms a grey hatching with its reason, "Closed: floor refinishing"; a program
+  week board's day line says "Closed: …" and never counts it); rule
   `room_closed` (Lodge & operations, TO CONFIRM) flags a booking in a closed room, lodge room or shared area ("Move 1
   booking out of a closed room this week" in Lodge's To do, `todo._operations`), and its ready-made fix moves the
   booking to another room (`fixes.py`). A closure that names no place closes the center. Red days and full-lodge days
@@ -226,9 +227,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   "Ways to fix it") only when a published move whose copy in another system still has the old time would
   settle it once that copy catches up (`fixes.mark_waiting` runs the week's checks again). Decide-by is
   overdue once its time has passed (`todo.now_for`); a weekly hit is due at the person's next booking that
-  hasn't started. The bottom line and the menu badge (`ui.decisions_due`, `ui.CONFLICT_DAYS` = `conflicts.DAYS`,
-  14) count the same days' hits that are yours to decide, as `counts.open_conflicts` counts them (Group
-  reservations, which runs no rule, gets no number). Tests: `tests/test_conflict_controls.py`,
+  hasn't started, and To do and Home's rail stop asking once nothing can change it (`todo.week_over`,
+  `weeks_still_open`: its Sunday gone by, or no booking left that week for too many hours or days). The bottom line
+  and the menu badge (`ui.decisions_due`, `ui.CONFLICT_DAYS` = `conflicts.DAYS`, 14) count the same days' hits that
+  are yours to decide, as `counts.open_conflicts` counts them (Group reservations, which runs no rule, gets no
+  number). Tests: `tests/test_conflict_controls.py`,
   `tests/test_conflicts_yours.py`, `tests/test_conflicts_list.py`, `tests/test_clash.py`.
 - **TV board live**: `views/tv.py` reloads every `TV_REFRESH_SECONDS`; `tv.track` compares each reload
   with the last (people, needs, time and place; on the ski board type and resort too; `tv.PICTURE` goes up whenever
@@ -236,8 +239,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   shift that changed or is new says "Just updated" (two marked shifts show on the band whatever their day), a lesson
   that left the board says why on a line under the header ("Cancelled", "Moved: …, now Tomorrow 10:00 AM", "Off the
   schedule") and a shift that left the band says "Just filled", "Cancelled", "Moved" or "No longer needed"
-  (`tv.Gone`), never by whom; one that is over or folded into its twin (`tv.folded_in`) says nothing, and a first
-  look (another store, board day or date) marks nothing. Under the clock, "Last change in Roundup"
+  (`tv.Gone`), never by whom ("· 1 more still needed" while another like it at that time is still on the band); one
+  that is over or folded into its twin (`tv.folded_in`) says nothing, and a first look (another store, board day or
+  date) marks nothing. Under the clock, "Last change in Roundup"
   (`Store.last_change`) once something changed today, nothing before. It always shows now: today on Utah's clock
   (`data.mountain_now`), in both modes; `?day=` never moves it, and after the day's last lesson it shows the next
   day with lessons within `TV_LOOK_AHEAD_DAYS`, labelled "Tomorrow" or "Next". Sample mode hides the sample's
@@ -360,8 +364,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   which are no one lesson's twin. `roundup/overview.py` (pure): one line per program for a day
   (`program_lines`, `words`, `parts`: lessons, no instructor, need people, ready, staffing unknown, on
   time off, conflicts), each count with the ids it opens, matching hits to programs as Conflicts does
-  (`rulesettings.hit_departments`, `staff=`); a lesson's away mark counts as time off. Home shows the lines
-  under To do (`todo.program_lines`). `ui.Context` folds once per snapshot (`ui._twins_of`):
+  (`rulesettings.hit_departments`, `staff=`); a lesson's away mark counts as time off; given `now`, a lesson over
+  before it got its instructor or people is no longer a problem (`overview.ENDED`): the chips say it quietly, "1
+  ended short-staffed", and Open needs, the attention strip, the switcher and the week strip leave it out. Home shows
+  the lines under To do (`todo.program_lines`). `ui.Context` folds once per snapshot (`ui._twins_of`):
   `fold_ski` (name kept) leaves out every hidden twin and the ski sheet's Salesforce copies, the row that stays
   carries the sign-ups (`twins.carried`, `fold_onto`), `statuses` are `twins.cautious`, `kept_ids` /
   `twin_of` / `twin_pairs` send a click, a conflict or Details on a hidden twin to its row, and `needs_of`
@@ -686,8 +692,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `Store.undo_batch(role, batch)` take back what the store recorded (an assignment or part of Change this booking only
   as saved, a published draft back to a draft; a can't make it said for someone; time off a planner added; an offer, a
   hand up, an ask to the volunteer team), by whoever made it (`store.ONLY_THEIRS` otherwise; `STARTED` once the booking
-  has started), each in one transaction and its own audit batch (`store.UNDONE`). `roundup/changes.py` (pure: `mine`,
-  `everyone`, `history`, `may_undo`, `lines`, one line per click, a draft and its publish once) feeds
+  has started), each in one transaction and its own audit batch (`store.UNDONE`); an Undo takes back its click's whole
+  batch, and each log line it writes names what it undid on its own row (`undo_batch(each=)`). `roundup/changes.py`
+  (pure: `mine`, `everyone`, `history`, `may_undo`, `lines`, one line per click, a draft and its publish once) feeds
   `views/changes_view.py` (Your changes: Today or This week, See it, Undo where it works; Leadership also gets
   Everyone's, with no Undo). Check-ins are in none of them. "Yours" is the signed-in person on Azure, and this role's
   changes in My programs with sign-in off (docs/DECISIONS.md). Tests: `tests/test_changes_undo.py`. A store file from
@@ -882,7 +889,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   instructor"; a decline is an add; a room, vehicle or horse hit replaces the one in it; volunteers are a count
   only; a need only a check asks for reads "ⓘ Check", never "No instructor"); then the top three picks
   (`fixes.rank_people`, or free rooms, vehicles, horses; a ski sheet lesson's lists,
-  never a pick that breaks a ski must-rule), each card with its role and level ("Instructor · Level 3", "Intern ·
+  never a pick that breaks a ski must-rule), the first that breaks no conflict marked "Best fit", each card with its
+  name as first name and initial (the full name in its hover text), role and level ("Instructor · Level 3", "Intern ·
   assists"), state, an hours bar and what it settles and breaks; Pick shows "✓ Picked" and their day beside it
   (day_panel); "More people (N)", "Left out (N), and why" and "How we pick" (`fixes.ORDER_WORDS`) folded under
   them; a footer that stays on screen (`assign.save_buttons` and Cancel). After a save, until it closes, only one
@@ -1119,7 +1127,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   member's "can't make it" asks for cover only while the merged booking still needs an instructor or staff
   (`avail.cover`, `COVER_NEEDS` on `needs.needs_of`; a draft cover counts for planners): a group someone else
   still teaches, or a shift covered since, drops out of To do and the approvals count (`avail.waiting`).
-  Items due today and late ones are ordered by kind (`todo.KIND_ORDER`: a shift someone can't make, a
+  Its headline and "Show all N" count only things to do (`todo.work`: never a row for information, nor "Confirm all
+  N days at once"). Items due today and late ones are ordered by kind (`todo.KIND_ORDER`: a shift someone can't make, a
   lesson with no instructor, approvals, drafts, conflicts, holds, follow-ups, volunteer spots); a due date
   with no time counts as the end of that day. A program manager's volunteer spots are for information only
   (the volunteer team fills them, or offers the urgent ones on Home). Volunteer spots count as Open needs'
@@ -1296,7 +1305,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   lists keep their three groups, each in `skicover.rank_key`'s order); never anyone on it, who said they can't
   make it, on time off, or a volunteer. Details' best fit and Other choices, Who could cover, Someone called out,
   Conflicts' person fixes and the Assign form's Person picker all take it, so the first, marked "Best fit", is the
-  same person everywhere, each with a plain why (`fixes.why_line`). The Person picker uses Who could cover's rows;
+  same person everywhere, each with a plain why (`fixes.why_line`); Details, Fix first (`fixes.best_add`) and Fill
+  this booking pass over only someone whose adding breaks a conflict, never for a check such as outside their weekly
+  hours, which their card says (`tests/test_one_best_fit.py`). The Person picker uses Who could cover's rows;
   on a ski sheet lesson it lists only people checked off for it until "Show everyone" (which says why the rest
   aren't listed), and a pick that breaks a must-rule (`ski_cover.pick_problems`) is a conflict, so it saves as a
   draft only. Vehicles: the same kind first, then seats, never a trailer alone; horses: that day's lessons

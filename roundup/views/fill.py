@@ -501,7 +501,7 @@ def left_state(p: dict, why: str) -> str:
 
 
 def _gather(ctx: ui.Context, evd: dict, need: dict, pick: str, hit: str) -> dict:
-    """{"picks": the best TOP judged (_judge) with the first that breaks nothing marked `best`; "more": the rest of
+    """{"picks": the best TOP judged (_judge) with the first that breaks no conflict marked `best`; "more": the rest of
     rank_people's order, unjudged; "left": everyone else who could do it, each with a short state and why}. A ski
     sheet lesson never offers someone whose pick would break a must-rule: they go under left with the rule in words
     (a person picked already stays the pick, as the manager asked)."""
@@ -525,10 +525,14 @@ def _gather(ctx: ui.Context, evd: dict, need: dict, pick: str, hit: str) -> dict
                     dropped.append({**c, "state": f"Breaks {rule}" if rule else "Breaks a ski rule", "why": words})
                 else:
                     chosen.append(c)
+    # The best fit, as fixes.best_add (Details, Fix first) and Open needs name it: the first in the one order that
+    # breaks no conflict (a check is said on its card, never a reason to pass them over), before a pick from further
+    # down the order is put in front.
+    best = next((c for c in chosen if not c["conflict"]), chosen[0] if chosen else None)
     if pick and pick not in {c["value"] for c in chosen}:
         chosen = [*_judge(ctx, evd, need, [_picked_one(ctx, evd, need, pick, everyone)]), *chosen]
         dropped = [c for c in dropped if c["value"] != pick]
-    best = next((c for c in chosen if not c["breaks"]), chosen[0] if chosen else None)
+        best = best or chosen[0]
     shown = {c["value"] for c in chosen} | {c["value"] for c in dropped}
     more = [c for c in ordered[seen:] if c["value"] not in shown] if kind in ("staff", *rstore.PLACE_KINDS) else []
     left = [{"value": c["value"], "name": c["name"], "full": c.get("full", ""), "role_words": c.get("role_words", ""),
@@ -570,7 +574,7 @@ def _kept(ctx: ui.Context, ev, need: dict, pick: str = "", hit: str = "") -> dic
 
 def picks(ctx: ui.Context, ev, need: dict, pick: str = "", hit: str = "") -> list[dict]:
     """The picks for a need, judged (_judge), kept until anything they read changes: the store, the data, the role,
-    My programs or a rule's settings. The first that breaks nothing is the best fit (`best`)."""
+    My programs or a rule's settings. The first that breaks no conflict is the best fit (`best`)."""
     return _kept(ctx, ev, need, pick, hit)["picks"]
 
 

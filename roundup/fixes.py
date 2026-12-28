@@ -575,12 +575,13 @@ def best_add(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.
              n: int = LIMIT, *, ski=None, mine=(), instead_of: str = "") -> tuple[Fix, pd.DataFrame, dict] | None:
     """The best fit for a booking that still needs an instructor or more staff (Details' How to fix): of the people
     free for the whole booking who can do it, in rank_people's one order (already at work, usually works then, the
-    fewest hours this week, `mine`: My programs; never by seniority), the first whose adding breaks nothing (the
-    first of them, but for a rule the staff checks can't see), else the one that breaks the fewest rules, a
-    conflict last. Returns (the fix, what adding them would break: the new hits planning.preview gives, the rules
-    over the booking's week with them in, so it is said before anyone presses the button, and the person as
-    rank_people has them). None when nobody qualified is free then. A ski sheet lesson, given `ski`: of its Who
-    could cover lists, in their order (never anyone not checked off for it). `instead_of`: someone on it the pick
+    fewest hours this week, `mine`: My programs; never by seniority), the first whose adding breaks no conflict (the
+    first of them, but for a rule the staff checks can't see; a check, such as outside their weekly hours, never
+    moves anyone down the one order, so Open needs' best fit, rank_people's first, is this one too), else the one
+    that breaks the fewest rules. Returns (the fix, what adding them would break: the new hits planning.preview
+    gives, the rules over the booking's week with them in, so it is said before anyone presses the button, and the
+    person as rank_people has them). None when nobody qualified is free then. A ski sheet lesson, given `ski`: of its
+    Who could cover lists, in their order (never anyone not checked off for it). `instead_of`: someone on it the pick
     takes the place of (a swap, `replaces`: the one on time off then, as need_of gives it), so the hit about
     them settles too; "" adds the pick beside whoever is on it."""
     people = rank_people(ev, events, staff, plans, mine=mine, ski=ski, instead_of=instead_of)[:n]
@@ -596,8 +597,8 @@ def best_add(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.
         conflict = bool(not new.empty and (new["severity"] == "conflict").any())
         if best is None or (conflict, len(new), i) < best[0]:
             best = ((conflict, len(new), i), f, new, p)
-        if new.empty:
-            break  # the first who breaks nothing, in the people's own order
+        if not conflict:
+            break  # the first who breaks no conflict, in the people's own order (a check is said, never skipped)
     (conflict, _, _), f, new, p = best
     return replace(f, breaks=tuple(dict.fromkeys(new["rule"])) if not new.empty else (),
                    breaks_conflict=conflict), new, p

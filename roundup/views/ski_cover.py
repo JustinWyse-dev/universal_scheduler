@@ -462,7 +462,7 @@ def _instead(ctx: ui.Context, ev) -> tuple[str, str]:
 
 def _best_fit(ctx: ui.Context, ev, key: str) -> bool:
     """How to fix, first, as Details has it for every booking (ui._best_fit), from the ski lists: the first of
-    them whose adding breaks nothing (else the fewest rules), why, what adding them breaks, and the Assign form's
+    them whose adding breaks no conflict (else the fewest rules), why, what adding them breaks, and the Assign form's
     own buttons. When the lesson needs an instructor because the one on it is on time off then, the best fit takes
     their place (a swap), so that conflict settles too. False when nobody is on the lists."""
     evd = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
