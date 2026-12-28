@@ -342,5 +342,7 @@ def test_my_schedule_marks_a_row_a_published_change_touched(monkeypatch):
     at.run()
     assert errors(at) == []
     marked = [b.label for b in at.button if ui.CHANGED_LABEL in str(b.label)]
-    assert len(marked) == 1 and first["title"] in html.unescape(marked[0].replace("\\", ""))
+    # The first booking's row (its title reads in words there, my_schedule.own_title: found by its time).
+    label = html.unescape(marked[0].replace("\\", "")).replace("\u00a0", " ") if marked else ""
+    assert len(marked) == 1 and rules.fmt_time(first["start"]) in label, marked
     assert not [b.label for b in at.button if "✎ Draft" in str(b.label)]

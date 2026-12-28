@@ -12,6 +12,7 @@ import pytest
 from roundup import avail, planning
 from roundup import config as C
 from roundup.store import NotAllowed, Store
+from roundup.views import my_availability
 from tests.conftest import ev, events
 from tests.test_pages import errors, h1s, open_as, pinned, run_page  # noqa: F401  (pinned: a fixture)
 
@@ -256,8 +257,11 @@ def test_the_regular_week_sends_only_a_change_and_keeps_every_other_days_exact_h
     assert not same.disabled  # for the regular week too, once something is on file
     db, today = _store(at), _today()
     on_file = avail.week_spans(_plans(at), sid, today)
-    shown = " ".join(_plain(c.value) for c in at.caption)
-    assert all(_plain(line) in shown for line in avail.day_hours(avail.as_list(on_file)))  # exact hours, above
+    # The exact hours on file are said once, at the top ("Your usual week: …"), never again over the grid.
+    [usual] = [_plain(m.value) for m in at.markdown if "rb-usual" in m.value]
+    assert _plain(my_availability.usual_words(on_file)) in usual
+    assert all(_plain(f"{avail._clock(a)}–{avail._clock(b)}") in usual for _, a, b in avail.as_list(on_file))
+    assert not any("On file" in _plain(c.value) for c in at.caption)
     for c in at.caption:  # a time never splits across two lines: "5:00 / PM" (375 px, extra-large text)
         assert not re.search(r"\d (AM|PM)", c.value), c.value
     n = len(db.rows("availability_responses"))
