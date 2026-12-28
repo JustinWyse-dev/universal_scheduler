@@ -48,9 +48,13 @@ import pandas as pd
 from . import away, calendars, people, planning, readiness, skidays, skiseason, skisync, twins, words
 from . import config as C
 from . import needs as needs_mod
+from .sources.equestrian import NO_RIDER_NOTE
 from .theme import NEEDS, NO_INSTRUCTOR, UNKNOWN
 
 SOURCE = "ski_schedule"
+# The Equestrian session sheet's open slot (a lesson with no rider yet, its title "Private lesson · open"): said so on
+# the wall, never initials made from "open" (sources/equestrian.py notes it with NO_RIDER_NOTE).
+NO_RIDER = "No rider yet"
 LESSON_TYPES = ("individual lesson", "session", "training")
 _INITIALS = re.compile(r"^(?:[A-Z]\.){1,3}(?:\s*&\s*(?:[A-Z]\.){1,3})*$")
 _AT = re.compile(r"\bAt ([A-Z][A-Za-z ]+)")
@@ -361,6 +365,24 @@ def unmatched_offerings(events: pd.DataFrame, day: date) -> dict[str, tuple[int,
 # holds over 130 (120 counted), broken only between days. A line the count misses only makes the rows a little
 # shorter (the page's grid shares out what the bands leave), never cut.
 DAY_CHARS, WAIT_CHARS = 70, 120
+# The every-program board's red band ("✕ 4 lessons have no instructor" beside its list, views/tv._needs_band) is one
+# line: its items (each a time and the lesson's name, "9:00 AM Equipment lesson"), with a gap of three characters each
+# and a "+ N more" for the rest, hold NEEDS_CHARS beside the heading on a 16:9 screen (about 90 there, from 1280 to
+# 1920 px wide, at its .85em type). needs_fit says how many of them fit.
+NEEDS_CHARS, NEEDS_MOST = 80, 4
+
+
+def needs_fit(words: list[str]) -> int:
+    """How many of the band's items (`words`, soonest first) fit its one line (NEEDS_CHARS, at most NEEDS_MOST), with
+    "+ N more" for the rest counted in: at least one when there is one."""
+    used = 0
+    for k, w in enumerate(words[:NEEDS_MOST]):
+        rest = len(words) - (k + 1)
+        more = len(f"+ {rest} more") + 3 if rest else 0
+        if k and used + len(w) + 3 + more > NEEDS_CHARS:
+            return k
+        used += len(w) + 3
+    return min(len(words), NEEDS_MOST)
 
 
 def more_days(n: int) -> str:
@@ -502,6 +524,8 @@ def label(ev: dict) -> tuple[str, str]:
     if " · " in title:
         kind, _, rest = title.rpartition(" · ")
         kind = words.program(kind) or kind  # a sheet's "EAL · S.E.S." reads "Equine Assisted Learning"
+        if rest.strip().lower() == "open" or NO_RIDER_NOTE in str(ev.get("notes") or ""):
+            return (kind or prog or "Lesson"), NO_RIDER  # the session sheet's open slot, never a rider called "O."
         return (kind or prog or "Lesson"), (rest if _COUNT_RE.match(rest) else initials(rest))
     rest = title.split(" - ", 1)[1].strip() if " - " in title else ""
     if etype == "individual lesson":

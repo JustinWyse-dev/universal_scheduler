@@ -178,7 +178,11 @@ def test_sheet_against_gomeddo():
 def test_readiness_is_said_in_words_with_an_icon():
     for name, (icon, _color, meaning) in eqsync.READINESS.items():
         assert eqsync.readiness_label(name) == f"{icon} {name}" and meaning
-    assert len({icon for icon, *_ in eqsync.READINESS.values()}) == len(eqsync.READINESS)
+    # Each one told apart by its mark and its word (Wave 22: "Partly ready" and "Needs work" both need people, "!");
+    # ◐ is a hold's alone, never GoMeddo's.
+    assert len({(icon, name) for name, (icon, *_) in eqsync.READINESS.items()}) == len(eqsync.READINESS)
+    assert "◐" not in {icon for icon, *_ in eqsync.READINESS.values()}
+    assert eqsync.readiness_label("Partly ready") == "! Partly ready"
     assert eqsync.readiness_label("") == ""
 
 

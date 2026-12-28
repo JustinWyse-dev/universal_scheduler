@@ -356,27 +356,32 @@ def test_a_phone_gets_seven_day_buttons_and_one_days_cards(monkeypatch):
     assert len(heads) == 1 and "16</b>" in heads[0]
 
 
-def test_a_phones_chips_wrap_and_the_strip_comes_after_the_days_cards(monkeypatch):
-    """At 375 px the chips wrap onto a second row (never a row cut at the screen's edge), and the strip of bookings
-    with nobody teaching and the things running all week follow the day's cards, so the first card is on the first
-    screen."""
+def test_a_phones_chips_fold_and_the_strip_is_one_line_before_the_days_cards(monkeypatch):
+    """At 375 px the chips fold into one Filters pop-over and the strip of bookings with nobody teaching is one line
+    ("✕ 2 need an instructor · Show", Wave 22) beside it, its list only once opened; the things running all week
+    follow the day's cards, so the first card is on the first screen."""
     assert not hasattr(programs, "PHONE_CHIPS_CSS")
     monkeypatch.setattr(ui, "is_phone", lambda: True)
     for cal, tab in (("rec", ""), ("equestrian", "week")):
         query = {"cal": cal, "day": TUE, **({"tab": tab} if tab else {})}
         at = run_page(monkeypatch, "programs", role="Program manager", query=query)
         assert errors(at) == []
-        assert not [h for h in at.get("html") if "prog_chips_row { flex-wrap: nowrap" in h.proto.body]
         marks = [m.value for m in at.markdown]
         head = next(i for i, m in enumerate(marks) if "rb-wkhead" in m)
         assert all(i > head for i, m in enumerate(marks) if "rb-allday-label" in m)  # Running this week: under it
         keys = [b.key or "" for b in at.button]
-        finds = [i for i, k in enumerate(keys) if k.startswith("prog_find_")]
+        if "prog_need_fold" not in keys:
+            continue
+        assert not [k for k in keys if k.startswith("prog_find_")]  # folded: no list until it is opened
         cards = [i for i, k in enumerate(keys) if k.startswith("evb-")]
-        if finds and cards:
-            assert min(finds) > min(cards)
-            return
-    pytest.skip("no booking with nobody teaching on the sample's Tuesday")
+        assert keys.index("prog_need_fold") < min(cards)
+        at.button(key="prog_need_fold").click().run()
+        keys = [b.key or "" for b in at.button]
+        finds = [i for i, k in enumerate(keys) if k.startswith("prog_find_")]
+        assert finds and max(finds) < min(i for i, k in enumerate(keys) if k.startswith("evb-"))
+        assert at.button(key="prog_need_fold").label.endswith("· Hide")
+        return
+    pytest.skip("no booking with nobody teaching in the sample's week")
 
 
 def test_a_phone_has_no_needs_attention_strip_over_the_week(monkeypatch):
