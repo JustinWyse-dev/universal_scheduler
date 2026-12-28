@@ -205,7 +205,8 @@ def test_the_agenda_lists_in_start_order(monkeypatch):
     cal = main_calendar(at)
     timed = [e["start"] for e in cal["events"] if not e.get("allDay")]
     assert len(timed) > 5 and timed == sorted(timed)
-    assert cal["options"]["eventOrder"].startswith("start,")  # no problems-first reordering in a list
+    # No problems-first reordering in a list: only a day's "N to fix" row (fix_chips' "first") comes before its times.
+    assert cal["options"]["eventOrder"].startswith("first,start,")
 
 
 def test_month_starts_on_this_monday_and_runs_five_weeks():

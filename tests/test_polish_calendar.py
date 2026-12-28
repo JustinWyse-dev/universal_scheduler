@@ -254,7 +254,8 @@ def test_time_grid_cards_never_split_a_word():
     css = cv._spacing_css("Week")
     rule = next(line for line in css.splitlines() if line.startswith(".fc-timegrid-event .fc-event-title, "))
     assert "overflow-wrap: normal" in rule and "word-break: normal" in rule and "hyphens: manual" in rule
-    assert "text-overflow: ellipsis" in rule  # a word too long for a narrow card ends in "…"
+    # Never cut with "…" (Wave 22): a card in the grid shows the longest of its steps that fits (calendar_view._steps_css).
+    assert "ellipsis" not in rule
     assert "break-word" not in css and "anywhere" not in css
 
 

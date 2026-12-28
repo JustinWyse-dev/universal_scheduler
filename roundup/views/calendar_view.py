@@ -16,12 +16,12 @@ Leadership's Week opens once a session with the problem chips picked, as
 Home's Whole center opens on Only problems (preset_attention); Show all clears
 it. Under each day's name in Day, Work week and Week one line sums the day up
 ("14 lessons · ✕ 2 need an instructor · 18 of 24 volunteers", or "✓ All
-ready"; DayLine). Lessons, and their statuses on the chips and the day's line,
+ready"; DayLine), and in Agenda under each day's heading. Lessons, and their statuses on the chips and the day's line,
 are the bookings Home counts (overview.is_lesson: never an offering nobody has
 booked or an all-day container). That line is drawn in the calendar's own
 header, which can't be clicked, so a day with problems also gets a "✕ 3 to
 fix" chip at the top of its all-day row, as in Month, that lists them
-(fix_chips).
+(fix_chips); in Agenda it is the day's first row, drawn as a chip.
 
 Every card leads with one status in an icon and words ("✓ Ready", "! Needs 1
 volunteer", "✕ ⚠︎ NO INSTRUCTOR · Conflict"; a conflict's mark sits beside the
@@ -30,7 +30,15 @@ status's, and never beside "Ready"), then the booking in words
 who teaches, "6 of 8 signed up", volunteers and the place. A booking a
 published Roundup plan changed lately starts with "✎" in its own text. No card
 carries a calendar tag: its color bar does, and My calendars is the key. Text
-wraps between words, never mid-word; a short card keeps its status and title.
+wraps between words, never mid-word. A time-grid card carries its words in
+steps (status + booking + who + when; without who; without when; its status;
+its marks) and a container query on the card shows the longest that fits
+(card_steps, _steps_css): never a word cut or "…", and the full words stay in
+its own text and hover text. Dashed is a conflict's alone: staffing unknown has
+a solid grey edge, a hold or a request stripes with a solid edge, time off grey
+stripes saying "Time off" and whose (never why), a closure grey hatching. A
+week wider than its frame scrolls sideways with its hours column kept in place
+(axis_css).
 A week card counts volunteers; pointing at it shows everything in its hover
 text, with volunteers' names only where the rules allow them
 (ui.Context.volunteer_names_ok). The hover text never takes the pointer and
@@ -78,7 +86,7 @@ import pandas as pd
 import streamlit as st
 from streamlit_calendar import calendar
 
-from .. import access, assistant, calendars, overview, planning, readiness, theme
+from .. import access, assistant, calendars, overview, people, planning, readiness, theme
 from .. import config as C
 from .. import help as page_help
 from .. import rules, ui
@@ -319,8 +327,9 @@ def _css(p: dict[str, str]) -> str:
 .fc-event.rb-daycount-conflict {{ border-style: dashed !important; }}
 .fc-event.rb-st-ready {{ border-top-color: {p['st_ready']} !important; border-right-color: {p['st_ready']} !important;
   border-bottom-color: {p['st_ready']} !important; }}
-.fc-event.rb-st-unknown {{ border-top: 1px dashed {p['st_unknown']} !important; border-right: 1px dashed {p['st_unknown']} !important;
-  border-bottom: 1px dashed {p['st_unknown']} !important; }}
+/* Staffing unknown: a quiet grey edge, solid (dashed is a conflict's alone). */
+.fc-event.rb-st-unknown {{ border-top: 1px solid {p['st_unknown']} !important;
+  border-right: 1px solid {p['st_unknown']} !important; border-bottom: 1px solid {p['st_unknown']} !important; }}
 .fc-event.rb-st-ready .fc-event-title, .fc-event.rb-st-unknown .fc-event-title, .fc-event.rb-st-none .fc-event-title {{
   font-weight: 500; }}
 .fc-event.rb-st-cancelled .fc-event-title {{ text-decoration: line-through; }}
@@ -333,8 +342,21 @@ def _css(p: dict[str, str]) -> str:
 .fc-timegrid-event .fc-event-time {{ font-weight: 600; font-size: .72rem; opacity: .9; }}
 .fc-timegrid-event .fc-event-title {{ font-weight: 600; }}
 .fc-daygrid-block-event .fc-event-time {{ font-weight: 700; }}
-.fc-event.rb-hold, .fc-event.rb-request {{ border-style: dashed !important;
+/* A hold or a request: striped, with a solid edge (dashed is a conflict's alone). Time off: grey stripes the other
+   way, with a grey edge; a closure: grey hatching. Each also says what it is in words. */
+.fc-event.rb-hold, .fc-event.rb-request {{ border-style: solid !important;
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(127,127,127,.14) 6px 12px); }}
+.fc-event.rb-timeoff {{ border-style: solid !important; border-color: {p['st_unknown']} !important;
+  background-color: {p['surface']} !important;
+  background-image: repeating-linear-gradient(45deg, transparent 0 5px, rgba(127,127,127,.24) 5px 8px); }}
+.fc-event.rb-closure {{ border-style: solid !important; border-color: {p['st_unknown']} !important;
+  background-color: {p['surface']} !important;
+  background-image: repeating-linear-gradient(45deg, transparent 0 6px, rgba(127,127,127,.26) 6px 7px),
+    repeating-linear-gradient(135deg, transparent 0 6px, rgba(127,127,127,.26) 6px 7px); }}
+.fc .fc-list-event.rb-timeoff td {{ background-image: repeating-linear-gradient(45deg, transparent 0 5px,
+  rgba(127,127,127,.18) 5px 8px); }}
+.fc .fc-list-event.rb-closure td {{ background-image: repeating-linear-gradient(45deg, transparent 0 6px,
+  rgba(127,127,127,.2) 6px 7px), repeating-linear-gradient(135deg, transparent 0 6px, rgba(127,127,127,.2) 6px 7px); }}
 .fc-event.rb-draft, .fc-event.rb-estimate {{ border-style: dotted !important; }}
 .fc-event.rb-cancelled {{ opacity: .7; }}
 .fc-event.rb-cancelled .fc-event-title {{ text-decoration: line-through; }}
@@ -479,13 +501,226 @@ def _card_parts(ev: dict, ctx: ui.Context, names: bool, changed_first: bool = Fa
     return flags, title, [signed_up(x) for x in rest] + ([", ".join(rooms)] if rooms else [])
 
 
+TIME_OFF = "time off"
+CLOSURE = "closure"
+TIME_OFF_WORDS = "Time off"  # all a time-off card says about it, with whose it is: never its title's words or a reason
+
+
+def time_off_parts(ev: dict, ctx: ui.Context) -> tuple[str, str]:
+    """A time-off entry's words: ("Time off", whose: "Banks C."). Never the entry's own title, which may carry a
+    reason; never a volunteer's name."""
+    vols = set(getattr(ctx, "volunteer_ids", ()) or ())
+    staff = ev.get("staff") if isinstance(ev.get("staff"), (list, tuple)) else []
+    names = [people.short_name(ctx.staff_name(str(s))) for s in staff if str(s) not in vols]
+    return TIME_OFF_WORDS, ", ".join(n for n in dict.fromkeys(names) if n)
+
+
+def place_names(ev: dict, ctx: ui.Context) -> list[str]:
+    """The rooms and vehicles on a booking by name, from the snapshot's resources ("Board Room", "Bus 05":
+    words.vehicle), never an id alone when the resources list names it."""
+    from .. import words
+    res = getattr(getattr(ctx, "snap", None), "resources", None)
+    named: dict[str, str] = {}
+    if res is not None and not getattr(res, "empty", True) and {"resource_id", "name"} <= set(res.columns):
+        named = {str(i): str(n) for i, n in zip(res["resource_id"], res["name"]) if str(n).strip()}
+    rooms = ev.get("rooms") if isinstance(ev.get("rooms"), (list, tuple)) else []
+    vans = ev.get("vehicles") if isinstance(ev.get("vehicles"), (list, tuple)) else []
+    out = [named.get(str(r), str(r)) for r in rooms if str(r).strip()]
+    out += [words.vehicle(str(v), res) for v in vans if str(v).strip()]
+    return list(dict.fromkeys(x for x in out if x))
+
+
 def phone_line(ev: dict, ctx: ui.Context) -> str:
     """A phone's Agenda line after its time: its status, the booking in words and where ('✕ NO INSTRUCTOR ·
-    Pickleball · MPR3'); who and the rest are in Details. Its room when it has one, else its place."""
+    Pickleball · MPR3'); who and the rest are in Details. Its rooms and vehicles by name (place_names: "Board Room",
+    "Bus 05") when it has any, else its place. Time off says only "Time off" and whose."""
+    if ev.get("event_type") == TIME_OFF:
+        return " · ".join(x for x in time_off_parts(ev, ctx) if x)
     flags, title, _ = _card_parts(ev, ctx, names=False)
-    rooms = ev.get("rooms") if isinstance(ev.get("rooms"), (list, tuple)) else []
-    where = ", ".join(str(r) for r in dict.fromkeys(rooms) if str(r).strip()) or readiness.place(ev)
+    where = ", ".join(p for p in place_names(ev, ctx) if p not in title) or readiness.place(ev)
     return " · ".join(x for x in (flags, title, where if where not in title else "") if x)
+
+
+# ---------------------------------------------------------------------------
+# Cards that step down whole (the time grid: Day, Work week, Week)
+# ---------------------------------------------------------------------------
+# A time-grid card is only as tall and wide as its booking and its column let it be, so it carries its words in steps,
+# longest first: its status (mark and word) with the booking, who is on it and when; then without who; then without
+# when; then its status alone; then its marks alone. A CSS container query on the card shows the longest step that fits
+# (_steps_css), so no word is ever cut or shortened with "…"; the full words stay in the card's own text (read out,
+# FullCalendar's title) and its hover text. Each step's room is worked out here: the narrowest of these widths (in em
+# of the card's text) it fits, and how many lines it takes there.
+STEP_WIDTHS_EM = (2.5, 3, 3.5, 4, 4.75, 5.5, 6.5, 7.5, 9, 11, 13.5, 16.5, 20, 25, 32, 42, 56)
+STEP_MOST_LINES = 14
+CARD_FONT_REM = 0.78  # a card's text (.fc-event's font size), times the text size
+CARD_PAD_PX = (8, 2)  # .fc-event-main's padding: 4px a side across, 1px top and bottom
+_NARROW = set(".,:;'|!il·()[]/\u2019")
+_NO_ROOM = "\ufe0e\ufe0f\u2060\u200b"
+
+
+def _char_em(ch: str) -> float:
+    """About how wide one character is, in em of its text (a little wide, never narrow: a step only shows where it
+    surely fits)."""
+    if ch in _NO_ROOM:
+        return 0.0
+    if ch in (" ", "\u00a0"):
+        return 0.3
+    if ch in _NARROW:
+        return 0.34
+    if ch.isdigit():
+        return 0.6
+    if ch.isupper():
+        return 0.72
+    if ch.isalpha():
+        return 0.58
+    if ord(ch) < 128:
+        return 0.62
+    return 1.05  # a mark: ✕ ✓ ⚠ ✎ ◐ ▦ –
+
+
+def text_em(text: str) -> float:
+    return sum(_char_em(c) for c in str(text))
+
+
+def lines_at(text: str, width_em: float) -> int | None:
+    """How many lines `text` takes in a box `width_em` wide (its lines break at "\\n" and at plain spaces, never at a
+    no-break space or inside a word), or None when a word is wider than the box (it would be cut)."""
+    total = 0
+    for line in str(text).split("\n"):
+        n, used = 1, 0.0
+        for word in line.split(" "):
+            w = text_em(word)
+            if w > width_em:
+                return None
+            if used and used + 0.3 + w > width_em:
+                n, used = n + 1, w
+            else:
+                used = used + (0.3 if used else 0) + w
+        total += n
+    return total
+
+
+def marks_of(flags: str) -> str:
+    """A status line's marks alone ("✎ ✕ ⚠︎" of "✎ ✕ ⚠︎ NO INSTRUCTOR · Conflict"; "◐" of "◐ Hold"), or
+    ""."""
+    out = []
+    for w in str(flags).replace(ui.NBSP, " ").split(" "):
+        if not w:
+            continue
+        if w == "·" or any(c.isalnum() for c in w):
+            break
+        out.append(w)
+    return " ".join(out)
+
+
+def card_steps(ev: dict, ctx: ui.Context, view: str) -> list[str]:
+    """A time-grid card's words in steps, longest first, each one shorter and different: status + booking + who +
+    when; status + booking + when; status + booking; status (mark and word); its marks. A time-off card says only
+    "Time off" and whose (never why); a closure its own words."""
+    when = rules.fmt_range(ev["start"], ev["end"])
+    if ev.get("event_type") == TIME_OFF:
+        flags, title = time_off_parts(ev, ctx)
+        rest: list[str] = []
+    else:
+        flags, title, rest = _card_parts(ev, ctx, view == "Day" and ctx.volunteer_names_ok, changed_first=True)
+    who = " · ".join(rest)
+    marks = marks_of(flags)
+    if marks and flags.startswith(marks) and len(flags) > len(marks):
+        # The marks and the first word stay together ("✓ Ready", never "✓" over "Ready"): a card too narrow for both
+        # shows its marks alone.
+        flags = flags[:len(marks)].replace(" ", ui.NBSP) + ui.NBSP + flags[len(marks):].lstrip(" " + ui.NBSP)
+    # A time, a name or a date never splits, and no line starts with "·" (ui.keep_together); the lines break only
+    # at the plain spaces left, as lines_at counts them.
+    flags, title, who, when, marks = (ui.keep_together(x) for x in (flags, title, who, when, marks))
+    lines = lambda *xs: LINE_BREAK.join(x for x in xs if x)  # noqa: E731
+    found = [lines(flags, title, who, when), lines(flags, title, when), lines(flags, title), flags or title, marks]
+    return [s for s in dict.fromkeys(x for x in found if x)]
+
+
+def block_steps(block: dict, title: str, short: str) -> list[str]:
+    """A counted block's words in steps: its line and when; its line; its marks and count."""
+    when, title = ui.keep_together(rules.fmt_range(block["start"], block["end"])), ui.keep_together(title)
+    return [s for s in dict.fromkeys(x for x in (f"{title}{LINE_BREAK}{when}", title, short) if x)]
+
+
+def _card_class(cid: str) -> str:
+    return "rb-cs-" + hashlib.md5(str(cid).encode()).hexdigest()[:10]
+
+
+def step_room(steps: list[str], readable: bool = False) -> list[list[tuple[int, int]]]:
+    """For each step but the last (which always shows), the (width index, lines) pairs it fits: at each width of
+    STEP_WIDTHS_EM where it takes fewer lines than at any narrower one. Empty: it never fits (a word wider than every
+    width, or more than STEP_MOST_LINES lines)."""
+    widen = 1.1 if readable else 1.0  # the readable font and its letter spacing
+    out = []
+    for text in steps[:-1]:
+        fits, best = [], None
+        for i, w in enumerate(STEP_WIDTHS_EM):
+            n = lines_at(text, w / widen)
+            if n is None or n > STEP_MOST_LINES:
+                continue
+            if best is None or n < best:
+                fits.append((i, n))
+                best = n
+        out.append(fits)
+    return out
+
+
+def step_classes(cid: str, steps: list[str], readable: bool = False) -> list[str]:
+    """A time-grid card's classes for its steps: rb-cs (it steps), its own (its words, _steps_css) and, for each step
+    but the last, one per room it fits (rb-s<step>-<width>-<lines>, a shared rule each)."""
+    out = ["rb-cs", _card_class(cid)]
+    for v, fits in enumerate(step_room(steps, readable), start=1):
+        out += [f"rb-s{v}-{i}-{n}" for i, n in fits]
+    return out
+
+
+def step_rule(cls: str, scale: float = 1.0) -> tuple[int, str]:
+    """(step, the container query that shows that step on a card with this class): at least the width's room across
+    and its lines' height down, in rem at this text size (so with larger text a card steps down sooner)."""
+    _, step, i, n = cls.split("-")
+    v = int(step[1:])
+    font = CARD_FONT_REM * scale
+    wide = STEP_WIDTHS_EM[int(i)] * font + CARD_PAD_PX[0] / 16
+    tall = int(n) * font * 1.3 + CARD_PAD_PX[1] / 16 - 0.02  # its lines (line height 1.3) and the padding
+    sel = (f".fc .fc-timegrid-event-harness > .fc-timegrid-event.{cls} .fc-event-main::before "
+           f'{{ content: var(--rb-s{v}) / ""; }}')
+    return v, f"@container (min-width: {wide:.3f}rem) and (min-height: {tall:.3f}rem) {{ {sel} }}"
+
+
+STEP_BASE_CSS = (
+    # The card is the box its words are measured in (its size comes from its booking, never from its words).
+    ".fc .fc-timegrid-event-harness > .fc-timegrid-event.rb-cs { container-type: size; }\n"
+    # FullCalendar's own words stay for screen readers (the card's name); the step that fits is drawn in their place.
+    f".fc .fc-timegrid-event-harness > .fc-timegrid-event.rb-cs .fc-event-main-frame {{ {access.SR_ONLY} }}\n"
+    ".fc .fc-timegrid-event-harness > .fc-timegrid-event.rb-cs .fc-event-main::before { "
+    'content: var(--rb-s0) / ""; display: block; white-space: pre-line; overflow-wrap: normal; word-break: normal; '
+    "hyphens: manual; line-height: var(--rb-lh); font-weight: 600; }\n"
+    ".fc .fc-timegrid-event-harness > .fc-timegrid-event.rb-cs:is(.rb-st-ready, .rb-st-unknown, .rb-st-none) "
+    ".fc-event-main::before { font-weight: 500; }\n"
+    ".fc .fc-timegrid-event-harness > .fc-timegrid-event.rb-cs:is(.rb-st-no_instructor, .rb-group) "
+    ".fc-event-main::before { font-weight: 700; }\n"
+    ".fc .fc-timegrid-event-harness > .fc-timegrid-event.rb-cs.rb-cancelled .fc-event-main::before { "
+    "text-decoration: line-through; }")
+
+
+def _steps_css(fc_events: list[dict], scale: float = 1.0) -> str:
+    """The time grid's card steps: each stepping card's words (--rb-s0 the last step, always shown; --rb-s1 the
+    longest) and one container query per room a step fits, shortest step first so the longest that fits wins. Takes
+    each event's "steps" out (FullCalendar never sees them)."""
+    words, rooms = [], set()
+    for fc in fc_events:
+        steps = fc.pop("steps", None)
+        if not steps:
+            continue
+        names = [f'--rb-s0: "{css_text(steps[-1])}";'] + [f'--rb-s{v}: "{css_text(s)}";'
+                                                          for v, s in enumerate(steps[:-1], start=1)]
+        words.append(f".fc .fc-timegrid-event.{_card_class(fc['id'])} {{ {' '.join(names)} }}")
+        rooms |= {c for c in fc.get("classNames", []) if re.fullmatch(r"rb-s\d+-\d+-\d+", c)}
+    if not words:
+        return ""
+    queries = sorted((step_rule(c, scale) for c in rooms), key=lambda x: -x[0])
+    return "\n".join([STEP_BASE_CSS, *words, *(q for _, q in queries)])
 
 
 def peek_text(ev: dict, ctx: ui.Context) -> str:
@@ -493,7 +728,10 @@ def peek_text(ev: dict, ctx: ui.Context) -> str:
     program, who and place, then what Roundup changed on it lately and when ("✎ Changed in Roundup: Emery P. in
     place of Wren G. · 10:45 AM"). Volunteers are named only where the rules allow it, else counted; one who
     picked up a spot is never named in a change."""
-    flags, title, rest = _card_parts(ev, ctx, names=ctx.volunteer_names_ok)
+    if ev.get("event_type") == TIME_OFF:  # "Time off" and whose, never the entry's own words or a reason
+        flags, title, rest = *time_off_parts(ev, ctx), []
+    else:
+        flags, title, rest = _card_parts(ev, ctx, names=ctx.volunteer_names_ok)
     when = "All day" if ev["all_day"] else rules.fmt_range(ev["start"], ev["end"])
     changed = ui.change_lines(ctx, ev) if change_mark(ev, ctx) == CHANGED else []
     lines = (f"{calendars.label(ev.get('cal', 'other'))} · {when}", flags, title, " · ".join(rest),
@@ -552,8 +790,19 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
     conflict = ev["event_id"] in ctx.conflict_ids
     names = view in ("Day", "Agenda") and ctx.volunteer_names_ok
     mark = change_mark(ev, ctx)
-    flags, title, rest = _card_parts(ev, ctx, names, changed_first=view != "Agenda")
-    if view == "Agenda" and phone:
+    kind = str(ev.get("event_type") or "")
+    if kind == TIME_OFF:  # "Time off" and whose, never the entry's own words or a reason
+        flags, title, rest = "", " · ".join(x for x in time_off_parts(ev, ctx) if x), []
+    else:
+        flags, title, rest = _card_parts(ev, ctx, names, changed_first=view != "Agenda")
+    steps: list[str] = []
+    if view in TIME_GRID and not ev["all_day"]:
+        # Steps, longest first; a container query shows the longest that fits (card_steps, _steps_css). The card's
+        # own text is all of it in plain words: read out, and shown whole in a "+2 more" list.
+        steps = card_steps(ev, ctx, view)
+        text = LINE_BREAK.join(x for x in (flags, title, " · ".join(rest), rules.fmt_range(ev["start"], ev["end"]))
+                               if x)
+    elif view == "Agenda" and phone:
         text = ui.keep_together(phone_line(ev, ctx) + (f" · {ui.CHANGED_LABEL}" if mark == CHANGED else ""))
     elif view == "Agenda":  # a list: the mark in its words, at its end
         # No line starts with "·" (ui.keep_together keeps it with the word before it, and a time whole).
@@ -576,6 +825,10 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
     classes = [f"rb-{status}", f"rb-cal-{cal}", f"rb-st-{st_.key}" if st_.applies else "rb-st-none"]
     if conflict:
         classes.append("rb-conflict")
+    if kind == TIME_OFF:
+        classes.append("rb-timeoff")  # grey stripes
+    elif kind == CLOSURE:
+        classes.append("rb-closure")  # grey hatching
     if mark == DRAFT and status != DRAFT:
         classes.append("rb-draft")  # dotted, as a draft booking is; never "Changed in Roundup"
     elif mark == CHANGED:
@@ -584,10 +837,15 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
         classes.append(_peek_class(ev["event_id"]))
         if _opens_up(ev, view, hours, month):
             classes.append("rb-pk-up")
-    return {"id": ev["event_id"], "title": text, "start": ev["start"].strftime(fmt), "end": ev["end"].strftime(fmt),
-            "allDay": bool(ev["all_day"]), **_look(st_, cal, dark, p), "classNames": classes,
-            # Problems first wherever events stack or share a day.
-            "rank": readiness.RANK[st_.key] - (0.5 if conflict else 0) if st_.applies else 2.5 - (0.5 if conflict else 0)}
+    if steps:
+        classes += step_classes(ev["event_id"], steps, ui.settings().readable)
+    out = {"id": ev["event_id"], "title": text, "start": ev["start"].strftime(fmt), "end": ev["end"].strftime(fmt),
+           "allDay": bool(ev["all_day"]), **_look(st_, cal, dark, p), "classNames": classes,
+           # Problems first wherever events stack or share a day.
+           "rank": (readiness.RANK[st_.key] if st_.applies else 2.5) - (0.5 if conflict else 0)}
+    if steps:
+        out["steps"] = steps  # _steps_css takes them out: its words for each step
+    return out
 
 
 CHANGED_MARK_EM = 12  # (kept for older callers) the width under which Month once left the mark out
@@ -735,13 +993,14 @@ def only(events: pd.DataFrame, picked: set[str], ctx: ui.Context) -> pd.DataFram
 
 
 # Each chip looks like the cards it counts (the page's --st-* colors, roundup/theme.py): red and orange
-# filled, conflicts and unknown staffing dashed, ready quiet with its green edge, cancelled grey, changed in Roundup
+# filled, conflicts dashed (theirs alone), unknown staffing a quiet grey edge,
+# ready quiet with its green edge, cancelled grey, changed in Roundup
 # navy (theme.CHANGED).
 CHIP_LOOK = {readiness.NO_INSTRUCTOR: ("no_instructor", "border", "solid"),
              readiness.NEEDS: ("needs", "border", "solid"),
              CONFLICT: ("conflict", "border", "dashed"),
              readiness.READY: ("ready", "border", "solid"),
-             readiness.UNKNOWN: ("unknown", "border", "dashed"),
+             readiness.UNKNOWN: ("unknown", "border", "solid"),
              readiness.CANCELLED: ("cancelled", "mark", "solid"),
              CHANGED: ("changed", "border", "solid")}
 
@@ -992,23 +1251,32 @@ def _nbsp(text: str) -> str:
     return " · ".join(_glued(part) for part in text.split(" · ")).replace(" · ", "\u00a0· ")
 
 
-def _day_lines_css(lines: dict[date, DayLine], p: dict, dark: bool, high_contrast: bool, short: bool = False) -> str:
-    """The line under each day's name, drawn in the calendar's own header. Its words are read out with
-    the day's name, without the marks. A part too long for a narrow day (compact spacing, Fit to screen)
-    breaks between its words, never inside one, rather than run into the next day's name. `short` (Work week and
-    Week): the problems as their marks and counts (DayLine.short_text); read out in words all the same."""
-    line = ".fc .fc-col-header-cell .fc-scrollgrid-sync-inner::after"
-    css = [_scaled(f"{line} {{ display: block; margin: .25rem .4rem 0 .55rem; padding-left: .4rem; "
-                   f"border-left: 3px solid transparent; font-size: .72rem; font-weight: 500; line-height: 1.3; "
+def _day_lines_css(lines: dict[date, DayLine], p: dict, dark: bool, high_contrast: bool, short: bool = False,
+                   agenda: bool = False) -> str:
+    """The line under each day's name, drawn in the calendar's own header (`agenda`: under each day's heading in
+    Agenda, a phone's view, as Day, Work week and Week have it). Its words are read out with the day's name, without
+    the marks. A part too long for a narrow day (compact spacing, Fit to screen, a phone) breaks between its words,
+    never inside one, rather than run into the next day's name. `short` (Work week and Week): the problems as their
+    marks and counts (DayLine.short_text); read out in words all the same."""
+    if agenda:
+        line = ".fc .fc-list-day .fc-list-day-cushion::after"
+        cell = ".fc .fc-list-day[data-date=\"{}\"] .fc-list-day-cushion::after"
+        look = "display: block; clear: both; margin: .3rem 0 0; padding-left: .45rem; font-size: .8rem; "
+    else:
+        line = ".fc .fc-col-header-cell .fc-scrollgrid-sync-inner::after"
+        cell = ".fc .fc-col-header-cell[data-date=\"{}\"] .fc-scrollgrid-sync-inner::after"
+        look = "display: block; margin: .25rem .4rem 0 .55rem; padding-left: .4rem; font-size: .72rem; "
+    css = [_scaled(f"{line} {{ {look}"
+                   f"border-left: 3px solid transparent; font-weight: 500; line-height: 1.3; "
                    f"letter-spacing: 0; white-space: normal; overflow-wrap: normal; word-break: normal; "
-                   f"text-align: left; color: {p['muted']}; }}")]
+                   f"text-align: left; text-transform: none; color: {p['muted']}; }}")]
     for day, summary in sorted(lines.items()):
         if not summary.text:
             continue
         loud = summary.level in ("red", "orange", CONFLICT)
         bar = day_bar(summary.level, dark, high_contrast, p["card"]) if summary.level else "transparent"
         shown, said = css_text(_nbsp(summary.short_text if short else summary.text)), css_text(summary.spoken)
-        css.append(f'.fc .fc-col-header-cell[data-date="{day.isoformat()}"] .fc-scrollgrid-sync-inner::after {{ '
+        css.append(f'{cell.format(day.isoformat())} {{ '
                    f'content: "{shown}"; content: "{shown}" / "{said}"; border-left-color: {bar}; '
                    f"border-left-style: {'dashed' if summary.level == CONFLICT else 'solid'}; "
                    f"color: {p['ink'] if loud else p['muted']}; font-weight: {700 if loud else 500}; }}")
@@ -1126,10 +1394,11 @@ def _block_status(block: dict, ctx: ui.Context) -> tuple[readiness.Status, dict[
 
 
 def _fc_block(block: dict, ctx: ui.Context, dark: bool, p: dict, name_calendar: bool = False,
-              short: bool = False) -> dict:
+              short: bool = False, stepped: bool = False) -> dict:
     """A counted block's card. `short` (Month on a phone, a seventh of its width): its marks and count alone
     ("✕ ⚠︎ ▦ 6", plain spaces, so with extra-large text the count wraps under its marks rather than end in "…");
-    its list says the rest."""
+    its list says the rest. `stepped` (the time grid): its words in steps, as a booking's card (block_steps): its
+    line and when, its line, its marks and count."""
     worst, counts, conflict = _block_status(block, ctx)
     pending = sum(1 for e in block["events"] if e["status"] in C.PENDING_STATUSES)
     problems = [chip_phrase(k, counts[k]) for k in (readiness.NO_INSTRUCTOR, readiness.NEEDS) if counts[k]]
@@ -1142,18 +1411,26 @@ def _fc_block(block: dict, ctx: ui.Context, dark: bool, p: dict, name_calendar: 
                                    chip_phrase(CHANGED, changed) if changed else ""] if x)
     if name_calendar:
         title = f"{calendars.label(block['cal'])} · {title}"
+    marks = " ".join(x for x in [*(MARKS[k] for k in (readiness.NO_INSTRUCTOR, readiness.NEEDS) if counts[k]),
+                                 CONFLICT_MARK if conflict else "", f"▦ {len(block['events'])}"] if x)
     if short:
-        title = " ".join(x for x in [*(MARKS[k] for k in (readiness.NO_INSTRUCTOR, readiness.NEEDS) if counts[k]),
-                                     CONFLICT_MARK if conflict else "", f"▦ {len(block['events'])}"] if x)
+        title = marks
+    steps = block_steps(block, title, marks) if stepped and not block.get("all_day") else []
     fmt = "%Y-%m-%d" if block.get("all_day") else "%Y-%m-%dT%H:%M:%S"
     loud = worst.applies and worst.problem
     classes = ["rb-confirmed", f"rb-cal-{block['cal']}", "rb-group", f"rb-st-{worst.key}" if loud else "rb-st-none"]
     if conflict:
         classes.append("rb-conflict")
-    return {"id": block["id"], "title": title, "start": block["start"].strftime(fmt),
-            "end": block["end"].strftime(fmt), "allDay": bool(block.get("all_day")),
-            **_look(worst, block["cal"], dark, p), "classNames": classes,
-            "rank": readiness.RANK[worst.key] if loud else 2.5}
+    if steps:
+        classes += step_classes(block["id"], steps, ui.settings().readable)
+    when = f"{LINE_BREAK}{rules.fmt_range(block['start'], block['end'])}" if steps else ""
+    out = {"id": block["id"], "title": title + when, "start": block["start"].strftime(fmt),
+           "end": block["end"].strftime(fmt), "allDay": bool(block.get("all_day")),
+           **_look(worst, block["cal"], dark, p), "classNames": classes,
+           "rank": readiness.RANK[worst.key] if loud else 2.5}
+    if steps:
+        out["steps"] = steps
+    return out
 
 
 def fix_chips(view: str, records: list[dict], ctx: ui.Context, dark: bool,
@@ -1162,11 +1439,10 @@ def fix_chips(view: str, records: list[dict], ctx: ui.Context, dark: bool,
     its all-day row in the time grid, just under the line that counts them (that line is drawn in the
     calendar's own header, which can't be clicked). It looks like the day's loudest problem, as the
     line's bar does: red when an instructor is missing, orange when people are, else a conflict's dashed
-    edge. Each opens the list of that day's problems, like a counted block. Agenda, a list, already
-    shows every event, so it gets none, and nor does a day gone by (Utah's today, ui.today). In Month on a phone (`phone`), a seventh of its width, it says its mark and
-    count alone ("✕ 3"); its list says the rest."""
-    if view == "Agenda":
-        return [], {}
+    edge. Each opens the list of that day's problems, like a counted block. In Agenda it is the first row of its day,
+    under the day's summary line (_day_lines_css, agenda=True), drawn as a chip in the same look (FIX_LIST_CSS). A day
+    gone by gets none (Utah's today, ui.today; cp3a #35). In Month on a phone (`phone`), a seventh of its width, it
+    says its mark and count alone ("✕ 3"); its list says the rest."""
     today = ui.today(ctx)
     by_day: dict[date, list[dict]] = {}
     for ev in records:
@@ -1191,8 +1467,27 @@ def fix_chips(view: str, records: list[dict], ctx: ui.Context, dark: bool,
         out.append({"id": bid, "title": words, "start": d.isoformat(),
                     "end": (d + timedelta(days=1)).isoformat(), "allDay": True, "backgroundColor": c["fill"],
                     "borderColor": c["border"], "textColor": c["text"],
-                    "classNames": ["rb-daycount"] + (["rb-daycount-conflict"] if kind == CONFLICT else []), "rank": -1})
+                    "classNames": ["rb-daycount", f"rb-fix-{kind}"] + (["rb-daycount-conflict"] if kind == CONFLICT
+                                                                       else []), "rank": -1,
+                    "first": 1})  # Agenda's eventOrder: the first row of its day
     return out, blocks
+
+
+def fix_list_css(dark: bool, high_contrast: bool, p: dict) -> str:
+    """Agenda's "3 to fix" row: its words as a chip in the day's loudest look (red filled, orange filled, a conflict's
+    dashed edge), as in Day and Week, on a row that wraps whole."""
+    css = [".fc .fc-list-event.rb-daycount, .fc .fc-list-event.rb-daycount.rb-daycount-conflict { "
+           "border-width: 0 !important; outline: none; }",
+           ".fc .fc-list-event.rb-daycount .fc-list-event-title a { display: inline-block; padding: .05rem .6rem; "
+           "border-radius: 999px; border-width: 2px; border-style: solid; font-weight: 700; white-space: normal; "
+           "text-decoration: none; }"]
+    for kind in (readiness.NO_INSTRUCTOR, readiness.NEEDS, CONFLICT):
+        c = (theme.conflict_colors(dark, high_contrast) if kind == CONFLICT
+             else theme.status_colors(kind, dark, high_contrast, p["card"], p["ink"]))
+        css.append(f".fc .fc-list-event.rb-fix-{kind} .fc-list-event-title a {{ background: {c['fill']}; "
+                   f"color: {c['text']}; border-color: {c['border']}; "
+                   f"border-style: {'dashed' if kind == CONFLICT else 'solid'}; }}")
+    return "\n".join(css)
 
 
 def _block_heading(block: dict) -> str:
@@ -1420,10 +1715,11 @@ def _spacing_css(view: str, fit: bool = False, scale: float = 1.0) -> str:
     text size, by which a frame wide enough for the whole week (DAY_FIT_REM) grows (the frame's rem is 16px)."""
     roomy = _roomy() and not fit
     css = [f".fc .fc-timegrid-slot {{ height: {FIT_SLOT_EM if fit else SLOT_EM[roomy]}em; }}",
-           # Titles wrap between words, never inside one and never with a hyphen the browser adds; a word
-           # too long for a narrow card ends in "…" (the hover text and Details say it whole).
+           # Titles wrap between words, never inside one and never with a hyphen the browser adds, and never end
+           # in "…": a card in the grid shows the longest of its steps that fits (_steps_css), and one in a "+2
+           # more" list grows to hold its words.
            ".fc-timegrid-event .fc-event-title, .fc-timegrid-event .fc-event-time { white-space: pre-line; "
-           "overflow-wrap: normal; word-break: normal; hyphens: manual; overflow: hidden; text-overflow: ellipsis; }",
+           "overflow-wrap: normal; word-break: normal; hyphens: manual; }",
            # Whole lines only: every line of a card is the same height, and a card shows as many whole lines
            # as fit (at least one), never the top half of the next.
            ".fc-timegrid-event .fc-event-main { overflow: hidden; --rb-lh: calc(.78rem * 1.3 * var(--rb-text, 1)); "
@@ -1577,9 +1873,9 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
         # width: on a phone or with extra-large text their names are one letter ("M"), as in the small month.
         "dayHeaderFormat": ({"weekday": "narrow" if ui.is_phone() or ui.text_scale() >= 1.5 else "short"} if month
                             else {"weekday": "short", "day": "numeric", "omitCommas": True}),
-        # In a week a card's place in the grid already says when it is, so it carries no time (as in Outlook);
-        # Day and Agenda keep the times.
-        "displayEventTime": view in ("Day", "Agenda", "Month"),
+        # The time grid's cards say when in their own words, as their last step (card_steps): a week's card drops it
+        # before its title, as in Outlook. Agenda and Month keep FullCalendar's times.
+        "displayEventTime": view in ("Agenda", "Month"),
         "businessHours": {"daysOfWeek": [1, 2, 3, 4, 5], "startTime": f"{WORK_HOURS[0]:02d}:00",
                           "endTime": f"{WORK_HOURS[1]:02d}:00"},
         "eventDisplay": "block", "dayMaxEvents": 4 if month else 3,
@@ -1588,7 +1884,8 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
         "editable": False, "snapDuration": "00:15:00",
         # Problems first wherever events stack or share a day (rank: red, orange, then the rest); Agenda, a list, in
         # strict time order.
-        "eventOrder": "start,-duration,title" if view == "Agenda" else "rank,start,-duration,title",
+        # Agenda's day starts with its "3 to fix" row (fix_chips: first), then strict time order.
+        "eventOrder": "first,start,-duration,title" if view == "Agenda" else "rank,start,-duration,title",
         # Day has room for several events side by side, a week for two. Past that, the rest are behind a
         # small "+2 more" at the top (a list that opens in place).
         "eventMaxStack": _day_stack(roomy) if view == "Day" else 2, "slotEventOverlap": False,
@@ -1624,11 +1921,35 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
 # Monday, so a Saturday was off to the right. Each calendar, when it is first drawn (a new frame; the same calendar
 # moved by Back, Forward or a rerun keeps its place), opens scrolled so today's column is on screen, as the first
 # column shown when it would otherwise be off it. The hours opened near now already (scrollTime, _options).
+# The hours column then stays put while the week scrolls sideways (AXIS_CSS): the frame's page scrolls, and a sticky
+# cell can't stick to it from inside FullCalendar's own scrollers, so the frame is told how far it has scrolled
+# (--rb-sx, on its root) and the hours move back by that much.
 TODAY_IN_VIEW_JS = """<script>
 (function () {
   var W = window;
   if (W.__rbCalToday) return;
   W.__rbCalToday = true;
+  function keepAxis(d, box) {
+    if (d.__rbAxis === box) return;
+    d.__rbAxis = box;
+    var root = d.documentElement;
+    function set() {
+      // How far the week has scrolled, and (once it has) where the hours column ends: the cards are clipped there,
+      // so they pass out of sight under the hours rather than behind them.
+      var sx = box ? box.scrollLeft : 0, a = d.querySelector('.fc-timegrid-slot-label');
+      root.style.setProperty('--rb-sx', sx + 'px');
+      root.style.setProperty('--rb-cl', (sx > 0 && a ? sx + a.offsetWidth : 0) + 'px');
+    }
+    if (box) (box === d.scrollingElement ? d : box).addEventListener('scroll', set, {passive: true});
+    if (!d.__rbColsStill) {  // the cards' layer never scrolls on its own (a hover text past its edge can't move it)
+      d.__rbColsStill = true;
+      d.addEventListener('scroll', function (e) {
+        var t = e.target;
+        if (t && t.classList && t.classList.contains('fc-timegrid-cols')) { t.scrollLeft = 0; t.scrollTop = 0; }
+      }, true);
+    }
+    set();
+  }
   function scroller(el) {
     for (var e = el.parentElement; e; e = e.parentElement) {
       var s = e.ownerDocument.defaultView.getComputedStyle(e);
@@ -1641,10 +1962,12 @@ TODAY_IN_VIEW_JS = """<script>
     var frames = document.querySelectorAll('.st-key-cal_frame iframe');
     for (var i = 0; i < frames.length; i++) {
       var f = frames[i];
-      if (f.__rbTodayDone) continue;
       var d = null;
-      try { d = f.contentDocument; } catch (e) { f.__rbTodayDone = true; continue; }
+      try { d = f.contentDocument; } catch (e) { continue; }
       if (!d || !d.querySelector('.fc-view')) continue;  // not drawn yet
+      var head = d.querySelector('.fc-timegrid .fc-col-header-cell');
+      keepAxis(d, head ? scroller(head) : null);  // a week that came to fit, or no longer fits, too
+      if (f.__rbTodayDone) continue;
       f.__rbTodayDone = true;
       var col = d.querySelector('.fc-timegrid .fc-col-header-cell.fc-day-today');
       if (!col) continue;  // Month, Agenda, or today isn't in this week
@@ -1662,9 +1985,10 @@ TODAY_IN_VIEW_JS = """<script>
 </script>"""
 
 
-# A time grid card holds as much as fits, in whole words (cp3a #27): the browser can't drop a card's words one at a
-# time by CSS (its title is one line of text FullCalendar draws), so this script, in the page as TODAY_IN_VIEW_JS is,
-# fits each card of the Day, Work week and Week grids (and their all-day row) the moment it is drawn or resized. In
+# A time grid card holds as much as fits, in whole words (cp3a #27). A timed card that steps (rb-cs, card_steps:
+# the container queries of _steps_css draw the longest step that fits) is the CSS's; this script, in the page as
+# TODAY_IN_VIEW_JS is, fits every other card of the Day, Work week and Week grids (their all-day row, a card with no
+# steps) the moment it is drawn or resized. In
 # order it leaves out the card's last line (who, sign-ups, place: its parts from the end), then the time, then the
 # status's second part ("· Conflict" stays in its mark), then the title's last words (an ellipsis after the last
 # word kept), then the status's words (its marks and the title), and a card narrower than its first word shows its
@@ -1763,7 +2087,7 @@ CARD_FIT_JS = r"""<script>
         dpr = d.defaultView.devicePixelRatio || 1;
     for (var i = 0; i < cards.length; i++) {
       var card = cards[i];
-      if (card.classList.contains('fc-event-mirror') || !card.clientWidth) continue;
+      if (card.classList.contains('fc-event-mirror') || card.classList.contains('rb-cs') || !card.clientWidth) continue;
       var t = card.querySelector('.fc-event-title');
       if (!t || t.childNodes.length !== 1 || t.firstChild.nodeType !== 3) continue;
       var now = t.firstChild.data;
@@ -1803,6 +2127,28 @@ CARD_FIT_JS = r"""<script>
   setInterval(look, 400);
 })();
 </script>"""
+
+
+def axis_css(view: str, p: dict) -> str:
+    """The hours column stays put while a week scrolls sideways: TODAY_IN_VIEW_JS tells the frame how far it has
+    scrolled (--rb-sx) and the hours and the corner above them move back by that much, on the card color. The days'
+    cards are clipped where the hours end (--rb-cl: the cards' layer starts there and its table moves back by as much,
+    so every card stays where it was), so a card goes out of sight at the hours' edge and nothing is drawn under them.
+    The all-day row scrolls with its days. (FullCalendar keeps the hours' rows in a layer of their own under the cards;
+    it is opened up here so the hours can sit above them.)"""
+    if view not in WEEKS:
+        return ""
+    return "\n".join([
+        ".fc .fc-timegrid-slots { z-index: auto; }",
+        ".fc .fc-timegrid-slot-label, .fc th.fc-timegrid-axis { position: relative; z-index: 7; "
+        "transform: translateX(var(--rb-sx, 0px)); }",
+        f".fc .fc-timegrid-slot-label, .fc th.fc-timegrid-axis "
+        f"{{ background: {p['card']}; box-shadow: 1px 0 0 {p['grid']}; }}",
+        # The cards' layer ends where the week's own scrolling does (it hides, as the week's scroller does, and is
+        # never scrolled itself: TODAY_IN_VIEW_JS puts it back at once, and it shows no scroll bar).
+        ".fc .fc-timegrid-body .fc-timegrid-cols { left: var(--rb-cl, 0px); right: 0; overflow: auto; "
+        "scrollbar-width: none; }",
+        ".fc .fc-timegrid-body .fc-timegrid-cols > table { margin-left: calc(-1 * var(--rb-cl, 0px)); }"])
 
 
 def calendar_key(view: str, anchor: date, dark: bool, phone: bool, content: str) -> str:
@@ -1964,6 +2310,25 @@ def _one_booking(event_id: str) -> None:
     ui.open_details([event_id], PAGE)
 
 
+def _all_bookings(ids: list[str], heading: str) -> None:
+    """Open in Details: every booking in the block, as a click on a block with nothing to find opens them."""
+    _close_group()
+    ui.open_details([str(i) for i in ids], PAGE, heading)
+
+
+GROUP_FOOTER = "cal_grp_footer"
+# The list's footer stays on screen at the pop-up's bottom however long the list is, as Fill this booking's does
+# (views/fill.py, rb_fill_footer).
+GROUP_FOOTER_CSS = (
+    f'<style>[data-testid="stDialog"] div:has(.st-key-{GROUP_FOOTER}) {{ overflow: visible !important; }}\n'
+    f'[data-testid="stDialog"] div:has(> [role="dialog"]):has(.st-key-{GROUP_FOOTER}) {{ overflow: clip !important; }}\n'
+    f'[data-testid="stDialog"] section[role="dialog"]:has(.st-key-{GROUP_FOOTER}):focus {{ outline: none; }}\n'
+    f'[data-testid="stDialog"] [data-testid="stLayoutWrapper"]:has(> .st-key-{GROUP_FOOTER}) {{ position: sticky; '
+    f"bottom: -2rem; z-index: 10; }}\n"
+    f'[data-testid="stDialog"] .st-key-{GROUP_FOOTER} {{ background: var(--rb-card, #fff); '
+    f"border-top: 1px solid var(--rb-border); padding: .45rem 0 2.3rem 0; margin: .3rem 0 -2rem 0; }}</style>")
+
+
 @st.dialog("Details", width="large", on_dismiss=_close_group)
 def _group_dialog(ctx: ui.Context) -> None:
     group = st.session_state.get(GROUP_KEY)
@@ -1992,6 +2357,17 @@ def _group_dialog(ctx: ui.Context) -> None:
         if need:
             st.markdown(f"**The other {ui.plural(len(others), 'booking')}**")
         ui.event_expanders(others.sort_values(["start", "title"]), ctx, key="calgrp", limit=80)
+    # The list's own buttons, in a footer that stays on screen at the pop-up's bottom (each lesson's Find someone stays
+    # on its row).
+    st.html(GROUP_FOOTER_CSS)
+    with st.container(key=GROUP_FOOTER):
+        with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+            n = len(group["ids"])
+            st.button(f"Open all {n} in Details" if n > 1 else "Open in Details", key="cal_grp_all",
+                      icon=":material/open_in_new:", type="secondary", on_click=_all_bookings,
+                      args=(group["ids"], group["heading"]), help="Every booking in this block, each with its details.")
+            st.button("Close", key="cal_grp_close", icon=":material/close:", type="tertiary", on_click=_close_group,
+                      help="Closes this list.")
 
 
 def show_group(ctx: ui.Context) -> None:
@@ -2147,7 +2523,8 @@ def render(ctx: ui.Context) -> None:
         named = view == "Agenda"
         fc_events = ([_fc_event(ev, ctx, dark, p, view, hours, month=first if view == "Month" else None, phone=phone)
                       for ev in singles]
-                     + [_fc_block(b, ctx, dark, p, named, short=phone and view == "Month") for b in blocks])
+                     + [_fc_block(b, ctx, dark, p, named, short=phone and view == "Month", stepped=grid)
+                        for b in blocks])
         if view == "Agenda":  # strict time order (FullCalendar's eventOrder too)
             fc_events.sort(key=lambda e: (str(e["start"])[:10], not e.get("allDay"), str(e["start"])))
         clickable = {b["id"]: b for b in blocks}
@@ -2156,16 +2533,20 @@ def render(ctx: ui.Context) -> None:
         fc_events += chips
         clickable.update(day_blocks)
         fc_events = drag_events(fc_events, ctx, view)
+        steps_css = _steps_css(fc_events, ui.text_scale())  # takes each card's steps out of what FullCalendar gets
         callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
         callbacks += ["eventChange"] if can_drag(ctx, view) else []
         digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
         # frame_css first: it may start with an @import
         look = (access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view, fit, ui.text_scale()))
                 + _short_css() + "\n" + _daygrid_css(view) + ("\n" + _agenda_css(ui.text_scale()) if view == "Agenda" else "")
-                + "\n" + _bar_css(dark, hc, p) + "\n" + _changed_css(p)
-                + ("\n" + _day_lines_css(day_lines(on_screen, first, last, ctx), p, dark, hc, short=view != "Day")
-                   if grid else "")
-                + "\n" + _peeks_css(singles, ctx, view, p, first, last) + access.FRAME_PHONE_CSS + FILL_CSS)
+                + "\n" + _bar_css(dark, hc, p) + "\n" + _changed_css(p) + "\n" + axis_css(view, p)
+                + ("\n" + _day_lines_css(day_lines(on_screen, first, last, ctx), p, dark, hc,
+                                         short=view in ("Work week", "Week"), agenda=view == "Agenda")
+                   if grid or view == "Agenda" else "")
+                + ("\n" + fix_list_css(dark, hc, p) if view == "Agenda" else "")
+                + "\n" + _peeks_css(singles, ctx, view, p, first, last) + "\n" + steps_css
+                + access.FRAME_PHONE_CSS + FILL_CSS)
         key = calendar_key(view, anchor, dark, phone, digest + ui.wkey(look))
         if lanes:  # Day > Staff lanes: the Team day for the bookings shown, the lessons nobody teaches pinned above
             _staff_lanes(ctx, anchor, ui.in_range(shown, first, last).to_dict("records"),
