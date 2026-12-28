@@ -561,8 +561,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   bookings open Fill this booking ("· In a draft" opens Details). Today's day header is outlined in navy; a week that
   doesn't fit one row starts with today's and folds the earlier days under "Earlier this week" (`_fold_week`,
   `prog_early`; the table boards below `BOARD_FITS_REM`, `board_fold`; Lodge's bars drawn again from today,
-  `_lodge_fold`). On a phone one day at a time, seven day buttons each with that day's worst mark (`prog_wk_day`).
-  Tests: `tests/test_programs_board.py`, `tests/test_programs_people.py`, `tests/test_week_boards.py`.
+  `_lodge_fold`). Rooms by night and the Vehicles board keep 6.5rem a day as a table (`LODGE_CSS`; the days folded
+  leave it, `--rb-days`) and scroll sideways in their frame below that, as on a Monday at 768 px, where nothing folds;
+  drawn as cards they keep none. On a phone one day at a time, seven day buttons each with that day's worst mark
+  (`prog_wk_day`). Tests:
+  `tests/test_programs_board.py`, `tests/test_programs_people.py`, `tests/test_week_boards.py`,
+  `tests/test_lodge_board_width.py`.
 - **Ski section and TV board**: `view_ski` in `views/programs.py` has Audit, Day, Week, Season, Volunteer
   shifts, CE trainings, Calendar and Lesson coverage (short names: one row at 1366 px beside the menu). It opens every
   role on Day, the volunteer team on Volunteer shifts (`programs.ski_first_tab`); `?tab=` still wins. Audit and

@@ -2565,6 +2565,12 @@ _NIGHT_HOUR = 20  # a room's night is who is in it at 8 PM
 LODGE_CSS = """<style>
 .rb-board-wrap.rb-lb-full { max-height:none; }
 .rb-lb-full .rb-board { table-layout:fixed; }
+/* Each night or day across keeps 6.5rem, as the Lodge grid's columns do: narrower than that (768 px on a Monday, with
+   no day before today to fold) the board scrolls sideways in its frame instead of pushing a stay's words past its
+   cell. The days folded before today (board_fold) leave the count, --rb-days. Drawn as cards (a phone, or a frame of
+   36rem or less: ui's week_board), it keeps no width. */
+@container rb-bd (min-width: 36.01rem) { .rb-lb-full .rb-board { min-width:calc(6.5rem + var(--rb-days, 7) * 6.5rem); } }
+@media (max-width: 640px) { .rb-lb-full .rb-board { min-width:0; } }
 .rb-lb-full .rb-board thead th:first-child { width:6.5rem; }
 .rb-lb-full .rb-board td, .rb-lb-full .rb-board thead th { padding-left:.25rem; padding-right:.25rem; }
 .rb-lb-full .rb-board tbody th { padding-left:.4rem; padding-right:.25rem; }
@@ -3619,7 +3625,8 @@ def _board_fold_parts(days: list[date], today: date, key: str, box: str) -> None
                   icon=":material/expand_less:" if shown else ":material/expand_more:")
         css.append(f".st-key-{k} {{ display: none !important; }}")
         hide = ("" if shown else f" {scope} .rb-board thead th:nth-child(-n+{t + 1}):not(:first-child), "
-                f"{scope} .rb-board tbody tr:not(.rb-section) > td:nth-child(-n+{t + 1}) {{ display: none !important; }}")
+                f"{scope} .rb-board tbody tr:not(.rb-section) > td:nth-child(-n+{t + 1}) {{ display: none !important; }}"
+                f" {scope} .rb-board {{ --rb-days: {len(days) - t}; }}")  # the days left, for LODGE_CSS's least width
         css.append(f"@container (max-width: {BOARD_FITS_REM.get(key, 56)}rem) {{ .st-key-{k} {{ display: block "
                    f"!important; }}{hide} }}")
     st.html("<style>" + "\n".join(css) + "</style>")
