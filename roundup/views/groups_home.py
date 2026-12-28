@@ -3,23 +3,28 @@
 From the top: the title with Help (home._toolbar), one count line ("Groups today: 5 groups · 3 holds to follow up, the
 first tomorrow"), each count opening its bookings in Details; then the groups table, one row per group on site that
 day (its name opening its bookings, its head count, what it does that day with each booking's time and program, its
-rooms and any lodge stay, and whether it is confirmed, solid, or on hold, requested or an estimate, striped, with
-Follow up); then Holds to follow up (todo.on_hold: bookings on hold or requested over the next todo.HOLD_DAYS days,
-soonest first), a link to Open times for groups on Sales, this week's conflicts on group bookings, and To do (open:
-for Group reservations it is the work list). On a phone the table's rows are cards.
+rooms and any lodge stay (named from the Big Picture plan where it plans one group that night, with its head count),
+and whether it is confirmed, solid, or on hold, requested or an estimate, striped, with Follow up); then Holds to
+follow up (todo.on_hold: bookings on hold or requested over the next todo.HOLD_DAYS days, most urgent first by
+holds.order, each in holds.words, "◐ On hold 12 days · starts in 10 days", with its next step in words), a link to
+Open times for groups on Sales, this week's conflicts on group bookings, and To do (open: for Group reservations it
+is the work list). On a phone the table's rows are cards. Groups & holds on Program schedules
+(views/groups_board.py) draws each day of its week with group_rows and table_html, so a column changes here, for
+both.
 
 Never a contact, a price or a participant's name: head counts only.
 """
 from __future__ import annotations
 
 import html
+import re
 from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import groupsplan, icons, readiness, rules, todo, ui
+from .. import groupsplan, holds as holds_mod, icons, readiness, rules, todo, ui
 from . import home
 
 PAGE = home.PAGE
@@ -29,7 +34,7 @@ HOLDS_BOX = "rb_hold_groups_holds"
 WARN = "\u26a0\ufe0e"
 HALF = "\u25d0"  # ◐: on hold, requested or an estimate (with a striped edge), never a color alone
 HELD = {"hold": "On hold", "request": "Requested", "estimate": "Estimate only"}
-COLUMNS = ("Group", "People", "Today", "Rooms and stay", "Status")
+COLUMNS = ("Group", "People", "Today", "Rooms and stay", "Status")  # "Today" names the day shown (columns())
 
 # No "<" anywhere in it (Streamlit drops a style block that has one).
 CSS = """
@@ -61,7 +66,9 @@ button.rb-gh-go { background:none; border:0; margin:.2rem 0 0 0; padding:0; font
   text-decoration:underline; text-underline-offset:.15em; cursor:pointer; display:block; }
 button.rb-gh-name { background:none; border:0; margin:0; padding:0; font:inherit; font-weight:700; color:var(--rb-link);
   text-align:left; text-decoration:underline; text-underline-offset:.15em; cursor:pointer; white-space:normal; }
-p.rb-gh-hold { margin:0; color:var(--rb-ink); }
+p.rb-gh-hold { margin:0 0 .45rem 0; color:var(--rb-ink); }
+p.rb-gh-hold .rb-gh-what { display:block; margin:.15rem 0 0 0; }
+p.rb-gh-hold .rb-gh-step { display:block; color:var(--rb-muted); font-size:.88rem; }
 .st-key-rb_hold_groups_counts [data-testid="stBaseButton-tertiary"] { padding:.25rem .2rem !important; }
 """
 
@@ -103,11 +110,62 @@ def _when(ev, day: date) -> str:
 
 
 def starts_words(first: date, today: date) -> str:
-    """'starts today', 'starts tomorrow', 'starts in 4 days' (counted from today), 'started Mon Dec 14'."""
-    n = (first - today).days
-    if n < 0:
-        return f"started {first:%a %b} {first.day}"
-    return "starts today" if n == 0 else "starts tomorrow" if n == 1 else f"starts in {n} days"
+    """'starts today', 'starts tomorrow', 'starts in 4 days' (counted from today), 'started Mon Dec 14': holds'."""
+    return holds_mod.starts_words(first, today)
+
+
+def columns(day: date, today: date) -> tuple[str, ...]:
+    """The table's columns. The third names the day shown: "Today", "Tomorrow", else its weekday ("Wed"), so a week
+    of tables on Groups & holds never heads Monday's plan "Today"."""
+    third = "Today" if day == today else "Tomorrow" if day == today + timedelta(days=1) else f"{day:%a}"
+    return (COLUMNS[0], COLUMNS[1], third, *COLUMNS[3:])
+
+
+def _stay_parts(stay, plan) -> tuple[str, str]:
+    """(the group a lodge stay is for, its head count) from programs.stay_words (Lodge's one wording: the group named
+    from the Big Picture plan where it plans exactly one group that night, "Sample Ski Club · 5 guests"), or ("", "")
+    when it names no group ("Program stay · 5 guests", "Guest") or isn't there."""
+    try:
+        from . import programs
+    except ImportError:
+        return "", ""
+    stay_words = getattr(programs, "stay_words", None)
+    if stay_words is None:
+        return "", ""
+    try:
+        got = stay_words(stay, plan)
+    except Exception:  # noqa: BLE001 - a stay the wording can't read keeps today's words
+        return "", ""
+    plain = html.unescape(re.sub(r"<[^>]+>", " ", str(got or ""))).replace(ui.NBSP, " ")
+    plain = re.sub(r"^\s*(?:◐\s*)?(?:On hold|Requested)\s*[·:-]?\s*", "", " ".join(plain.split()))
+    parts = [x.strip() for x in plain.split("·") if x.strip()]
+    if not parts or parts[0].lower() in ("program stay", "guest", "guests", "lodge stay"):
+        return "", ""
+    guests = next((re.sub(r"\D", "", x) for x in parts[1:] if re.search(r"\d+\s+guests?\b", x)), "")
+    return parts[0], guests
+
+
+def _stays_by_group(stays: pd.DataFrame, plan) -> list[tuple[str, dict]]:
+    """Each lodge stay that day with the group it is for: from programs.stay_words when the plan names one group,
+    else the stay's own title (today's match, groupsplan.same_group)."""
+    out = []
+    for s in stays.to_dict("records") if not stays.empty else []:
+        name, guests = _stay_parts(s, plan)
+        out.append((name, {**s, "_guests": guests}))
+    return out
+
+
+def _stay_text(mine: list[dict]) -> str:
+    """'Lodge · 3 rooms · 2 nights', with the guests when the plan's wording counted them ('· 5 guests')."""
+    if not mine:
+        return ""
+    n_rooms = len({r for s in mine for r in (s.get("rooms") or [])}) or len(mine)
+    first = min(pd.Timestamp(s["start"]).normalize() for s in mine)
+    last = max(pd.Timestamp(s["end"]).normalize() for s in mine)
+    nights = max(1, (last - first).days)
+    guests = sum(int(s["_guests"]) for s in mine if str(s.get("_guests") or "").isdigit())
+    return (f"Lodge · {ui.plural(n_rooms, 'room')} · {ui.plural(nights, 'night')}"
+            + (f" · {ui.plural(guests, 'guest')}" if guests else ""))
 
 
 def group_rows(ctx: ui.Context, day: date) -> list[dict]:
@@ -118,49 +176,68 @@ def group_rows(ctx: ui.Context, day: date) -> list[dict]:
     events = ctx.events
     live = rules.active(ui.on_day(events, day))
     groups = live[live["event_type"].isin(C.GROUP_EVENT_TYPES)] if not live.empty else live
-    if groups.empty:
+    stays = _stays_by_group(groupsplan.lodge_stays(ui.on_day(events, day), program_only=False),
+                            getattr(ctx.snap, "big_picture", None))
+    named = [(n, s) for n, s in stays if n]
+    if groups.empty and not named:
         return []
-    stays = groupsplan.lodge_stays(ui.on_day(events, day), program_only=False)
     rows: dict[str, dict] = {}
-    for ev in groups.sort_values(["start", "title"]).to_dict("records"):
+    for ev in groups.sort_values(["start", "title"]).to_dict("records") if not groups.empty else []:
         name = group_of(ev)
         row = rows.setdefault(name, {"name": name, "evs": []})
         row["evs"].append(ev)
     out = []
     order = {"estimate": 0, "request": 1, "hold": 2}
+    used: set[str] = set()
     for name, row in rows.items():
         evs = row["evs"]
         rooms = list(dict.fromkeys(r for e in evs for r in (e.get("rooms") or [])))
-        mine = stays[stays.apply(lambda s: groupsplan.same_group(name, s["title"]), axis=1)] if not stays.empty \
-            else stays
-        stay = ""
-        if not mine.empty:
-            n_rooms = len({r for rs in mine["rooms"] for r in rs}) or len(mine)
-            nights = max(1, (mine["end"].max().normalize() - mine["start"].min().normalize()).days)
-            stay = f"Lodge · {ui.plural(n_rooms, 'room')} · {ui.plural(nights, 'night')}"
+        mine = [s for n, s in stays if groupsplan.same_group(name, n or str(s.get("title") or ""))]
+        used |= {s["event_id"] for s in mine}
         held = [str(e.get("status")) for e in evs if str(e.get("status")) in order]
         status = min(held, key=lambda s: order[s]) if held else "confirmed"
-        out.append({"name": name, "ids": [e["event_id"] for e in evs], "people": _people(evs),
-                    "today": [(_when(e, day), program_of(e)) for e in evs], "rooms": rooms, "stay": stay,
-                    "status": status, "first": min(pd.Timestamp(e["start"]).date() for e in evs)})
+        first_held = next((e for e in evs if str(e.get("status")) == status), None)
+        people_ = _people(evs) or next((s["_guests"] for s in mine if s.get("_guests")), "")
+        out.append({"name": name, "ids": [e["event_id"] for e in evs], "people": people_,
+                    "today": [(_when(e, day), program_of(e)) for e in evs], "rooms": rooms,
+                    "stay": _stay_text(mine), "status": status, "held": first_held,
+                    "first": min(pd.Timestamp(e["start"]).date() for e in evs)})
+    # A group at the lodge with nothing else booked that day: its own row, named from the plan (never a guest).
+    lodged: dict[str, list[dict]] = {}
+    for name, s in named:
+        if s["event_id"] not in used:
+            lodged.setdefault(name, []).append(s)
+    for name, mine in lodged.items():
+        held = [str(s.get("status")) for s in mine if str(s.get("status")) in order]
+        status = min(held, key=lambda s: order[s]) if held else "confirmed"
+        out.append({"name": name, "ids": [s["event_id"] for s in mine],
+                    "people": next((s["_guests"] for s in mine if s.get("_guests")), ""),
+                    "today": [("All day", "Lodge stay")], "rooms": [], "stay": _stay_text(mine),
+                    "status": status, "held": next((s for s in mine if str(s.get("status")) == status), None),
+                    "first": min(pd.Timestamp(s["start"]).date() for s in mine)})
     return out
 
 
 def status_html(row: dict, today: date, heading: str) -> str:
-    """'Confirmed' in a solid border (no ✓: ✓ means Ready only, D2a), or '◐ On hold · starts in 2 days' in a striped
-    one with Follow up."""
+    """'Confirmed' in a solid border (no ✓: ✓ means Ready only, D2a), or '◐ On hold 12 days · starts in 2 days' in a
+    striped one with Follow up: a hold or request in holds.words, as the holds list and Groups & holds say it."""
     if row["status"] == "confirmed":
         return "<span class='rb-gh-st rb-gh-ok'>Confirmed</span>"
-    words = HELD[row["status"]]
-    tail = "" if row["status"] == "estimate" else f" · {starts_words(row['first'], today)}"
+    held = row.get("held")
+    if row["status"] != "estimate" and held is not None:
+        said = holds_mod.words(hold_row(held, today), today).removeprefix(HALF).strip()
+    else:
+        tail = "" if row["status"] == "estimate" else f" · {starts_words(row['first'], today)}"
+        said = HELD[row["status"]] + tail
     return (f"<span class='rb-gh-st rb-gh-held'><span aria-hidden='true'>{HALF}</span>"
-            f"{html.escape(ui.keep_together(words + tail))}</span>"
+            f"{html.escape(ui.keep_together(said))}</span>"
             f"<button type='button' class='rb-gh-go'{ui.open_attr(row['ids'], heading)}>Follow up</button>")
 
 
 def table_html(rows: list[dict], day: date, today: date) -> str:
     """The groups as an HTML table that wraps (an rb-board: on a phone each row is a card)."""
     label = f"Groups on {day:%A, %B} {day.day}"
+    heads = columns(day, today)
     body = []
     for r in rows:
         heading = f"{r['name']} · {day:%a %b} {day.day}"
@@ -171,27 +248,56 @@ def table_html(rows: list[dict], day: date, today: date) -> str:
         place = "".join(f"<span class='rb-gh-line'>{x}</span>" for x in (rooms, html.escape(r["stay"])) if x) \
             or "<span class='rb-muted'>None</span>"
         people = html.escape(r["people"]) if r["people"] else "<span class='rb-muted'>Not given</span>"
-        cells = [("People", people), ("Today", plan), ("Rooms and stay", place),
-                 ("Status", status_html(r, today, heading))]
+        cells = [(heads[1], people), (heads[2], plan), (heads[3], place),
+                 (heads[4], status_html(r, today, heading))]
         body.append(f"<tr><th scope='row' class='rb-name'><button type='button' class='rb-gh-name'{attr}>"
                     f"{html.escape(r['name'])}</button></th>"
                     + "".join(f"<td data-label='{k}'>{v}</td>" for k, v in cells) + "</tr>")
     return (f"<div class='rb-gh-box'><div class='rb-board-wrap rb-gh' role='region' aria-label=\"{html.escape(label)}\""
             " tabindex='0'>"
             f"<table class='rb-board'><caption class='rb-sr'>{html.escape(label)}</caption><thead><tr>"
-            + "".join(f"<th scope='col'>{h}</th>" for h in COLUMNS)
+            + "".join(f"<th scope='col'>{h}</th>" for h in heads)
             + f"</tr></thead><tbody>{''.join(body)}</tbody></table></div></div>")
 
 
 def holds(ctx: ui.Context, day: date) -> pd.DataFrame:
-    """Bookings on hold or requested from `day` through the next todo.HOLD_DAYS days, soonest first (To do's)."""
-    return todo.on_hold(ctx.events, day)
+    """Bookings on hold or requested from `day` through the next todo.HOLD_DAYS days (To do's window), most urgent
+    first (holds.order, as Groups & holds' Holds tab lists them)."""
+    found = todo.on_hold(ctx.events, day)
+    if found.empty:
+        return found
+    today = ui.today(ctx)
+    ranked = holds_mod.order(holds_mod.rows(found, min(day, today), window=(day - today).days + todo.HOLD_DAYS))
+    place = {r["event_id"]: i for i, r in enumerate(ranked)}
+    return found.assign(_rank=found["event_id"].map(place).fillna(len(place))).sort_values(
+        ["_rank", "start"], kind="stable").drop(columns="_rank")
+
+
+def hold_row(ev, today: date) -> dict:
+    """The booking as holds.rows gives it (its words, its next step), counted from today."""
+    first = pd.Timestamp(ev["start"]).date()
+    frame = pd.DataFrame([ev])
+    got = holds_mod.rows(frame, today, window=max(0, (first - today).days) + 1)
+    if got:
+        return got[0]
+    since, since_from = holds_mod.held_since(ev)
+    return {"day": first, "days_to": (first - today).days, "status": str(ev.get("status") or "hold"),
+            "since": since, "since_from": since_from,
+            "days_held": (today - since).days if since is not None and since <= today else None,
+            "next_step": holds_mod.next_step(ev)}
 
 
 def hold_words(ev, today: date) -> str:
-    """'Sample Scout Troop · Mon Dec 21 · starts in 5 days'."""
-    first = pd.Timestamp(ev["start"]).date()
-    return f"{group_of(ev)} · {first:%a %b} {first.day} · {starts_words(first, today)}"
+    """'◐ On hold 12 days · starts in 10 days' (holds.words: how long it has stood, then how soon it starts), the
+    same words as Groups & holds' Holds tab."""
+    return holds_mod.words(hold_row(ev, today), today)
+
+
+def hold_what(ev) -> str:
+    """'Sample Scout Troop · Mon Dec 21, 12:45 PM': whose booking and when."""
+    first = pd.Timestamp(ev["start"])
+    when = f"{first:%a %b} {first.day}" + ("" if bool(ev.get("all_day")) else f", {rules.fmt_time(first)}")
+    return f"{group_of(ev)} · {when}"
 
 
 def count_parts(ctx: ui.Context, day: date, rows: list[dict], held: pd.DataFrame) -> list[dict]:
@@ -204,7 +310,7 @@ def count_parts(ctx: ui.Context, day: date, rows: list[dict], held: pd.DataFrame
     n = len(held)
     words = f"{n} {'hold' if n == 1 else 'holds'} to follow up"
     if n:
-        first = pd.Timestamp(held.iloc[0]["start"]).date()
+        first = pd.Timestamp(held["start"].min()).date()
         when = ("today" if first == today else "tomorrow" if first == today + timedelta(days=1)
                 else f"{first:%a %b} {first.day}")
         words += f", the first {when}" if n > 1 else f", {when}"
@@ -237,10 +343,13 @@ def _holds(ctx: ui.Context, held: pd.DataFrame) -> None:
         for ev in held.to_dict("records"):
             key = "groups-hold-" + ui.wkey(ev["event_id"])
             with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"rb_{key}"):
-                word = HELD.get(str(ev.get("status")), "On hold")
+                row = hold_row(ev, today)
+                said = holds_mod.words(row, today).removeprefix(HALF).strip()
                 st.markdown(f"<p class='rb-gh-hold'><span class='rb-gh-st rb-gh-held'><span aria-hidden='true'>"
-                            f"{HALF}</span>{html.escape(word)}</span> {html.escape(ui.keep_together(hold_words(ev, today)))}"
-                            "</p>", unsafe_allow_html=True, width="stretch")
+                            f"{HALF}</span>{html.escape(ui.keep_together(said))}</span>"
+                            f"<span class='rb-gh-what'>{html.escape(ui.keep_together(hold_what(ev)))}</span>"
+                            f"<span class='rb-gh-step'>{html.escape(row['next_step'])}.</span></p>",
+                            unsafe_allow_html=True, width="stretch")
                 st.button("Follow up", key=key, type="tertiary", icon=":material/open_in_new:",
                           on_click=ui.open_details, args=([ev["event_id"]], PAGE, group_of(ev)))
                 ui.name_button(key, f"Follow up: {group_of(ev)}")

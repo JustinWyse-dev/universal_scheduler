@@ -21,12 +21,13 @@ this booking on When, views/edit.py). Fine as booked records what it did before 
 that may only clear, is a review "not a problem" with that reason. A review that saw the hit otherwise (other
 bookings, times or numbers) no longer stands: "Changed since it was reviewed", and it counts again. A hit left only
 because a published move hasn't reached a copy of the booking in another system is in hand (fixes.mark_waiting).
-Who may press what is narrow, and decided in roundup/rulesettings.py. The Rules tab changes the rules themselves:
-each reads as a sentence with a box where its number goes ("Flag hourly staff booked more than [41] hours in a
-week."; catalog.sentence), says who changes it, what a new number would flag this week before it's saved
-(rulesettings.preview), and has Reset to NAC's number. Holds & requests follows the dates too. Does it match? left
-for each program's page on Program schedules; a line under the tabs says so. Print for the meeting (?print=1) lists
-My programs' conflicts one to a line, for the browser's own print.
+Who may press what is narrow, and decided in roundup/rulesettings.py. Two tabs, Conflicts and Rules. The Rules tab
+changes the rules themselves: each reads as a sentence with a box where its number goes ("Flag hourly staff booked
+more than [41] hours in a week."; catalog.sentence), says who changes it, what a new number would flag this week
+before it's saved (rulesettings.preview), and has Reset to NAC's number. Does it match? left for each program's page
+on Program schedules, and holds and requests for Program schedules' Groups & holds board (views/groups_board.py):
+a quiet line under the tabs says each, to the roles that used it here (_match_moved, HOLDS_LINK). Print for the
+meeting (?print=1) lists My programs' conflicts one to a line, for the browser's own print.
 
 Every change goes through the store (rights checked, kept in the change log). Nothing here writes to Outlook or
 Salesforce: a fix is a Roundup draft until someone publishes it.
@@ -49,6 +50,10 @@ PAGE = "conflicts"
 # Typographic marks, drawn as text (never emoji): a conflict, a check, settled, someone has it in hand.
 WARN, INFO, OK, HALF = "⚠︎", "ⓘ", "✔︎", "◐"
 NOTES = "Everyone who uses Roundup sees notes. Never write health or personal reasons."
+# Holds and requests moved to Groups & holds (Program schedules, the Groups & Military calendar, its Holds tab): the
+# roles that follow holds get one quiet line linking there.
+HOLDS_LINK = "Holds and requests are on Program schedules, Groups & Military, Holds."
+HOLDS_ROLES = ("Group reservations", "Lodge & operations", "Leadership")
 DAYS = 14           # Next 14 days: what the page opens on, the menu's count (ui.CONFLICT_DAYS) and Home's
 ROWS = 25           # rows drawn at first; "Show 25 more" adds as many again
 CARDS = ROWS        # the old name
@@ -1563,11 +1568,12 @@ def _rules_tab(ctx: ui.Context) -> None:
 # ---------------------------------------------------------------------------
 # The other tabs
 # ---------------------------------------------------------------------------
-def _pending(ctx: ui.Context, first, last, estimates: bool = False) -> pd.DataFrame:
-    """Holds, requests and drafts (and, if asked, Salesforce group estimates) in the range, each booking once."""
-    ev = ctx.fold_ski(ui.in_range(ctx.events, first, last))
-    wanted = [s for s in C.PENDING_STATUSES if estimates or s != "estimate"]
-    return ev[ev["status"].isin(wanted)].sort_values("start")
+def _holds_link(ctx: ui.Context) -> None:
+    """For the roles that follow holds: where holds and requests are now (Groups & holds' Holds tab)."""
+    if ctx.view.role not in HOLDS_ROLES or ui.PAGES.get("programs") is None:
+        return
+    st.page_link(ui.PAGES["programs"], label=HOLDS_LINK, icon=":material/arrow_forward:",
+                 query_params={"cal": "groups", "tab": "holds"})
 
 
 
@@ -1705,16 +1711,14 @@ def render(ctx: ui.Context) -> None:
     with st.container(key="rb_bluf"):
         _bottom(items, words, ctx)
 
-    pending = _pending(ctx, first, last, st.session_state.get("conf_estimates", False))
+    # Two tabs (Waves 18 and 20): Does it match? is on each program's page, holds on Groups & holds.
     n_rules = len(rulesettings.overrides(ctx.plans))
-    tabs = st.tabs(["Conflicts", f"Rules ({n_rules} changed)" if n_rules else "Rules",
-                    f"Holds & requests ({len(pending)})" if len(pending) else "Holds & requests"])
+    tabs = st.tabs(["Conflicts", f"Rules ({n_rules} changed)" if n_rules else "Rules"])
     with tabs[0]:
+        _holds_link(ctx)
         _conflicts_tab(ctx, items, first, last, words)
     with tabs[1]:
         _rules_tab(ctx)
-    with tabs[2]:
-        _holds_tab(ctx, pending)
     _match_moved(ctx)
     ui.board_clicks(PAGE)  # once: a booking on the strip, or a person's day in the Assign pop-up, opens Details
     ui.show_details(ctx, PAGE)  # the one pop-up: Details, Fill this booking or Change this booking
@@ -1763,23 +1767,3 @@ def _conflicts_tab(ctx: ui.Context, items: list[dict], first: date, last: date, 
         if open_key is not None:
             with st.container(border=True, key="rb_conf_pane"):
                 hit_pane(ctx, by_key[open_key], page=PAGE, key="cp")
-
-
-def _holds_tab(ctx: ui.Context, pending: pd.DataFrame) -> None:
-    st.toggle("Include Salesforce group estimates", key="conf_estimates",
-              help="Future group opportunities from Salesforce (estimated from group size × days), not bookings.")
-    if pending.empty:
-        st.info("No holds, requests or drafts in these dates.")
-        return
-    st.caption("Booking priority: 1 sessions · 2 camps, community, overnight and adventure groups · "
-               "3 day groups · 4 individual lessons.")
-    table = pd.DataFrame({
-        "Status": pending["status"].map(ui.status_text),
-        "When": pending.apply(ui.when_text, axis=1),
-        "Title": pending["title"], "Department": pending["department"],
-        "Priority": pending.apply(lambda e: rules.booking_priority(e) or "", axis=1).astype(str),
-        "Source": pending.apply(ui.source_label, axis=1), "Link": pending["web_link"],
-    })
-    ui.event_table(table, pending["event_id"], "pending", PAGE, headings=pending["title"],
-                   column_config={"Link": st.column_config.LinkColumn("Link", display_text="Open")})
-    ui.downloads(pending, ctx, "pending", key="pending")
