@@ -259,7 +259,7 @@ def test_free_state_words_put_outside_usual_hours_last():
     assert list(ordered["staff_id"]) == ["c", "b", "a"]
     assert [page.free_state(p) for p in ordered.to_dict("records")] == list(page.FREE_STATE)
     assert page.nothing_words("IC", pd.Timestamp("2026-12-16 09:00"), pd.Timestamp("2026-12-16 10:15")) == \
-        "Nothing in Indoor Climbing (IC) needs anyone 9:00 AM to 10:15 AM."
+        "Nothing in Indoor Climbing needs anyone 9:00 AM to 10:15 AM."  # the program in full, never its code
     assert page.next_words({"start": pd.Timestamp("2026-12-30 14:15")}, date(2026, 12, 16)) == "Next: Wed Dec 30, 2:15 PM"
 
 

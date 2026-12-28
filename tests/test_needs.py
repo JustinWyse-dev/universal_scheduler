@@ -364,7 +364,7 @@ def test_whos_free_offers_my_programs_first_each_with_its_own_time_blocks():
     assert "EAL" not in options  # a department's only program isn't listed twice
     assert needs.program_choices([])[1] == 0 and needs.program_choices(["Volunteers"])[1] == 0
     assert [needs.program_label(o) for o in ("AR", "Equestrian", needs.ANY_PROGRAM)] == [
-        f"{C.PROGRAMS['AR']['name']} (AR)", "Equestrian", "Any program"]
+        C.PROGRAMS["AR"]["name"], "Equestrian", "Any program"]  # a program in full, never its code
 
     def labels(choice):
         return [b["label"] for b in needs.time_blocks(choice)]

@@ -528,8 +528,9 @@ def review_rows(ctx: ui.Context, event_ids: list[str]) -> list[dict]:
     """Assign all's review: one pick per shift that still needs someone and has a best fit, judged together (the
     rules over those weeks with every pick before it in, planning.Trial), so two picks that clash say so. Each
     shift's own best fit, unless an earlier row of the review already has that person at the same time: then the
-    next in the one order (fixes.rank_people) who isn't. Each row: {"event_id", "ev", "asg", "who", "new" (the hits
-    it adds), "conflict", "breaks"}."""
+    next in the one order (fixes.rank_people) who isn't. Each row: {"event_id", "ev", "asg", "who", "why" (why this
+    person is the one used, in the ranking's words, fixes.why_line), "new" (the hits it adds), "conflict",
+    "breaks"}."""
     evs = [ctx.by_id[e] for e in event_ids if e in ctx.by_id]
     chosen: list[dict] = []
     for ev in evs:
@@ -540,14 +541,19 @@ def review_rows(ctx: ui.Context, event_ids: list[str]) -> list[dict]:
             continue
         _, _, person, instead, _ = found
         sid = str(person["staff_id"])
+        why = fit_why(person)
         if any(c["asg"]["value"] == sid and _overlaps(c["ev"], ev) for c in chosen):
             ranked = fixes.rank_people(ev, ctx.snap.events, ctx.snap.staff, ctx.plans, instead_of=instead,
                                        mine=ctx.view.programs, ski=skicover.inputs(ctx.snap))
-            sid = next((str(p["staff_id"]) for p in ranked if not any(
-                c["asg"]["value"] == str(p["staff_id"]) and _overlaps(c["ev"], ev) for c in chosen)), "")
-            if not sid:
+            nxt = next((p for p in ranked if not any(
+                c["asg"]["value"] == str(p["staff_id"]) and _overlaps(c["ev"], ev) for c in chosen)), None)
+            if nxt is None:
                 continue
-        chosen.append({"event_id": str(ev["event_id"]), "ev": ev, "who": ui.name_or_someone(ctx, sid),
+            first = ui.name_or_someone(ctx, sid)
+            sid = str(nxt["staff_id"])
+            why = " · ".join(x for x in (fit_why(nxt), f"next in the order: {first} is on another of these "
+                                                        "shifts then") if x)
+        chosen.append({"event_id": str(ev["event_id"]), "ev": ev, "who": ui.name_or_someone(ctx, sid), "why": why,
                        "asg": {"event_id": str(ev["event_id"]), "kind": "staff", "value": sid,
                                "replaces": instead or ""}})
     if not chosen:
@@ -584,10 +590,20 @@ def _program(ev) -> str:
     return readiness.named_title(ev).split(" · ")[0]
 
 
+def fit_why(person: dict) -> str:
+    """Why someone is the best fit, in a few words from the ranking (fixes.rank_people's own 'why', else
+    fixes.why_line): 'Instructor · Level 3 · at work and free · 12 of 40 hours this week'."""
+    return str(person.get("why") or "") or fixes.why_line(person)
+
+
 def review_line(r: dict) -> str:
-    """'Wren G. on Archery, Mon Dec 28, 10:30 AM · breaks nothing', or '⚠︎ Breaks: Double-booked' (a conflict: saved as
-    a draft) / 'ⓘ To check: Weekly hours'."""
+    """'Wren G. on Archery, Mon Dec 28, 10:30 AM · Instructor · Level 3 · at work and free · 12 of 40 hours this week
+    · breaks nothing': who, where, why they are the one used (r["why"], fixes.why_line; the next in the order says
+    why the best fit wasn't), then '⚠︎ Breaks: Double-booked' (a conflict: saved as a draft) / 'ⓘ To check: Weekly
+    hours'."""
     head = f"{r['who']} on {_program(r['ev'])}, {_short_when(r['ev'])}"
+    if r.get("why"):
+        head = f"{head} · {r['why']}"
     if r["new"] is None or r["new"].empty:
         return f"{head} · breaks nothing"
     conflicts = [str(v["rule"]) for v in r["new"].to_dict("records") if v["severity"] == "conflict"]

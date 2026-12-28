@@ -339,9 +339,9 @@ def program_choices(mine: list[str] | None = None) -> tuple[list[str], int]:
 
 
 def program_label(choice: str) -> str:
-    """'Archery (AR)' for a program, the department's own name for a department."""
+    """'Archery' for a program (its name in full, never its code), the department's own name for a department."""
     if choice in C.PROGRAMS:
-        return f"{C.PROGRAMS[choice]['name']} ({choice})"
+        return str(C.PROGRAMS[choice]["name"])
     return choice if choice in C.DEPARTMENTS else ANY_PROGRAM
 
 
@@ -474,7 +474,8 @@ def fit_key(p: dict, *, lesson: bool, mine=(), home: str = "") -> tuple:
 
 
 def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp,
-                code: str = "", plans=None, *, buffers: tuple[int, int] = (0, 0)) -> pd.DataFrame:
+                code: str = "", plans=None, *, buffers: tuple[int, int] = (0, 0), lesson: bool = False,
+                levels: dict | None = None) -> pd.DataFrame:
     """Qualified people who could take start–end without breaking a staff rule.
 
     People already at work (on a shift that covers the time) come first: asking them costs no extra
@@ -488,6 +489,10 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
     `buffers`: the booking's own setup and takedown minutes (buffer_before_min, buffer_after_min), so someone
     whose other booking runs into its setup is not free for it, as the staff double-booking rule sees it
     (fixes.rank_people asks for a booking; a time block has none).
+
+    `lesson`: in the best fit's order (fit_key; owner, Dec 23, 2026), as Open needs' Who's free lists them:
+    instructors first, by their level on file (`levels`: staff id -> level, planning.levels), highest first, then the
+    program's other staff, interns last; rank_key inside each. Without it, rank_key's order alone.
     """
     if staff is None or staff.empty:
         return pd.DataFrame(columns=FREE_COLUMNS)
@@ -533,5 +538,10 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
     out = pd.DataFrame(rows, columns=FREE_COLUMNS)
     if out.empty:
         return out
-    order = sorted(range(len(rows)), key=lambda i: rank_key(rows[i]))  # the one order (rank_key)
+    if lesson:  # the best fit's order: who teaches it best first, interns last (fit_key)
+        lv = levels or {}
+        order = sorted(range(len(rows)), key=lambda i: fit_key(
+            {**rows[i], "level": lv.get(str(rows[i]["staff_id"]), "")}, lesson=True))
+    else:
+        order = sorted(range(len(rows)), key=lambda i: rank_key(rows[i]))  # the one order (rank_key)
     return out.iloc[order].reset_index(drop=True)

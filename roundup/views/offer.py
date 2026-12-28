@@ -22,12 +22,13 @@ Words stay plain: "Pick it up", "No thanks", "Taken", "Filled". No reason is ask
 """
 from __future__ import annotations
 
+import contextlib
 import html
 
 import pandas as pd
 import streamlit as st
 
-from .. import away, icons, offers, planning, rules, signoffs, skicover, ui
+from .. import away, icons, offers, planning, rules, signoffs, skicover, ui, words as words_mod
 from .. import store as rstore
 from . import answer
 
@@ -56,6 +57,37 @@ def _name(ctx: ui.Context, staff_id: str) -> str:
     if staff_id in ctx.volunteer_ids and not ctx.volunteer_names_ok:
         return "a volunteer"
     return ui.name_or_someone(ctx, staff_id)
+
+
+def _title(ctx: ui.Context | None, ev) -> str:
+    """A shift's title with its codes said in words ("Archery · Open Group", never "AR - Open Group"; ui.title_words):
+    the pop-ups' headings, Withdraw, Shifts you offered, Pick it up and the change log's words."""
+    named = ui.title_words(ev, ctx) if ctx is not None else words_mod.title(ev)
+    return named or str(ev["title"])
+
+
+# Where the Offer and Ask pop-ups keep their buttons (offer_form's `footer`): a footer that stays on screen at the
+# pop-up's bottom, as Fill this booking's (rb_fill_footer).
+FOOTER = "rb_offer_footer_"
+FOOTER_CSS = """
+[data-testid="stDialog"] div:has([class*="st-key-rb_offer_footer_"]) { overflow: visible !important; }
+[data-testid="stDialog"] div:has(> [role="dialog"]):has([class*="st-key-rb_offer_footer_"]) { overflow: clip !important; }
+[data-testid="stDialog"] section[role="dialog"]:has([class*="st-key-rb_offer_footer_"]):focus { outline: none; }
+[data-testid="stDialog"] [data-testid="stLayoutWrapper"]:has(> [class*="st-key-rb_offer_footer_"]) { position: sticky;
+  bottom: -2rem; z-index: 10; }
+[data-testid="stDialog"] [class*="st-key-rb_offer_footer_"] { background: var(--rb-card, #fff);
+  border-top: 1px solid var(--rb-border); padding: .45rem 0 2.3rem 0; margin: .3rem 0 -2rem 0; }
+[data-testid="stDialog"] [class*="st-key-rb_offer_footer_"]:not(:has(button, a)) { border-top: 0; padding: 0; margin: 0; }
+"""
+
+
+def _foot(footer: bool, key: str):
+    """The footer the pop-up's buttons go in (FOOTER), or nothing around them (`footer` False: the offer drawn inside
+    another pop-up, Fill this booking or Who could cover, which keeps its own buttons at its bottom)."""
+    if not footer:
+        return contextlib.nullcontext()
+    st.html(f"<style>{FOOTER_CSS}</style>")
+    return st.container(key=f"{FOOTER}{ui.wkey(key)}")
 
 
 def _when(ev) -> str:
@@ -145,10 +177,10 @@ def _withdraw_ask(store: rstore.Store, role: str, ask_id: int, words: str, spot:
 
 
 def _ask_form(ctx: ui.Context, ev, kind: str, count: int, key: str, words: str, fresh: list[str],
-              out: bool, just: dict | None = None) -> None:
+              out: bool, just: dict | None = None, footer: bool = False) -> None:
     """For a role whose volunteer offer waits for the volunteer team (rstore.needs_sign_off): where its ask stands,
     with Withdraw the ask while it waits, or one button that asks the team. Nothing to ask while the spot is out to
-    volunteers already (`out`: its offer is said above)."""
+    volunteers already (`out`: its offer is said above). `footer`: the buttons in the pop-up's footer (_foot)."""
     role, eid = ctx.view.role, str(ev["event_id"])
     found = signoffs.rows(ctx.plans)
     found = found[(found["event_id"].astype(str) == eid) & (found["kind"] == kind)] if not found.empty else found
@@ -161,7 +193,8 @@ def _ask_form(ctx: ui.Context, ev, kind: str, count: int, key: str, words: str, 
         # Just asked: one done line, "✓ Asked the volunteer team", with Withdraw beside it.
         r = waiting[-1]
         able = rstore.may_withdraw_ask(role, signoffs.asker(r))
-        with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_offer_done_{key}"):
+        with _foot(footer, key), st.container(horizontal=True, gap="small", vertical_alignment="center",
+                                              key=f"rb_offer_done_{key}"):
             st.markdown(answer.done_html(True, ASKED_LINE), unsafe_allow_html=True, width="content")
             if able:
                 ui.action_button("undo", "Withdraw", f"{key}-ask-wd", f"Withdraw the ask: {words}",
@@ -173,8 +206,9 @@ def _ask_form(ctx: ui.Context, ev, kind: str, count: int, key: str, words: str, 
                     f"{html.escape(signoffs.words({**r, 'state': signoffs.state(r, today)}))}</span></div>",
                     unsafe_allow_html=True)
         if rstore.may_withdraw_ask(role, signoffs.asker(r)):
-            ui.action_button("undo", "Withdraw the ask", f"{key}-ask-wd", f"Withdraw the ask: {words}",
-                             on_click=_withdraw_ask, args=(ctx.store, role, int(r["id"]), words))
+            with _foot(footer, key):
+                ui.action_button("undo", "Withdraw the ask", f"{key}-ask-wd", f"Withdraw the ask: {words}",
+                                 on_click=_withdraw_ask, args=(ctx.store, role, int(r["id"]), words))
         return
     if out:
         return
@@ -186,15 +220,17 @@ def _ask_form(ctx: ui.Context, ev, kind: str, count: int, key: str, words: str, 
     free = "No volunteers are" if not n else f"{ui.plural(n, 'volunteer')} {'is' if n == 1 else 'are'}"
     st.caption(f"{free} free then. The volunteer team decides which spots go out to volunteers.")
     k = f"{key}-ask"
-    st.button(rstore.ASK_TEAM, key=k, type="primary", icon=":material/campaign:", on_click=_ask_team,
-              args=(ctx.store, role, eid, kind, max(1, int(count or 1)), words))
+    with _foot(footer, key):
+        st.button(rstore.ASK_TEAM, key=k, type="primary", icon=":material/campaign:", on_click=_ask_team,
+                  args=(ctx.store, role, eid, kind, max(1, int(count or 1)), words))
     ui.name_button(k, f"{rstore.ASK_TEAM}: {words}")
 
 
-def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
+def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str, footer: bool = False) -> None:
     """Offer this open shift to everyone qualified and free then (the "Who could cover" checks), or to
     people the manager picks. Shows who has already been asked. A volunteer spot from a role that needs the
-    volunteer team's yes is asked for instead (_ask_form)."""
+    volunteer team's yes is asked for instead (_ask_form). `footer`: the Offer or Ask pop-up's own form, its button
+    kept in a footer that stays on screen at the pop-up's bottom (_foot)."""
     if ctx.store is None or not rstore.can_offer(ctx.view.role, kind):
         return
     if offers.is_draft(ev):
@@ -205,7 +241,8 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
     if just is None:
         answer.show_done()
     role = ctx.view.role
-    words = f"{ev['title']}, {_when(ev)}"
+    title = _title(ctx, ev)
+    words = f"{title}, {_when(ev)}"
     volunteers = kind == "volunteers"
     ask = rstore.needs_sign_off(role, kind)
     pool = offers.who_could_take(ctx.snap.events, ctx.snap.staff, ev, kind, ctx.plans, ski=skicover.inputs(ctx.snap))
@@ -217,7 +254,8 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
         if b["event_id"] == str(ev["event_id"]) and b["kind"] == kind and b["state"] in ("open", "part"):
             out = True
             if just is not None and just.get("batch") == b["batch"]:
-                _offered_done(ctx, b, key, words, int(just.get("n") or len(b["asked"])))
+                with _foot(footer, key):
+                    _offered_done(ctx, b, key, words, int(just.get("n") or len(b["asked"])))
                 continue
             team = ask and b["state"] == "open" and b["offered_by_role"] != role  # the volunteer team's yes
             said = (signoffs.words({"state": signoffs.OFFERED}, len(b["asked"])) if team
@@ -229,7 +267,7 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
                                  f"Withdraw the offer: {words}", on_click=_withdraw,
                                  args=(ctx.store, role, b["batch"], words))
     if ask:
-        _ask_form(ctx, ev, kind, count, key, words, fresh, out, just)
+        _ask_form(ctx, ev, kind, count, key, words, fresh, out, just, footer=footer)
         return
     who = "volunteers" if volunteers else "people"
     if not fresh and not volunteers:
@@ -259,9 +297,10 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
     else:
         label = f"Offer it to {ui.plural(len(fresh), 'volunteer' if volunteers else 'person', 'volunteers' if volunteers else 'people')}"
     k = f"{key}-go"
-    st.button(label, key=k, type="primary", icon=":material/campaign:",
-              on_click=_offer, args=(ctx.store, ctx.view.role, str(ev["event_id"]), kind, spots, fresh, key, words,
-                                     str(ev["title"])))
+    with _foot(footer, key):
+        st.button(label, key=k, type="primary", icon=":material/campaign:",
+                  on_click=_offer, args=(ctx.store, ctx.view.role, str(ev["event_id"]), kind, spots, fresh, key,
+                                         words, title))
     ui.name_button(k, f"{label}: {words}")
 
 
@@ -403,7 +442,7 @@ def close_filled(store: rstore.Store | None, role: str, mode: str, event_ids=Non
         ev = now.get(str(eid))
         if ev is not None and not offers.still_needed(ev, kind):
             closed += store.close_filled_offers(role, str(eid), kind,
-                                                f"Closed the offer of {ev['title']}: it was filled another way")
+                                                f"Closed the offer of {_title(None, ev)}: it was filled another way")
     return closed
 
 
@@ -460,7 +499,8 @@ def pick_up(ctx: ui.Context, t, key: str, spot: tuple | None = None) -> None:
     if ctx.store is None or not t.event_ids or t.event_ids[0] not in ctx.by_id:
         return
     ev = ctx.by_id[t.event_ids[0]]
-    words = f"{ev['title']}, {_when(ev)}"
+    title = _title(ctx, ev)
+    words = f"{title}, {_when(ev)}"
     who = _name(ctx, t.staff_id)
     who = who[:1].upper() + who[1:]  # it starts a sentence in the change log
     args = (ctx.store, ctx.view.role, ctx.view.staff_id, t.offer_id, words, who, ctx.snap.mode, str(ev["event_id"]),
@@ -468,7 +508,7 @@ def pick_up(ctx: ui.Context, t, key: str, spot: tuple | None = None) -> None:
     if st.session_state.get(PICK) == t.offer_id:
         st.markdown("<strong>Take this shift?</strong>", unsafe_allow_html=True, width="content")
         ui.action_button("confirm", "Confirm", f"{key}-take", f"Confirm: take {words}", on_click=_take, args=args,
-                         kwargs={"title": str(ev["title"])})
+                         kwargs={"title": title})
         ui.action_button("later", "Decide later", f"{key}-later", f"Decide later: {words}", on_click=_later,
                          help="Closes this without answering. The offer stays on your list.")
         return
@@ -561,16 +601,17 @@ def withdraw_button(ctx: ui.Context, b: dict, ev, key: str, spot: tuple | None =
     """"Withdraw": take back an offer for the people still asked, or an ask the volunteer team hasn't answered.
     What it did shows in the row's place. Nothing on an offer this role can't take back (the volunteer team's,
     shown to the program manager who asked for it)."""
-    words = f"{ev['title']}, {_when(ev)}"
+    title = _title(ctx, ev)
+    words = f"{title}, {_when(ev)}"
     if _is_ask(b):
         if not rstore.may_withdraw_ask(ctx.view.role, b.get("offered_by_role") or ""):
             return  # never a button the store would refuse
-        ui.action_button("undo", "Withdraw", key, f"Withdraw the ask: {ev['title']}", on_click=_withdraw_ask,
+        ui.action_button("undo", "Withdraw", key, f"Withdraw the ask: {title}", on_click=_withdraw_ask,
                          args=(ctx.store, ctx.view.role, int(b["ask"]), words, spot))
         return
     if not rstore.may_withdraw_offer(ctx.view.role, b["kind"], b.get("offered_by_role") or ""):
         return
-    ui.action_button("undo", "Withdraw", key, f"Withdraw the offer: {ev['title']}", on_click=_withdraw,
+    ui.action_button("undo", "Withdraw", key, f"Withdraw the offer: {title}", on_click=_withdraw,
                      args=(ctx.store, ctx.view.role, b["batch"], words, spot))
 
 
@@ -596,7 +637,7 @@ def offer_line(ctx: ui.Context, b: dict, ev, note: str = "") -> str:
     icon = {"taken": "ok", "filled": "ok", "open": "waiting", "part": "waiting", "asked": "waiting",
             "set_aside": "waiting", "declined": "block", "withdrawn": "block"}.get(b["state"], "warning")
     return (f"<div class='rb-todo'>{icons.icon(icon)}<div class='rb-todo-text'>"
-            f"<div class='rb-todo-title'>{ui.soft_breaks(html.escape(ev['title']))}</div>"
+            f"<div class='rb-todo-title'>{ui.soft_breaks(html.escape(_title(ctx, ev)))}</div>"
             f"<div class='rb-todo-meta'>{ui.soft_breaks(html.escape(_when(ev)))} · "
             f"{html.escape(offers.NEED_WORDS.get(b['kind'], ''))} · "
             f"<span class='rb-todo-when'>{html.escape(state)}</span></div>{note}</div></div>")

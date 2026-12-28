@@ -65,6 +65,7 @@ PART_HOVER = ("Riders and participants come from Salesforce, as initials only, s
               "Change it in Salesforce.")
 TIME_STEP = timedelta(minutes=15)
 SUGGESTED = 3
+JUDGE_WAIT = "Checking what this change settles and breaks…"  # a wait over half a second names itself (st.spinner)
 CSS = """
 [class*="st-key-rb_edrow_"] button { width:100%; justify-content:space-between; text-align:left; min-height:2.5rem;
   padding:.3rem .45rem; margin:0; border-radius:6px; border:1px solid transparent; }
@@ -75,6 +76,7 @@ CSS = """
 [class*="st-key-rb_edrow_"] button [data-testid="stMarkdownContainer"] { flex:1 1 auto; min-width:0; }
 [class*="st-key-rb_edrows_"] { gap:.15rem; }
 [class*="st-key-rb_edrows_"] .rb-kv { margin:.3rem 0 .3rem 0; padding:0 calc(.45rem + 1px); row-gap:.85rem; }
+[class*="st-key-rb_edrows_"] .rb-kv.rb-ed-under { margin-top:-.7rem; }
 [class*="st-key-rb_edrow_"] button [data-testid="stMarkdownContainer"] p { display:grid; margin:0; text-align:left;
   grid-template-columns:8rem minmax(0, 1fr); gap:0 1rem; white-space:normal; color:var(--rb-ink); line-height:1.5; }
 [class*="st-key-rb_edrow_"] button [data-testid="stMarkdownContainer"] p strong { color:var(--rb-muted);
@@ -782,7 +784,8 @@ def judged_part(ctx: ui.Context, ev, rows: list[dict]) -> dict:
     """What the change fixes and would break, drawn (nothing when nothing changed); returns judge's answer."""
     if not rows:
         return {"conflict": False, "fixes": [], "new": rules.violations_frame([])}
-    found = judged(ctx, _d(ev), rows)
+    with st.spinner(JUDGE_WAIT):  # drawn only past half a second: a quick answer never flashes it
+        found = judged(ctx, _d(ev), rows)
     st.markdown(judged_html(found, ctx), unsafe_allow_html=True)
     return found
 
@@ -791,7 +794,16 @@ def footer(ctx: ui.Context, ev, rows: list[dict], where: str, cancel=None, duty:
            conflict: bool = False) -> None:
     """The pop-up's footer, kept on screen at its bottom (rb_edit_footer, sticky, as Fill this booking's): the line
     that says what a save did, with where it shows and Undo on one row, then Publish · Save as a draft · Cancel
-    (only "Save as a draft anyway" when it breaks a conflict, save_choices)."""
+    (only "Save as a draft anyway" when it breaks a conflict, save_choices). On a phone or with extra-large text
+    (fill.compact) the line sits just above the footer, in its own box, so the footer keeps to its buttons and the
+    booking stays on screen (in the footer it took about 400 of a phone's 812 px)."""
+    from . import fill
+    if fill.compact():
+        with st.container(key="rb_edit_said"):
+            show_said(ctx, where, row=True)
+        with st.container(key="rb_edit_footer"):
+            save_buttons(ctx, ev, rows, where, cancel=cancel, duty=duty, conflict=conflict)
+        return
     with st.container(key="rb_edit_footer"):
         show_said(ctx, where, row=True)
         save_buttons(ctx, ev, rows, where, cancel=cancel, duty=duty, conflict=conflict)
@@ -937,6 +949,11 @@ def detail_rows(ctx: ui.Context, ev, rows: list[tuple[str, str]], key: str) -> b
                 st.markdown(f"<dl class='rb-kv rb-ed-ro'><dt title=\"{html.escape(PART_HOVER, quote=True)}\">"
                             f"{html.escape(label)}</dt><dd title=\"{html.escape(PART_HOVER, quote=True)}\">"
                             f"{ui.keep_times(html.escape(str(value)))}</dd></dl>", unsafe_allow_html=True)
+            elif not label and value:  # a line under the row before, with no label (Salesforce's time under When)
+                _plain(plain)
+                plain = []
+                st.markdown(f"<dl class='rb-kv rb-ed-under'><dt></dt><dd>{ui.keep_times(html.escape(str(value)))}"
+                            "</dd></dl>", unsafe_allow_html=True)
             else:
                 plain.append((label, value))
         _plain(plain)
