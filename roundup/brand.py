@@ -201,14 +201,17 @@ WEATHER_WORDS = (("thunder", "wx-storm"), ("snow", "wx-snow"), ("flurr", "wx-sno
                  ("clear", "wx-clear"), ("fair", "wx-clear"))
 
 
-def now_html() -> str:
+def now_html(show_date: bool = True) -> str:
     """The bar's live corner, filled in by the page script (bar_script). The weather stays hidden until a
-    reading arrives, and its link opens the forecast in a new tab."""
-    return ('<div class="rb-now"><span class="rb-rule" aria-hidden="true"></span>'
+    reading arrives, and its link opens the forecast in a new tab. Then the header's words (Data as of, Viewing as:
+    ui.header), copied into rb-meta-slot from the page on every run (rbMeta). `show_date`: False leaves the clock's
+    date out (rb-no-date), on a page whose h1 names the day; the page script keeps it in step with each page."""
+    cls = "rb-now" if show_date else "rb-now rb-no-date"
+    return (f'<div class="{cls}"><span class="rb-rule" aria-hidden="true"></span>'
             '<span class="rb-clock"><span class="rb-time"></span><span class="rb-date"></span></span>'
             f'<a class="rb-wx" href="{WEATHER_PAGE}" target="_blank" rel="noopener noreferrer" hidden>'
             '<span class="rb-ms" aria-hidden="true"></span><span class="rb-wx-text"><span class="rb-temp"></span>'
-            f'<span class="rb-place">{WEATHER_PLACE}</span></span></a></div>')
+            f'<span class="rb-place">{WEATHER_PLACE}</span></span></a><span class="rb-meta-slot"></span></div>')
 
 
 def bar_html(logo_alt: str) -> str:
@@ -257,6 +260,20 @@ def bar_script(logo_alt: str) -> str:
     var sb = D.querySelector('[data-testid="stSidebar"]');
     if (sb) rbSync(sb.getAttribute('data-collapsed') === 'false');
     rbNow();
+    rbMeta();
+  }
+  // The header's words (ui.header): the page's hidden copy (rb-meta-src) into the corner, when they change; and the
+  // clock's date left out on a page whose h1 names the day (its data-date, or a day_in_title mark in the page).
+  function rbMeta() {
+    var D = document, bar = D.getElementById('rb-brand');
+    if (!bar) return;
+    var slot = bar.querySelector('.rb-meta-slot'), box = bar.querySelector('.rb-now');
+    var src = D.getElementById('rb-meta-src');
+    var words = src ? (src.getAttribute('data-corner') || '') : '';
+    if (slot && slot.rbWords !== words) { slot.innerHTML = words; slot.rbWords = words; }
+    var main = D.querySelector('[data-testid="stMain"]');
+    var noDate = (!!src && src.getAttribute('data-date') === '0') || !!(main && main.querySelector('.rb-day-in-title'));
+    if (box && box.classList.contains('rb-no-date') !== noDate) box.classList.toggle('rb-no-date', noDate);
   }
   function rbSync(open) {
     var m = document.getElementById('rb-menu');

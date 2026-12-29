@@ -12,7 +12,7 @@ from roundup import code_reload
 # even when nobody had the app open as it changed (roundup/code_reload.py says why that matters).
 code_reload.drop_stale_modules()
 
-from roundup import auth, avail, barncat  # noqa: E402
+from roundup import auth, barncat  # noqa: E402
 from roundup import config as C  # noqa: E402
 from roundup import help as page_help  # noqa: E402  (the alias keeps Python's own help() in reach)
 from roundup import ui  # noqa: E402
@@ -121,7 +121,7 @@ def page_closed(key: str) -> None:
     """A page this role never needs (ui.MENU_HIDE, or NEEDS_RIGHT without the right), opened from an old link or
     a typed address. It stays closed: it says who the page is for and the way Home, and draws nothing of the page
     itself."""
-    name = pages[key].title.split(" (")[0]  # without the menu's count, as in "Conflicts (3)"
+    name = pages[key].title
     roles = [r for r, sections in ui.MENUS.items() if any(key in keys for _, keys in sections)]
     words = [FOR_WHOM.get(r, r) for r in roles]
     if "Staff member" in roles:
@@ -136,9 +136,9 @@ def page_closed(key: str) -> None:
     st.page_link(pages["home"], label="Go to Home", icon=":material/home:")
 
 
-def make_pages(n_conflicts: int, n_approvals: int = 0) -> dict[str, st.Page]:
-    # url_path values are kept stable: ui.PAGE_PATHS (dark mode) and links use them. The counts in the menu:
-    # conflicts that need a decision, and availability waiting for this role's yes (avail.to_approve).
+def make_pages() -> dict[str, st.Page]:
+    # url_path values are kept stable: ui.PAGE_PATHS (dark mode) and links use them. No title carries a count: the menu
+    # is for going places (Wave 23), and each page's own tab or bottom line says its count, with its window in words.
     return {
         # Served at "/". Streamlit still reserves a default page's url_path without serving it there, so
         # Home's is a name nobody types, and "/home" belongs to "home-address" below, which opens Home.
@@ -154,15 +154,13 @@ def make_pages(n_conflicts: int, n_approvals: int = 0) -> dict[str, st.Page]:
         "my": st.Page(page_my, title="My schedule", icon=":material/person:", url_path="my"),
         "my-availability": st.Page(page_my_availability, title="My availability", icon=":material/event_available:",
                                    url_path="my-availability"),
-        "team": st.Page(page_team, title=f"Team availability ({n_approvals})" if n_approvals else "Team availability",
-                        icon=":material/groups:", url_path="team"),
+        "team": st.Page(page_team, title="Team availability", icon=":material/groups:", url_path="team"),
         "assign": st.Page(page_assign, title="Assignments", icon=":material/assignment_ind:", url_path="assign"),
         "prepare": st.Page(page_prepare, title="Prepare files", icon=":material/upload_file:", url_path="prepare"),
         "availability": st.Page(page_availability, title="Booking", icon=":material/event_upcoming:",
                                 url_path="availability"),
         "sales": st.Page(page_sales, title="Sales", icon=":material/storefront:", url_path="sales"),
-        "conflicts": st.Page(page_conflicts, title=f"Conflicts ({n_conflicts})" if n_conflicts else "Conflicts",
-                             icon=":material/report:", url_path="conflicts"),
+        "conflicts": st.Page(page_conflicts, title="Conflicts", icon=":material/report:", url_path="conflicts"),
         "staff": st.Page(page_staff, title="Staff & hours", icon=":material/badge:", url_path="staff"),
         "resources": st.Page(page_resources, title="Vehicles & rooms", icon=":material/directions_bus:",
                              url_path="resources"),
@@ -177,7 +175,7 @@ def make_pages(n_conflicts: int, n_approvals: int = 0) -> dict[str, st.Page]:
 # (the ski sheet); ?board=tv is every program for the lobby, or the ones in &programs=equestrian,rec.
 _board = st.query_params.get("board")
 if _board in ("ski-tv", "tv"):
-    st.navigation(list(make_pages(0).values()), position="hidden")
+    st.navigation(list(make_pages().values()), position="hidden")
     # With sign-in on, the board's address asks what every page asks (ui.context, which the board comes before):
     # nobody signed in, or no Roundup role, sees no board, no name and no count. Any Roundup role sees it.
     _user = auth.current_user()
@@ -205,8 +203,7 @@ ui.brand_bar()  # NAC's logo in a navy bar across the top, as on nationalability
 # sight (its key, in ui._frame_css), so "View as" never jumps down when the menu arrives.
 menu_box = st.sidebar.container(key="rb_menu_box")
 ctx = ui.context()
-# The same counts as the Conflicts page's bottom line, and as To do, Team availability and Assignments.
-pages = make_pages(ui.decisions_due(ctx), avail.to_approve(avail.waiting_for(ctx)) if ctx.can("approve") else 0)
+pages = make_pages()
 ui.PAGES.update(pages)
 if ctx.view.role == C.DISPLAY_ROLE:
     # The display role sees the TV board, for every program (My programs is a program manager's), and nothing
@@ -225,13 +222,22 @@ if st.query_params.get("view") == "ski-instructor" and nav.url_path != pages["sk
     _me_ok = ctx.snap.mode == "sample" and auth.auth_mode() != auth.AZURE
     st.switch_page(pages["ski-instructor"], query_params={k: v for k, v in st.query_params.items()
                                                           if k != "view" and (k != "me" or _me_ok)})
+# Start with (the side menu's, rb_start): a leader or a program manager who picked This week's calendar or Decisions
+# waiting opens there on a fresh visit to Home's own address. The address always wins; the menu's Home opens Home.
+_start = ui.start_page(ctx.view, nav.url_path == pages["home"].url_path)
+if _start:
+    if _start == "calendar" and not (ui.is_phone() or ui.use_lists()):
+        st.session_state.setdefault("cal_view", "Week")
+    st.switch_page(pages[_start], query_params={k: v for k, v in st.query_params.items() if k in ui.START_ADDRESS_OK})
 shut = {k for k, right in NEEDS_RIGHT.items() if not ctx.can(right)}
 ui.page_menu(menu_box, ctx, {k: p for k, p in pages.items() if k not in shut}, nav.url_path)
-# Each browser tab says which page it shows ("Conflicts (7) · NAC Roundup"), not only the app's name.
+# Each browser tab says which page it shows ("Conflicts · NAC Roundup"), not only the app's name.
 st.set_page_config(page_title=f"{nav.title} · {C.APP_NAME}")
-ui.header(ctx)
+_key = next((k for k, p in pages.items() if p.url_path == nav.url_path), "")
+# A page whose h1 names the day (ui.DAY_IN_TITLE) says it once: the top bar's clock leaves its date out there.
+ui.header(ctx, show_date=_key not in ui.DAY_IN_TITLE)
 # A new run: one barn cat at most, never on Prepare files (roundup/barncat.py). It takes the page's key in pages.
-barncat.start(next((k for k, p in pages.items() if p.url_path == nav.url_path), ""))
+barncat.start(_key)
 hidden = ui.MENU_HIDE.get(ctx.view.role, set()) | shut
 closed = next((k for k in hidden if k in pages and pages[k].url_path == nav.url_path), "")
 if closed:
