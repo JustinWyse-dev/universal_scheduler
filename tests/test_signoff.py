@@ -228,28 +228,29 @@ def test_a_program_manager_asks_the_team_on_open_needs_and_only_its_yes_reaches_
     [row] = db.rows("offer_asks").to_dict("records")
     assert (row["event_id"], row["state"], row["asked_by_role"]) == (eid, signoffs.WAITING, PM)
     assert _button(at, "-ask-wd") is not None and _button(at, "-ask") is None  # waiting: Withdraw the ask instead
-    # Home: Shifts you offered says it waits for the volunteer team, with Withdraw.
-    home = run_page(monkeypatch, "home", PM, progs)
-    assert errors(home) == [] and _store(home) is db
-    shown = " ".join(m.value for m in home.markdown)
-    assert "Shifts you offered" in shown and "Asked · waiting for the volunteer team" in shown
-    asked = "ask-" + str(row["id"])
-    assert [b.label for b in home.button if b.key == ui.wkey("offered", asked) + "-wd"] == ["Withdraw"]
+    # Its pop-up, opened again, says where the ask stands, with Withdraw the ask (a program manager's Home has no
+    # "Shifts you offered" since Wave 23).
+    at.query_params["offer"] = eid
+    at.run()
+    assert errors(at) == []
+    shown = " ".join(m.value for m in at.markdown)
+    assert "Asked · waiting for the volunteer team" in shown
+    assert [b.label for b in at.button if str(b.key or "").endswith("-ask-wd")] == ["Withdraw the ask"]
     # A volunteer free then sees nothing new.
     volunteer = open_as(monkeypatch, "home", VOL, view_volunteer=vol)
     _all_todo(volunteer)
     assert errors(volunteer) == [] and _button(volunteer, "-pick") is None
-    # The volunteer team says yes: the manager's row is the team's offer, with nothing to withdraw.
-    batch = db.sign_off(VT, eid, [vol])
-    home.run()
-    assert errors(home) == []
-    shown = " ".join(m.value for m in home.markdown)
-    assert "Offered to 1 volunteer by the volunteer team" in shown and "Asked · waiting" not in shown
-    assert not [b for b in home.button if str(b.key or "").endswith("-wd")]
-    assert f"{ui.wkey('offered', batch)}-wd" not in {b.key for b in home.button}
+    # The volunteer team says yes: it reaches the volunteer, and the pop-up says the team offered it, with nothing
+    # to withdraw (a new run: the page a test runs is the last one run_page or open_as named).
+    db.sign_off(VT, eid, [vol])
     volunteer.run()
     _all_todo(volunteer)
     assert errors(volunteer) == [] and _button(volunteer, "-pick") is not None
+    at = run_page(monkeypatch, "needs", PM, {**progs, "offer": eid})
+    assert errors(at) == []
+    shown = " ".join(m.value for m in at.markdown)
+    assert "Offered to 1 volunteer by the volunteer team" in shown and "Asked · waiting" not in shown
+    assert not [b for b in at.button if str(b.key or "").endswith("-wd") or "Withdraw" in str(b.label)]
 
 
 def test_the_volunteer_team_still_offers_a_spot_itself_from_open_needs(monkeypatch, sample_snapshot):

@@ -635,8 +635,10 @@ def test_an_offer_on_home_opens_its_details(monkeypatch):
     assert at.session_state["_rb_dialog"]["ids"] == [e["event_id"]]
 
 
-def test_a_managers_home_shows_what_they_offered_and_can_withdraw_it(monkeypatch):
-    at = run_page(monkeypatch, "home", PM)
+def test_a_managers_offer_says_where_it_stands_on_open_needs_and_can_be_withdrawn(monkeypatch):
+    """Wave 23: a program manager's Home has no "Shifts you offered"; the shift's offer pop-up on Open needs (?offer=)
+    says where the offer stands ("Offered to 1 person · waiting") and has Withdraw the offer."""
+    at = run_page(monkeypatch, "needs", PM)
     db = _store(at)
     staff = data.load_snapshot("sample").staff
     sid = staff.loc[staff["role"] != "volunteer", "staff_id"].iloc[0]
@@ -644,14 +646,17 @@ def test_a_managers_home_shows_what_they_offered_and_can_withdraw_it(monkeypatch
     if e is None:
         pytest.skip("No open Recreation shift in the sample")
     db.offer_shift(PM, e["event_id"], kind, [sid])
+    at.query_params["offer"] = e["event_id"]
     at.run()
     assert errors(at) == []
     shown = " ".join(m.value for m in at.markdown)
-    assert "Shifts you offered" in shown and "Offered to 1 person · waiting" in shown
-    _button(at, "-wd").click().run()
+    assert "Offered to 1 person · waiting" in shown
+    [wd] = [b for b in at.button if b.label == "Withdraw the offer"]
+    wd.click().run()
     assert errors(at) == []
     assert set(db.rows("shift_offers")["status"]) == {"withdrawn"}
-    assert "Shifts you offered" not in " ".join(m.value for m in at.markdown)
+    home = run_page(monkeypatch, "home", PM)
+    assert errors(home) == [] and "Shifts you offered" not in " ".join(m.value for m in home.main.markdown)
 
 
 def test_who_could_cover_offers_the_need_as_its_own_kind(monkeypatch):
@@ -773,15 +778,16 @@ def _the_sample_decline():
 
 
 def test_find_someone_on_home_starts_from_what_is_open_now(monkeypatch):
-    """"Find someone" for a shift someone can't make opens the Assign pop-up over Home on that shift
-    (views/fill.py), worked out afresh; Open needs' ?offer= still lists who is free now (never the person who
-    can't make it), rather than a list made earlier."""
+    """A shift someone can't make is Needs you today's first kind on its day (Wave 23); its Other options (Find
+    someone, with nobody on file) opens the Assign pop-up over Home on that shift (views/fill.py), worked out afresh;
+    Open needs' ?offer= still lists who is free now (never the person who can't make it), rather than a list made
+    earlier."""
     eid, sid, kind, ev = _the_sample_decline()
-    at = run_page(monkeypatch, "home", PM, {"programs": C.DEPARTMENT_CALENDARS[ev["department"]]})
-    if _button(at, "home_todo_more") is not None:
-        _button(at, "home_todo_more").click().run()
+    day = pd.Timestamp(ev["start"]).date().isoformat()
+    at = run_page(monkeypatch, "home", PM, {"programs": C.DEPARTMENT_CALENDARS[ev["department"]], "day": day})
     assert errors(at) == []
-    finds = [b for b in at.button if str(b.key).endswith("-find") and b.label == "Find someone"]
+    finds = [b for b in at.button if str(b.key).endswith(("-other", "-find"))
+             and b.label in ("Other options", "Find someone")]
     assert finds
     for b in finds:
         b.click().run()
@@ -819,28 +825,11 @@ def test_back_on_a_shift_from_my_schedule_closes_its_offers(monkeypatch):
     assert set(db.rows("shift_offers")["status"]) == {store.OFFER_FILLED}
 
 
-def test_find_someone_opens_open_needs_only_for_a_shift_it_can_offer():
-    """Home's "Find someone" opens Open needs on the shift (worked out afresh) when it can be offered from
-    there. A draft, which only planners see, stays on Assignments; so does a shift no longer in the schedule."""
-    from roundup.views import home
-    db = fresh()
-    evs = events(
-        ev("AR - Open Group", start="2026-12-18 09:00", end="2026-12-18 11:00", notes="NOT STAFFED", event_id="open"),
-        ev("AR - Draft Group", start="2026-12-18 13:00", end="2026-12-18 15:00", notes="NOT STAFFED",
-           event_id="draft", status="draft"))
-    pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
-    assert home.can_offer_now(pm, "open")
-    assert not home.can_offer_now(pm, "draft") and not home.can_offer_now(pm, "gone")
-    assert home.can_offer_now(context(db, "Leadership", evs=evs, staff=crew()), "open")  # it may offer it too
-    assert not home.can_offer_now(context(db, "Lodge & operations", evs=evs, staff=crew()), "open")
-
-
 def test_find_someone_never_opens_the_volunteer_offer():
     """Two staff on a group that's also short of volunteers, and one can't make it: the other is still on it,
     so only volunteer spots are open and nobody is to be found for it (avail.cover: no "Find someone else"), and
     "Offer to volunteers" has nobody to assign. With nobody left on it, "Find someone else" is back, about a
-    person (the Assignments page, ?event=), and the group needs an instructor first: that one opens Open needs."""
-    from roundup.views import home
+    person (the Assignments page, ?event=), and the group needs an instructor first."""
     db = fresh()
     evs = events(ev("AR - Pair Group", start="2026-12-18 09:00", end="2026-12-18 11:00",
                     staff=["pat-ember", "sky-larch"], notes="Volunteers: 2 needed", event_id="pair"))
@@ -848,15 +837,13 @@ def test_find_someone_never_opens_the_volunteer_offer():
     pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
     assert offers.offerable(pm.by_id["pair"]) == [("volunteers", 2)]
     assert not [t for t in todo.items(pm, now=NOW) if t.key.startswith("declined-")]
-    assert not home.can_offer_now(pm, "pair")
-    # With nobody left on it, the group needs an instructor first: that one opens Open needs.
+    # With nobody left on it, the group needs an instructor first.
     db.confirm_shift(STAFF, "sky-larch", "sky-larch", "pair", store.DECLINED)
     pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
     assert offers.offerable(pm.by_id["pair"]) == [("instructor", 1), ("volunteers", 2)]
     found = [t for t in todo.items(pm, now=NOW) if t.key.startswith("declined-")]
     assert found and {(t.title, t.action, t.page, tuple(t.params.items())) for t in found} == {
         ("Find someone else for Archery · Pair Group", "assign", "assign", (("event", "pair"),))}
-    assert home.can_offer_now(pm, "pair")
 
 
 # ---------------------------------------------------------------------------

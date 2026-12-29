@@ -635,16 +635,3 @@ def render(ctx: ui.Context) -> None:
     home._conflicts_clicked()   # ... and a count of conflicts its conflicts
     home._show_conflicts(ctx, home.home_conflicts(ctx, whole=True) if whole else open_conf)
     ui.show_details(ctx, PAGE)
-
-
-def chip_row(ctx: ui.Context, program: str, day: date, open_conf: pd.DataFrame) -> dict:
-    """The chips' counts: one program's line for the day (overview.program_lines, as the switcher and the week strip
-    count it), or for Whole center every program's lines summed (chips.summed), its conflicts every one open that
-    day (`open_conf` dated `day`), as the Conflicts pop-up lists them."""
-    if program == WHOLE:
-        return chips.summed(todo.program_lines(ctx, day, open_conf, whole=True),
-                            conflicts=overview.day_conflicts(open_conf, day))
-    rows = overview.program_lines(ctx.snap.events, ctx.statuses, open_conf, day, [program],
-                                  volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff, spots=todo.ski_shifts(ctx, day),
-                                  now=todo.now_for(ctx.snap.mode, ctx.default_day))
-    return rows[0] if rows else chips.summed([], program)

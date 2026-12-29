@@ -161,10 +161,10 @@ def test_not_now_and_decline_answer_without_a_reason(said):
     signoff._later(db, VT, "lesson", TODAY, "HR - Sample Lesson, Sat Dec 19", ("signoff-home", "a"))
     signoff._decline(db, VT, ask, PM, "HR - Far Lesson, Mon Dec 28", ("signoff-home", "b"))
     assert [w for _, w, _ in said] == ["Set aside until tomorrow: HR - Sample Lesson, Sat Dec 19.",
-                                       "Declined: HR - Far Lesson, Mon Dec 28. The program manager sees it on Home."]
+                                       "Declined: HR - Far Lesson, Mon Dec 28. The program manager sees it on Open needs."]
     assert db.get("offer_asks", ask)["state"] == signoffs.DECLINED
     assert signoff.rows(context(db, VT, evs=world(), staff=crew()), TODAY, NOW) == []
-    # The program manager's Shifts you offered says so.
+    # offer.mine reads it too (Shifts you offered; a program manager's Home has none since Wave 23).
     pm = context(db, PM, programs=["Recreation"], evs=world(), staff=crew())
     [(b, e)] = offer_view.mine(pm)
     assert "The volunteer team declined it" in offer_view.offer_line(pm, b, e)
@@ -226,8 +226,7 @@ def test_the_volunteer_teams_home_opens_on_the_urgent_spots_and_approve_sends_on
     assert errors(at) == []
     heads = _headings(at)
     first = next(i for i, h in enumerate(heads) if "Urgent spots to offer (" in h)
-    todo_at = next(i for i, h in enumerate(heads) if ">To do<" in h)
-    assert first == 0 and first < todo_at, heads  # the first section after the toolbar
+    assert first == 0, heads  # the first section after the toolbar
     shown = " ".join(m.value for m in at.markdown)
     if "No urgent spots to offer." in shown:
         pytest.skip("The sample has no volunteer spot short within the soon days")
@@ -260,7 +259,7 @@ def test_a_program_managers_ask_reaches_the_team_who_may_decline_it(monkeypatch,
         pytest.skip("No sample booking short of volunteers with a volunteer free then")
     eid = str(e["event_id"])
     progs = {"programs": C.DEPARTMENT_CALENDARS[e["department"]]}
-    pm = run_page(monkeypatch, "home", PM, progs)
+    pm = run_page(monkeypatch, "needs", PM, {**progs, "offer": eid})
     db = _store(pm)
     db.ask_to_offer(PM, eid)
     team = run_page(monkeypatch, "home", VT)
@@ -270,9 +269,12 @@ def test_a_program_managers_ask_reaches_the_team_who_may_decline_it(monkeypatch,
     assert no.label == "Decline"
     no.click().run()
     assert errors(team) == []
-    assert "The program manager sees it on Home." in " ".join(m.value for m in team.markdown)
-    pm.run()
-    assert errors(pm) == [] and "The volunteer team declined it" in " ".join(m.value for m in pm.markdown)
+    assert "The program manager sees it on Open needs." in " ".join(m.value for m in team.markdown)
+    # The program manager reads it where they asked (Wave 23: their Home has no Shifts you offered): Open needs'
+    # offer pop-up for that booking (a new run: the page a test runs is the last one run_page named).
+    pm = run_page(monkeypatch, "needs", PM, {**progs, "offer": eid})
+    assert errors(pm) == [] and _store(pm) is db
+    assert "The volunteer team declined it" in " ".join(m.value for m in pm.markdown)
 
 
 def test_only_the_volunteer_team_sees_the_panel_on_home_and_the_volunteers_tab(monkeypatch):
@@ -293,14 +295,15 @@ def test_only_the_volunteer_team_sees_the_panel_on_home_and_the_volunteers_tab(m
 
 
 def test_the_coverage_board_follows_the_urgent_spots_on_the_volunteer_teams_home(monkeypatch):
-    """Urgent spots to offer still comes first on the team's Home; the coverage board follows it, before To do."""
+    """Urgent spots to offer still comes first on the team's Home; the coverage board follows it (Wave 23: no To do
+    after it)."""
     at = run_page(monkeypatch, "home", VT)
     assert errors(at) == []
     heads = _headings(at)
     urgent = next(i for i, h in enumerate(heads) if "Urgent spots to offer (" in h)
     board = next(i for i, h in enumerate(heads) if ">Volunteer coverage<" in h)
-    todo_at = next(i for i, h in enumerate(heads) if ">To do<" in h)
-    assert urgent == 0 and urgent < board < todo_at, heads
+    assert urgent == 0 and urgent < board, heads
+    assert not [h for h in heads if ">To do<" in h], heads
     assert set(at.session_state[team_home.SOON_KEY]) == set(team_home.seats.SOON_FIRST)  # How soon: Today, Tomorrow
     assert team_home.NEVER_NAMED in [c.value for c in at.caption]
     for role in (PM, LEAD, "Lodge & operations"):

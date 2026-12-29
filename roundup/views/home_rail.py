@@ -34,7 +34,6 @@ from .. import store as rstore
 
 SHOWN = 3                     # Needs you today's rows before "N more" (the Waiting row is never one of them)
 FIT = "_rb_ff_fit"            # best fits worked out: {(plans key, event id): (fix, new hits, person) or None}
-SAID = "_rb_ff_said"          # (Wave 13's name) kept for callers; Fix first now keeps its saves in SETTLED
 SETTLED = "_rb_ff_settled"    # {rail key: {"how": "said" or "filled", "eid", "at", "day", "key" or "done"}}: the save
 #                               whose done line shows where its item was, until the next save there
 OPENED = "_rb_ff_opened"      # {rail key: {"eid", "at", "day"}}: the item whose Fill this booking pop-up is open
@@ -627,29 +626,8 @@ def needs_compact(ctx: ui.Context, day: date, items: list[fixfirst.Item], *, key
 
 
 # ---------------------------------------------------------------------------
-# What waits for a yes (the words the menu's count and Team availability share)
+# Review when only drafts wait
 # ---------------------------------------------------------------------------
-# What waits, by kind, as one line reads it: (kind, one, many).
-WAIT_WORDS = (("time_off", "time-off request", "time-off requests"),
-              ("answers", "availability answer", "availability answers"),
-              ("hours", "change to hours", "changes to hours"),
-              ("drafts", "draft to publish", "drafts to publish"),
-              ("cover", "shift someone can't make", "shifts someone can't make"))
-
-
-def waiting_words(found: dict) -> str:
-    """'1 time-off request · 1 availability answer · 1 change to hours · 1 draft to publish · 1 shift someone can't
-    make' (only the kinds there are)."""
-    return " · ".join(f"{len(found[k])} {one if len(found[k]) == 1 else many}"
-                      for k, one, many in WAIT_WORDS if found.get(k))
-
-
-def approve_count(ctx: ui.Context) -> int:
-    """The number the menu shows beside Team availability (app.py: avail.to_approve(avail.waiting_for(ctx)), for a
-    role that approves)."""
-    return avail.to_approve(avail.waiting_for(ctx)) if ctx.can("approve") else 0
-
-
 def _go_drafts() -> None:
     """Review when only drafts wait: Assignments on its Drafts tab, "View as" kept across the switch (as
     home._go_team keeps it)."""

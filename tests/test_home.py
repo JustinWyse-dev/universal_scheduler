@@ -234,24 +234,21 @@ def test_every_tile_opens_as_many_as_it_counts(role):
 
 def test_staffing_unknown_is_a_lesson_nobody_is_listed_on():
     """Its own tile (a "?" as on its card), counting lessons as the program lines do: never an all-day container, a
-    group estimate or a Salesforce class nobody has booked. Its words fit the narrowest tile."""
+    group estimate or a Salesforce class nobody has booked. Its words stay short."""
     unknown = tile(_day_tiles(_ctx(LEAD)), "unknown")
     assert (unknown["n"], unknown["label"], set(unknown["ids"])) == (2, "staff unknown", {"unknown", "group"})
-    assert len(unknown["label"]) <= home.TILE_WORDS_MAX and unknown["help"].startswith("Staffing unknown: ")
+    assert unknown["help"].startswith("Staffing unknown: ")
     assert tile(_day_tiles(_ctx(PM)), "unknown")["ids"] == ["unknown"]  # My programs: Recreation's
 
 
-def test_on_time_off_is_a_line_under_the_red_tile_never_a_tile():
+def test_on_time_off_is_counted_with_no_instructor_never_on_its_own():
+    """The no instructor count carries how many of its lessons are on time off (the count line says "2 no instructor,
+    1 on time off", next test), never a count of its own."""
     found = _day_tiles(_ctx(PM))
     red = tile(found, "needs")
     assert (red["n"], red["ids"], red["away"]) == (2, ["open", "away"], 1)
     assert red["help"].endswith(" 1 of them has its instructor on time off.")
     assert not [t for t in found if "time off" in t["label"]]
-    # The line under it: a rule for the red tile's place in the row (its words stay a number and two words).
-    at = found.index(red)
-    assert home._away_css(found) == (f'.st-key-rb_kpis .st-key-rb_kpi_{at} button p::after {{ content:"1 on time off"; '
-                                     "display:block; margin-top:.15rem; font-weight:600; }")
-    assert home._away_css([{**red, "away": 0}]) == ""
 
 
 def _buttons(markup: str) -> list[dict]:

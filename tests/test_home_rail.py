@@ -44,6 +44,11 @@ def _rail(at) -> str:
                           if "rb-ff" in str(m.value) or "rb-rail-head" in str(m.value)))
 
 
+def _needs_at(order: list[str]) -> int:
+    """Where Needs you today's own heading is drawn (Help's words name it too, inside the title row's pop-over)."""
+    return next(i for i, part in enumerate(order) if "rb-rail-head" in part and "Needs you today" in part)
+
+
 def _heads(at) -> list[str]:
     """The words of every column heading (rb-rail-head) on the page, in order, without their icons."""
     out = []
@@ -188,7 +193,7 @@ def test_a_program_managers_home_top_to_bottom_on_a_computer(monkeypatch):
     assert errors(at) == []
     assert len(h1s(at)) == 1
     order = _order(at.main)
-    parts = [_at(order, "|home_toolbar|"), _at(order, "rb-dp-grid"), _at(order, "Needs you today"),
+    parts = [_at(order, "|home_toolbar|"), _at(order, "rb-dp-grid"), _needs_at(order),
              _at(order, f"|{manager_home.WEEK_KEY}0|")]
     assert parts == sorted(parts), parts
     for gone in ("rb-chips-head", "On duty</div>", "|All of To do (", "|Vehicles & rooms: ", "|Team availability: ",
@@ -214,14 +219,14 @@ def test_on_a_phone_needs_you_today_comes_first(monkeypatch):
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == []
     order = _order(at.main)
-    parts = [_at(order, f"|{manager_home.KEY}|"), _at(order, "Needs you today"), _at(order, "rb_hold_home_day"),
+    parts = [_at(order, f"|{manager_home.KEY}|"), _needs_at(order), _at(order, "rb_hold_home_day"),
              _at(order, f"|{manager_home.WEEK_KEY}0|")]
     assert parts == sorted(parts), parts
     # Leadership's Whole center on a phone: Needs you today, the day itself as a list, This week.
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
     order = _order(at.main)
-    assert _at(order, "Needs you today") < _at(order, "rb-cday") < _at(order, f"|{manager_home.WEEK_KEY}0|")
+    assert _needs_at(order) < _at(order, "rb-cday") < _at(order, f"|{manager_home.WEEK_KEY}0|")
     assert not [p for p in order if "|home-sb" in p or "Days ahead that need help" in p]
 
 

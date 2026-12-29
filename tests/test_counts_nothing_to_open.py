@@ -2,7 +2,8 @@
 Mon Dec 28, 2026). The ski team's short volunteer shifts count under Ski & Snowboard's "need people" but aren't
 bookings: the scoreboard's "! 3" and its Next 14 days cell opened an empty Details ("This event isn't in the current
 snapshot any more."), and the Whole center chip "! 3 need people", picked, left the whole day shown, beside "17 ready"
-and "1 staffing unknown" of 18 lessons. Invented counts and ids only."""
+and "1 staffing unknown" of 18 lessons. (The scoreboard and Next 14 days left Home in Wave 23.) Invented counts and ids
+only."""
 from __future__ import annotations
 
 from datetime import date
@@ -10,7 +11,7 @@ from datetime import date
 from streamlit.testing.v1 import AppTest
 
 from roundup import ui
-from roundup.views import center_home, chips
+from roundup.views import chips
 
 TODAY = date(2026, 12, 16)
 SKI = {"program": "Ski & Snowboard", "lessons": 9, "no_instructor": 0, "need_people": 3, "shifts_short": 3,
@@ -71,28 +72,3 @@ def test_a_need_with_bookings_behind_it_stays_a_pill_that_picks_them():
     assert "! 1 needs people" in [_plain(o) for o in pills.options]
     assert set(at.session_state["home_chips_pick"]) == {"no_instructor", "need_people"}  # the preset
     assert at.session_state["kept"] == frozenset({"r1", "r3"})
-
-
-def test_the_scoreboard_draws_a_count_with_no_booking_behind_it_as_words(monkeypatch):
-    drawn: list[str] = []
-    buttons: list[str] = []
-    monkeypatch.setattr(center_home.st, "markdown", lambda body, **kw: drawn.append(body))
-    monkeypatch.setattr(center_home.st, "button", lambda *a, **kw: buttons.append(kw.get("key")))
-    monkeypatch.setattr(center_home.ui, "name_button", lambda *a, **kw: None)
-    center_home._count(SKI, "need_people", TODAY)
-    assert not buttons
-    [cell] = drawn
-    assert "rb-st-needs" in cell and "<button" not in cell
-    assert "Ski &amp; Snowboard: 3 need people (3 volunteer shifts)" in cell  # its hover and spoken words
-    center_home._count(SKI, "ready", TODAY)  # a count with bookings behind it still opens them
-    assert buttons == ["home-sb-ski-snowboard-ready"]
-
-
-def test_a_day_ahead_with_no_booking_behind_it_is_no_button():
-    cell = {"day": TODAY, "marks": [("!", 3)], "ids": [], "text": "! 3",
-            "counts": {"no_instructor": 0, "need_people": 3, "conflicts": 0, "staffing_unknown": 0}}
-    idle = center_home.cell_html("Ski & Snowboard", cell)
-    assert "<button" not in idle and "data-rb-open" not in idle and "rb-st-needs" in idle
-    assert "Ski &amp; Snowboard, Wed Dec 16: 3 need people" in idle
-    opens = center_home.cell_html("Ski & Snowboard", {**cell, "ids": ["a"]})
-    assert "<button" in opens and "data-rb-open" in opens

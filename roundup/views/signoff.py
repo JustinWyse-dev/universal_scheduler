@@ -13,7 +13,8 @@ program manager', 'Roundup: short within 3 days'); on a phone, a card with a ful
 
 - Approve: 'Approve: offer to 12 volunteers' (free_ids' count; 'Approve: no volunteer is free then' can't be
   pressed): the spot goes to every volunteer free then (store.Store.sign_off), at the top of their Home.
-- Decline, on an ask only: the team's no (store.Store.decline_ask); the asker reads it on Home.
+- Decline, on an ask only: the team's no (store.Store.decline_ask); the asker reads it on Open needs, in that
+  booking's offer pop-up.
 - Not now: set aside until tomorrow (store.Store.set_aside).
 
 No reason is asked for or kept. Volunteers are counted, never named, and the asker is a role, never a person. What
@@ -198,7 +199,7 @@ def _decline(store: rstore.Store, role: str, ask_id: int, asker: str, words: str
         answer.say(False, f"This ask was already answered or taken back: {_full(words)}", spot)
         return
     who = "Leadership sees" if asker == "Leadership" else "The program manager sees"
-    answer.say(True, f"Declined: {_full(words)} {who} it on Home.", spot)
+    answer.say(True, f"Declined: {_full(words)} {who} it on Open needs.", spot)
 
 
 # ---------------------------------------------------------------------------

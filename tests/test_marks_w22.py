@@ -145,7 +145,14 @@ def test_waiting_asked_and_cant_make_it_never_borrow_a_conflicts_dashed_edge(mon
         assert sel in looks and "dashed" not in looks[sel], (sel, looks.get(sel))
     assert "solid" in looks[".rb-attn.rb-attn-check.rb-appr"]
     assert "dotted" in looks[".rb-dp-off.rb-dp-asked"] and "dotted" in looks[".rb-td-off.rb-td-asked"]
-    assert "dashed band: on call" in team_day.key_line(None)
+    # Team day's on-call band is dashed and says so in words: its spoken name and the person's line (Wave 23 took the
+    # key line off the page; Help explains the marks).
+    from types import SimpleNamespace
+
+    from roundup import assistant
+    on_call = SimpleNamespace(day=date(2026, 12, 16), blocks=[], off=[], asked=[],
+                              all_day=[SimpleNamespace(event_type=assistant.ON_CALL)])
+    assert "dashed" in looks[".rb-td-oncall"] and team_day.fact(on_call) == "On call · free to cover"
 
 
 def test_time_off_on_ski_lessons_and_the_lobby_boards_offered_tag_are_never_dashed():

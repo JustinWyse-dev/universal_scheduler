@@ -321,15 +321,18 @@ def test_the_same_number_on_to_do_team_availability_assignments_and_the_menu(mon
     # Short, so the tabs stay on a phone's first screen; the kinds are in its hover text.
     assert links.get(f"{n} waiting for approval") == avail.label(found, "waiting for approval")
     assert f"Team availability ({n})" in links
-    # Home: the rail's To approve shows the one number ("To approve (4)", Home round 2) and what waits, by kind, in
-    # the same words; the link under the day to Team availability says the same number (it was a tab).
+    # Home (Wave 23): Needs you today's last row, "Waiting for your yes: 1 time off · ...", says what waits by kind,
+    # and its approvals add up to the same number; Review opens Team availability's To approve.
     go(monkeypatch, at, "home")
     assert errors(at) == []
-    texts = [" ".join(re.sub(r"<[^>]+>", " ", m.value).replace(ui.NBSP, " ").split()) for m in at.markdown]
-    head = next(i for i, x in enumerate(texts) if x.endswith(f"To approve ({n})"))
-    assert f"{len(found['time_off'])} time-off request" in texts[head + 1]
+    [line] = [" ".join(re.sub(r"<[^>]+>", " ", m.value).replace(ui.NBSP, " ").split()) for m in at.markdown
+              if "rb-ff-wait" in m.value and "<p" in m.value]
+    assert "Waiting for your yes:" in line
+    line = line[line.index("Waiting for your yes:"):]  # (after its icon's name)
+    assert f"{len(found['time_off'])} time off" in line
+    said = re.findall(r"(\d+) (?:time off|availability|changes? to hours)", line)
+    assert sum(int(x) for x in said) == n
     assert at.button(key="home_appr_review").label == "Review"
-    assert f"Team availability: {n} waiting for approval" in [p.proto.label for p in at.get("page_link")]
     # Home's To do.
     snap = data.load_snapshot("sample")
     plans = planning.Plans.from_store(db)

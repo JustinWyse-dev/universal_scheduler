@@ -10,7 +10,9 @@ d. Showing's choices are names only (no mark, no number).
 e. Home's Team day draws no button in its Open row (its fixes are in Needs you today); the Calendar's Staff lanes keep
    theirs.
 f. On a phone Whole center is the day itself, a list in time order, and nothing keyed home-sb-*.
-g. Nothing in Roundup imports roundup/overlay.py any more (Time blocks left Home).
+g. roundup/overlay.py is gone (Time blocks left Home), and nothing imports it.
+h. The helpers Home stopped calling are gone (lead item L6); the ones other Homes still call stay.
+i. tests/layout_check.py measures Home's first screen at 1366x768 (lead item L11).
 
 The pages run in sample mode with data/raw/ pointed at an empty folder and the clock pinned (sample_only); the
 sample's invented names are never written here, and bookings are found by what they are."""
@@ -166,7 +168,7 @@ def test_c_on_the_page_needs_you_today_has_at_most_three_rows(monkeypatch):
     rows = [k for k in _keys(at) if k.startswith(("rb_ff_item_", "rb_lead_"))]
     assert len(rows) <= home_rail.SHOWN == 3
     order = _order(at.main)
-    head = next(p for p in order if "Needs you today" in p)
+    head = next(p for p in order if "rb-rail-head" in p and "Needs you today" in p)  # Help names it too
     n = int(re.search(r"Needs you today \((\d+)\)", head).group(1)) if "(" in head else 0
     if n > 3:
         assert any(re.search(rf"\|{n - len(rows)} more on (Open needs|Conflicts)\|", p) for p in order)
@@ -244,11 +246,14 @@ def test_f_the_days_list_reads_time_program_booking_and_status():
 
 
 # g. ---------------------------------------------------------------------------------------------------------------
-def test_g_nothing_in_roundup_imports_overlay_any_more():
-    """roundup/overlay.py stays only for the tests that still read it (tests/test_overlay.py and others, the lead's
-    to retire): no module of the app imports it."""
+def test_g_overlay_is_gone_and_nothing_imports_it():
+    """Time blocks left Home, and roundup/overlay.py with it (lead item L6): the file is gone, and no module of the
+    app or its tests imports it."""
+    assert not C.ROOT.joinpath("roundup", "overlay.py").exists()
+    assert not C.ROOT.joinpath("tests", "test_overlay.py").exists()
     found = []
-    for path in [*C.ROOT.joinpath("roundup").rglob("*.py"), C.ROOT / "app.py"]:
+    paths = [*C.ROOT.joinpath("roundup").rglob("*.py"), *C.ROOT.joinpath("tests").glob("*.py"), C.ROOT / "app.py"]
+    for path in paths:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and any(a.name == "overlay" for a in node.names):
@@ -258,3 +263,77 @@ def test_g_nothing_in_roundup_imports_overlay_any_more():
             if isinstance(node, ast.Import) and any(a.name.endswith(".overlay") for a in node.names):
                 found.append(str(path))
     assert found == []
+
+
+# h. ---------------------------------------------------------------------------------------------------------------
+# What Home drew before Wave 23 and nothing calls any more (lead item L6), by module.
+GONE_NAMES = {
+    home: ("can_offer_now", "PART_MARKS", "TILE_WORDS_MAX", "_tile_button", "_away_css", "_styles", "_tiles",
+           "changes_today", "_personal", "TEAM_SPOTS_ROW"),
+    home_rail: ("SAID", "waiting_words", "WAIT_WORDS", "approve_count"),
+    manager_home: ("chip_row",),
+}
+# What the other Homes still call from home.py (lodge_home, groups_home, my_day, volunteer_day): these stay.
+KEPT_NAMES = ("_todo_panel", "_offered", "_rail_duty", "duty_links", "day_tiles", "next_day_tiles", "_my_items",
+              "_nothing_booked", "duty_off", "_go_team", "UNMATCHED", "given_up")
+
+
+def test_h_each_helper_home_stopped_calling_is_gone():
+    for module, names in GONE_NAMES.items():
+        for name in names:
+            assert not hasattr(module, name), f"{module.__name__}.{name}"
+    for name in KEPT_NAMES:
+        assert hasattr(home, name), name
+
+
+# i. ---------------------------------------------------------------------------------------------------------------
+def test_i_the_layout_check_measures_homes_first_screen_at_1366x768():
+    """tests/layout_check.py (lead item L11): where Home's picture starts at 1366x768, as a program manager's and
+    Leadership's Home opens with the default settings, is said in the summary every run, and a picture further down
+    than FIRST_FAILS is a "first" finding, high, so the run fails. The design's targets stay beside the limits."""
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, str(C.ROOT / "tests"))
+    import layout_check as lc
+    assert lc.SEVERITY["first"] == lc.LEVELS["high"] and "first" in lc.KINDS
+    assert lc.FIRST_TARGETS == {"picture": 132, "board": 230}
+    assert all(lc.FIRST_FAILS[k] >= lc.FIRST_TARGETS[k] for k in lc.FIRST_TARGETS)
+    assert any(lc.FIRST_SIZE in widths for _, _, widths, _ in lc.QUICK)
+    assert any(lc.FIRST_SIZE in widths for _, _, widths, _ in lc.FULL)
+
+    class Page:
+        def __init__(self, got):
+            self.got = got
+
+        def top(self):
+            pass
+
+        def detect(self):
+            return {"findings": [], "ms": 1}
+
+        def first_screen(self):
+            return self.got
+
+    opts = SimpleNamespace(cursor=False, shots="none", state_timeout=40, cap=80)
+    over = lc.FIRST_FAILS["picture"] + 1
+    results = []
+    for role, size, setting, act, got, kinds in (
+            ("manager", lc.FIRST_SIZE, "default", None, {"picture": over, "board": None}, ["first"]),
+            ("leadership", lc.FIRST_SIZE, "default", None, {"picture": lc.FIRST_FAILS["picture"], "board": None}, []),
+            ("manager", lc.FIRST_SIZE, "default", None, {"picture": 200, "board": lc.FIRST_FAILS["board"] + 1},
+             ["first"]),
+            ("manager", "1366", "default", None, {"picture": over, "board": None}, []),       # another size
+            ("manager", lc.FIRST_SIZE, "xlarge", None, {"picture": over, "board": None}, []),  # larger text
+            ("manager", lc.FIRST_SIZE, "default", {"name": "tab: Week"}, {"picture": over, "board": None}, []),
+            ("staff", lc.FIRST_SIZE, "default", None, {"picture": over, "board": None}, [])):  # their own Home
+        run = lc.Run(None, opts, [], None, [])
+        res = run.visit(Page(got), lc.Load(role, "home", size, setting), "http://127.0.0.1:9730/", "default", act,
+                        {"ms": 10}, 0)
+        assert [f["kind"] for f in res["findings"]] == kinds, (role, size, setting, got)
+        assert all(f["severity"] == "high" for f in res["findings"])
+        results.append(res)
+    text = lc.summary_text({"scenarios": results, "counts": {}, "clusters": [], "started": "", "commit": "",
+                            "seconds": 0})
+    assert f"Home's first screen at {lc.FIRST_SIZE}" in text
+    assert f"{over:>4} px  manager home (the picture)" in text
+    assert f"{lc.FIRST_FAILS['board'] + 1:>4} px  manager home (the ski board)" in text

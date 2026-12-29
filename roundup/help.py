@@ -42,20 +42,19 @@ class Help:
 
 HELP: dict[str, Help] = {
     "home": Help(
-        "What needs you today, and who is where. Program managers and Leadership open on the day: pick a program "
-        "under Program (beside each, ✕ needs an instructor, ! needs people, ⚠︎ conflicts) or Whole center, where "
-        "every program is a row, worst first. Lodge & operations opens on its rooms and vehicles, Group reservations "
-        "on its groups and the volunteer team on the urgent spots to offer. Staff open on what they're on now and "
-        "next; volunteers on the spots the volunteer team asks them to pick up, or on their shift that day. Ski & "
-        "Snowboard staff can switch Home to Front desk: the whole day's ski board, where they check instructors and "
-        "participants in.",
-        ("The chips above the day are its key and its filter: pick one to see only those bookings, and Show all "
-         "clears it. On the Team day, the Open row lists lessons nobody teaches, then shifts short of people, and a "
-         "name opens that person's day.",
-         "In Fix first, Assign and publish puts the best fit on a booking right there (Other options picks someone "
-         "else), and the fix settles in place. To approve says what each yes would leave uncovered: Approve or "
-         "Decline it there, or Approve the ones that are clear at once; after a yes, Find cover opens a booking it "
-         "leaves short.",
+        "What needs you today, and who is where. Program managers and Leadership see the day as one picture: Whole "
+        "center, a row per program, or the program picked under Showing, whose Team day has a lane per person with "
+        "the Open row on top (Ski & Snowboard shows its ski board, Equestrian its Day sheet). On the picture, ✕ "
+        "means no instructor, ! needs people, ⚠︎ a conflict, ? staffing unknown and ✓ ready. Lodge & operations "
+        "opens on its rooms and vehicles, Group reservations on its groups and the volunteer team on the urgent "
+        "spots to offer. Staff open on what they're on now and next; volunteers on the spots the volunteer team "
+        "asks them to pick up, or on their shift that day. Ski & Snowboard staff can switch Home to Front desk: the "
+        "whole day's ski board, where they check instructors and participants in.",
+        ("Needs you today lists at most three things that are yours to fix today, each with its fix right there "
+         "(Assign and publish puts the best fit on it, Other options picks someone else), then how many more. "
+         "Waiting for your yes counts the time off, availability and drafts waiting for you, and Review opens them.",
+         "Pick another day with the arrows, the calendar beside the title or This week. A booking on the picture "
+         "opens its details, and a name on the Team day opens that person's day.",
          "Staff: Confirm the day confirms everything you're on that day, and Can't make it sits on each booking; a "
          "booking on your time off asks nothing, as your program manager finds cover. Volunteers: your next shift "
          "comes first, with Confirm, then the spots the volunteer team offers you."),

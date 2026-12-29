@@ -1,7 +1,7 @@
-"""Phase 2's read-only wins: open needs, who's free, Salesforce vs the Adventure Schedule, the time-block
-overlay and each source's "as of"; and the Open needs page itself (its ranges, one list of volunteer spots,
-assigning from Who's free, the booking behind a pop-up, where data stops). Invented data only: the page
-runs on the invented sample, with data/raw/ pointed at an empty folder and the clock pinned."""
+"""Phase 2's read-only wins: open needs, who's free, Salesforce vs the Adventure Schedule and each source's
+"as of" (Home's time-block overlay left in Wave 23); and the Open needs page itself (its ranges, one list of
+volunteer spots, assigning from Who's free, the booking behind a pop-up, where data stops). Invented data only:
+the page runs on the invented sample, with data/raw/ pointed at an empty folder and the clock pinned."""
 from __future__ import annotations
 
 import html
@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from roundup import away, calendars, data, ics, needs, overlay, people, planning, reconcile, rules, skiseason, ui
+from roundup import away, data, ics, needs, people, planning, reconcile, rules, skiseason, ui
 from roundup import config as C
 from roundup.salesforce.gateway import SourceStatus
 
@@ -212,48 +212,6 @@ def test_reconcile_leaves_ski_to_skisync():
 def test_sample_data_plants_one_of_each(sample_snapshot):
     found = reconcile.build(sample_snapshot.events)
     assert reconcile.summary(found) == {"sf_only": 1, "sf_only_booked": 1, "cal_only": 1}
-
-
-# ---------------------------------------------------------------------------
-# The time-block overlay
-# ---------------------------------------------------------------------------
-def _with_cal(df):
-    return calendars.assign(df)
-
-
-def test_overlay_puts_each_program_in_its_lesson_block():
-    df = _with_cal(events(
-        ev("AR - Early Birds", start=f"{WED} 08:45", end=f"{WED} 10:30", buffer_before_min=15, event_id="a"),
-        ev("CY - Lunch Bunch", start=f"{WED} 12:45", end=f"{WED} 14:00", event_id="b"),
-        ev("PB - Night", start=f"{WED} 21:45", end=f"{WED} 22:30", event_id="c"),
-    ))
-    o = overlay.build(df, date(2026, 12, 9))
-    placed = {it.ids[0]: b for _, row in o["rows"] for b, items in row.items() for it in items}
-    assert placed == {"a": "b0", "b": "b2", "c": "evening"}  # set-up time doesn't move a program earlier
-
-
-def test_overlay_counts_a_busy_calendar_and_shows_needs_in_words():
-    rows = [ev(f"Ski lesson · {chr(65 + i)}.Z.", source="ski_schedule", program_code="SKI", event_type="individual lesson",
-               start=f"{WED} 09:00", end=f"{WED} 11:30", department="Ski & Snowboard", calendar="Ski & Snowboard schedule",
-               notes="NOT STAFFED: needs an instructor" if i == 0 else "", event_id=f"s{i}") for i in range(5)]
-    o = overlay.build(_with_cal(events(*rows)), date(2026, 12, 9))
-    (_, row), = o["rows"]
-    (item,) = row["b0"]
-    assert item.counted and item.text == "5 lessons" and len(item.ids) == 5
-    assert item.small == "1 needs an instructor"
-
-
-def test_overlay_shows_a_salesforce_class_once_with_its_sign_ups():
-    df = _with_cal(events(
-        _cal("IC - Winter Session", f"{WED} 15:30", f"{WED} 17:15", event_id="cal", staff=["ana", "ben"]),
-        _sf("Indoor Climbing - Winter Session", f"{WED} 15:45", f"{WED} 17:00", booked=5, event_id="sf"),
-        _sf("Pickleball - Winter Session", f"{WED} 10:30", f"{WED} 11:45", code="PB", event_id="lonely"),
-    ))
-    items = [it for _, row in overlay.build(df, date(2026, 12, 9))["rows"] for its in row.values() for it in its]
-    pair = next(it for it in items if "cal" in it.ids)
-    assert pair.ids == ["cal", "sf"] and pair.small == "2 staff · 5 of 8 signed up"
-    lonely = next(it for it in items if "lonely" in it.ids)
-    assert "not on the Adventure Schedule" in lonely.needs
 
 
 # ---------------------------------------------------------------------------

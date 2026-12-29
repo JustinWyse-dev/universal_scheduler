@@ -3,9 +3,7 @@ and where they show (Home, My schedule). Invented data only; the pages run in sa
 pointed at an empty folder."""
 from __future__ import annotations
 
-import re
-from datetime import date, datetime, timedelta
-from html import unescape
+from datetime import date, datetime
 from types import SimpleNamespace
 
 import pandas as pd
@@ -520,50 +518,6 @@ def test_a_conflict_someone_is_on_isnt_one_to_decide_and_review_opens_on_this_we
     assert (item.title, item.count) == ("Decide 1 conflict this week", 1)
 
 
-def _plain_text(at) -> str:
-    return unescape(re.sub(r"<[^>]+>", " ", " ".join(m.value for m in at.markdown))).replace(ui.NBSP, " ")
-
-
-def test_to_do_links_carry_the_bookings_and_the_week_with_the_same_count(monkeypatch):
-    """Home's To do and the page each row opens agree: Leadership's "Find an instructor for N lessons" opens
-    Open needs on those N ("The N from To do", each with its best fit, then "Show all"), and a program manager's
-    "Decide N conflicts this week" opens Conflicts on this week, its bottom line counting the same N."""
-    from urllib.parse import parse_qs
-
-    home = run_page(monkeypatch, "home", LEAD)
-    assert errors(home) == []
-    [link] = [p for p in home.get("page_link") if "ids=" in p.proto.query_string]
-    ids = parse_qs(link.proto.query_string)["ids"][0].split(",")
-    said = re.search(r"Find an instructor for (\d+) (?:lessons|programs)", _plain_text(home))
-    assert said and int(said.group(1)) == len(ids) > 1
-    [item] = [p for p in home.get("page_link") if "ids=" in p.proto.query_string]
-    assert item.proto.page.endswith("needs")  # Open needs, not Assignments
-    page = run_page(monkeypatch, "needs", LEAD, {"ids": ",".join(ids)})
-    assert errors(page) == []
-    assert f"The {len(ids)} from To do" in _plain_text(page)
-    shown = re.findall(r"rb-st rb-st-\w+'><span aria-hidden='true'>", " ".join(m.value for m in page.markdown))
-    assert len(shown) >= len(ids)  # a card for each, at least (one may need volunteers too)
-    [show] = [b for b in page.button if b.key == "needs_show_all"]
-    show.click().run()
-    assert errors(page) == [] and "from To do" not in _plain_text(page)
-
-    home = run_page(monkeypatch, "home", PM)
-    assert errors(home) == []
-    [link] = [p for p in home.get("page_link") if "mine=1" in p.proto.query_string]
-    query = {k: v[0] for k, v in parse_qs(link.proto.query_string).items()}
-    assert query["range"] == "week"
-    assert (query["from"], query["to"]) == (TODAY.isoformat(), (TODAY + timedelta(days=6 - TODAY.weekday())).isoformat())
-    said = re.search(r"Decide (\d+) conflicts? this week", _plain_text(home))
-    assert said
-    page = run_page(monkeypatch, "conflicts", PM, query)
-    assert errors(page) == []
-    # Conflicts opens on This week (today to Sunday, counts.this_week), the dates To do counted.
-    assert page.session_state["conf_range"] == "week" and "conf_dates" not in page.session_state
-    bluf = re.search(r"(\d+) yours to decide", _plain_text(page))
-    assert bluf and int(bluf.group(1)) == int(said.group(1))
-    assert "mine" not in page.query_params  # said once: a later change of dates stays
-
-
 def test_lodge_and_operations_moves_a_booking_out_of_a_closed_room():
     """Closed is closed: a booking in a closed room this week is Lodge & operations' to move, as a double-booked room
     is theirs to fix. It is never called a double-booking, and a program manager's To do leaves it to Lodge."""
@@ -756,69 +710,86 @@ def test_program_lines_count_the_open_conflicts_of_their_own_day():
 # ---------------------------------------------------------------------------
 # The pages
 # ---------------------------------------------------------------------------
-# Each role's Home opens on its own first part (Home, round 2), the first box under the toolbar and the switcher.
-FIRST_PART = {LEAD: "rb_hold_home_chips", PM: "rb_hold_home_chips", "Volunteer team": "rb_hold_signoff_home",
+# Each role's Home opens on its own first part (Home, round 2), the first box under the toolbar: a program manager's
+# and Leadership's the day's picture, beside Needs you today and This week (Wave 23).
+FIRST_PART = {LEAD: "rb_hold_home_day", PM: "rb_hold_home_day", "Volunteer team": "rb_hold_signoff_home",
               "Lodge & operations": "rb_hold_lodge_counts", "Group reservations": "rb_hold_groups_counts",
               STAFF: "rb_my_cols", VOL: "rb_hold_next"}
 
 
 def _top_keys(at) -> list[str]:
-    """The keys of the page's top-level parts, in the order drawn (the toolbar and the switchers left out: the Program
-    switcher, and a Ski & Snowboard staff member's My day | Front desk, views/front_desk.py)."""
+    """The keys of the page's top-level parts, in the order drawn, a row with no key of its own read as the parts in
+    it (a planner's picture and column, Wave 23); the toolbar and the switchers left out (a Ski & Snowboard staff
+    member's My day | Front desk, views/front_desk.py)."""
     from roundup.views import front_desk
-    keys = [str(getattr(at.main.children[i], "key", "") or "") for i in sorted(at.main.children)]
-    return [k for k in keys if k and k not in ("home_toolbar", "home_program_row", front_desk.ROW)]
+
+    def keyed(node) -> list[str]:
+        key = str(getattr(node, "key", "") or "")
+        if key:
+            return [key]
+        kids = getattr(node, "children", None) or {}
+        return [k for i in sorted(kids) for k in keyed(kids[i])]
+    keys = [k for i in sorted(at.main.children) for k in keyed(at.main.children[i])]
+    return [k for k in keys if k not in ("home_toolbar", "home_program_row", front_desk.ROW)]
 
 
 @pytest.mark.parametrize("role", [r for r in C.VIEW_ROLES if r != C.DISPLAY_ROLE])
-def test_home_starts_with_what_each_role_needs_first_and_keeps_to_do(monkeypatch, role):
-    """A program manager and Leadership open on the day's chips (To do one click away, folded), the volunteer team on
-    the urgent spots to offer and its coverage board, Lodge & operations and Group reservations on their count lines,
-    a staff member on their day and a volunteer on their spots or shifts. To do is on every planner's Home."""
+def test_home_starts_with_what_each_role_needs_first(monkeypatch, role):
+    """A program manager and Leadership open on the day's picture beside Needs you today and This week, and the
+    volunteer team on the urgent spots to offer and its coverage board, with no To do (Wave 23); Lodge & operations
+    and Group reservations on their count lines, a staff member on their day and a volunteer on their spots or shifts,
+    each with To do."""
     at = run_page(monkeypatch, "home", role)
     assert errors(at) == []
     assert len(h1s(at)) == 1
-    assert _top_keys(at)[0] == FIRST_PART[role], _top_keys(at)
+    first = [k for k in _top_keys(at) if not k.startswith("evb-")]  # a day's banners (buttons) head its picture
+    assert first[0] == FIRST_PART[role], _top_keys(at)
     h2s = [m.value for m in at.markdown if "<h2" in m.value]
     if role == VOL:  # Spots that need you, the shift card, then To do (views/volunteer_day.py), when there is any
         assert h2s and any(w in h2s[0] for w in ("Spots that need you", "To do", "Your shifts"))
         return
-    assert any(">To do<" in h for h in h2s), h2s
+    if role in (LEAD, PM, "Volunteer team"):
+        assert not any(">To do<" in h for h in h2s), h2s
+    else:
+        assert any(">To do<" in h for h in h2s), h2s
+    if role in (LEAD, PM):
+        shown = " ".join(m.value for m in at.markdown)
+        assert "Needs you today" in shown or "Nothing needs you" in shown
     if role == STAFF:  # their working day (views/my_day.py): the day on the left, To do in the right column
         assert ">Today<" in h2s[0]
-    if role == LEAD:  # Whole center: Programs today, worst first, before To do
-        assert "worst first" in h2s[0]
     if role == "Volunteer team":
-        assert "Urgent spots to offer (" in h2s[0] and ">Volunteer coverage<" in h2s[1] and ">To do<" in h2s[2]
+        assert "Urgent spots to offer (" in h2s[0] and ">Volunteer coverage<" in h2s[1]
     if role == "Group reservations":  # its groups table, then the holds to follow up, then To do
         assert "Holds to follow up" in h2s[0]
 
 
 @pytest.mark.parametrize("role", [PM, LEAD, "Volunteer team", "Lodge & operations", "Group reservations"])
-def test_whole_center_reads_a_row_per_program_before_to_do(monkeypatch, role):
-    """A program manager and Leadership read every program's day on Whole center's scoreboard (views/center_home.py),
-    worst first, a row per program with lessons that day, before To do (folded: "All of To do (N)"). The other roles
-    have no program rows: their own count lines say their day."""
-    from roundup.views import center_home
+def test_whole_center_reads_the_day_by_program(monkeypatch, role):
+    """A program manager (picking Whole center under Showing) and Leadership (opening on it) read every program's day
+    as one picture, a row per program (views/center_home.by_program on ui.day_timeline; Wave 23, in place of the
+    scoreboard and To do under it). The other roles have no Whole center: their own count lines say their day."""
+    from roundup.views import center_home, manager_home
 
-    from .test_manager_boards import TODO_FOLD, _at, _order
+    seen: list[list[str]] = []
+    real = center_home.by_program
+
+    def spy(ctx, day, shown):
+        seen.append(sorted(set(shown["department"].astype(str))))
+        real(ctx, day, shown)
+    monkeypatch.setattr(center_home, "by_program", spy)
     at = run_page(monkeypatch, "home", role)
     assert errors(at) == []
-    if role == PM:  # one program at a time (views/manager_home.py): the scoreboard is Whole center's
-        assert center_home.SCOREBOARD not in _top_keys(at)
-        at.segmented_control(key="home_program").set_value("Whole center").run()
+    if role == PM:  # one program at a time (views/manager_home.py): Whole center is Showing's last choice
+        assert not seen
+        at.selectbox(key=manager_home.KEY).set_value(manager_home.WHOLE).run()
         assert errors(at) == []
-    names = [unescape(b.label).replace(ui.ZWSP, "") for b in at.button
-             if str(b.key or "").startswith("home-sb-") and str(b.key).endswith("-name")]
     if role not in todo.LINE_ROLES:
-        assert center_home.SCOREBOARD not in _top_keys(at) and not names
-        assert not [m for m in at.markdown if "rb-plines" in str(m.value)]
+        assert not seen
         return
-    order = _order(at.main)
-    assert _at(order, "rb_hold_home_chips") < _at(order, center_home.SCOREBOARD) < _at(order, TODO_FOLD)
-    assert names and all(n in C.DEPARTMENT_CALENDARS for n in names), names
-    if role == PM:  # Whole center: every program with lessons that day, My programs' among them
-        assert set(at.session_state["view_depts"]) <= set(names)
+    assert seen and len(seen[-1]) > 1, seen  # every program's bookings, in one picture
+    assert at.main.get("arrow_vega_lite_chart") or at.main.get("vega_lite_chart")
+    assert not [b for b in at.button if str(b.key or "").startswith("home-sb-")]  # no scoreboard
+    assert not [e for e in at.expander if e.label.startswith("All of To do")]  # and no To do under it
 
 
 def _store(at):

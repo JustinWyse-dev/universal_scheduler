@@ -3,9 +3,8 @@
 (a)-(f) a staff member confirms the day once, is asked nothing twice and nothing on their own time off, and reads
 hours in words; (g) Home's Conflicts pop-up draws the Conflicts page's pane; (h) To do's Find someone opens Fill this
 booking with Back to To do; (i) the volunteer team's board: one count, How soon, Offer it, nothing twice; (j) Groups'
-Confirmed without a check and holds striped; (k) Lodge's closed rooms with their reason, no box that scrolls; (l) Who's
-working in names and hours in words, a name opening Someone's schedule only for planners; (m) a volunteer's next
-shift first, with Confirm.
+Confirmed without a check and holds striped; (k) Lodge's closed rooms with their reason, no box that scrolls; (m) a
+volunteer's next shift first, with Confirm. ((l), Who's working on Home, went in Wave 23.)
 
 Invented people and bookings only. The pages run in sample mode with data/raw/ pointed at an empty folder and the
 clock pinned; sample people are never named here: the sample is searched for what a test needs."""
@@ -23,7 +22,7 @@ from roundup import data, myday, planning, resday, rules, seats, ui
 from roundup import config as C
 from roundup.store import Store
 from roundup.views import answer, assign, conflicts as conflicts_view, fill, groups_home, home, lodge_home, my_day
-from roundup.views import my_schedule, team_day, team_home, volunteer_day
+from roundup.views import my_schedule, team_home, volunteer_day
 
 from .conftest import ev, events
 from .test_home import _merged, _person, _store
@@ -346,8 +345,8 @@ def test_the_team_board_opens_on_today_and_tomorrow_and_never_lists_an_urgent_sp
             pointing += 1
             assert not [k for k in buttons if k.startswith("vt-offer-")]
     assert pointing  # the sample's soonest spots are in Urgent spots to offer
-    # To do's volunteer-spots row isn't drawn here: the board lists them.
-    assert not any(str(getattr(b, "key", "") or "").endswith(home.TEAM_SPOTS_ROW) for b in _blocks(at.main))
+    # No To do here (Wave 23), so never its volunteer-spots row ("vol-spots"): the board lists them.
+    assert not any(str(getattr(b, "key", "") or "").endswith("vol-spots") for b in _blocks(at.main))
 
 
 def test_a_booking_in_urgent_spots_has_words_not_a_second_button(monkeypatch):
@@ -419,37 +418,6 @@ def test_lodges_home_draws_no_scroll_box(monkeypatch):
     page = " ".join(str(m.value) for m in at.markdown)
     assert "rb-lg-scroll" not in page
     assert not [b for b in _blocks(at.main) if "scroll" in str(getattr(b, "key", "") or "")]
-
-
-# ---------------------------------------------------------------------------
-# (l) Who's working: names, hours in words, a name opens Someone's schedule for planners only
-# ---------------------------------------------------------------------------
-def _working_rows():
-    return [{"name": "Pat Example", "staff_id": "pat-example", "role": "Instructor", "department": "Recreation",
-             "first": pd.Timestamp("2026-12-16 08:00"), "last": pd.Timestamp("2026-12-16 15:45"), "hours": 7.75,
-             "week": {"hours": 22.5, "limit": 40, "over": False}, "on": [("8:00 AM", "Archery · Morning Group")],
-             "ids": ["e1"]}]
-
-
-def test_whos_working_is_hours_in_words_and_a_name_opens_their_schedule_for_planners(monkeypatch):
-    tokens = []
-
-    def token(staff_id, day):
-        tokens.append(staff_id)
-        return f"person:{staff_id}:{day.isoformat()}"
-
-    monkeypatch.setattr(team_day, "person_token", token, raising=False)
-    planner = home.working_html(_working_rows(), TODAY, plans=True)
-    assert tokens == ["pat-example"] and "person:pat-example:2026-12-16" in planner
-    assert "7\u00be hours" in planner and "22\u00bd of 40" in html.unescape(planner).replace("\u2060", "")
-    assert not re.search(r"\d+\.\d+", re.sub(r"<[^>]+>", " ", planner).replace("width:", ""))
-    tokens.clear()
-    staff = home.working_html(_working_rows(), TODAY, plans=False)
-    assert tokens == [] and "data-rb-open" not in staff and "Hours" not in staff and "7\u00be" not in staff
-    assert "<strong>Pat Example</strong>" in staff
-    # Over the limit: words and a navy clock, never red.
-    over = home.week_bar_html({"hours": 44, "limit": 40, "over": True})
-    assert "Over the limit" in over and "red" not in over.lower()
 
 
 # ---------------------------------------------------------------------------

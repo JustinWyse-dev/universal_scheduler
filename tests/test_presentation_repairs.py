@@ -1,7 +1,6 @@
-"""Repairs from the review of Tuesday's presentation path (docs/DEMO_SCRIPT.md): Who's working wraps instead of
-cutting its titles; a best fit in Details is put on its booking right there; the Assign form and the Duties tab
-say what they did where it was done; a range of times stays on one line; the script says what each screen shows
-at every size. Invented data only: pages run on the invented sample, with data/raw/ pointed at an empty folder and
+"""Repairs from the review of Tuesday's presentation path (docs/DEMO_SCRIPT.md): a best fit in Details is put on
+its booking right there; the Assign form and the Duties tab say what they did where it was done; a range of times
+stays on one line; the script says what each screen shows at every size. (Home's Who's working went in Wave 23.) Invented data only: pages run on the invented sample, with data/raw/ pointed at an empty folder and
 the clock pinned. Bookings and people are found by what they are, never by their invented names."""
 from __future__ import annotations
 
@@ -23,7 +22,6 @@ from .test_pages import errors, open_as, run_page
 ROOT = Path(__file__).resolve().parents[1]
 PM, LEAD = "Program manager", "Leadership"
 TODAY = date(2026, 12, 16)  # a Wednesday in the sample's committed weeks
-SAT = date(2026, 12, 12)    # a Saturday with ski flex instructors on call and a full Recreation day
 
 
 @pytest.fixture(autouse=True)
@@ -61,94 +59,6 @@ def _planned(role: str = PM) -> ui.Context:
     db = store.Store.open("sample")
     snap, violations, attention, plans = ui.load_planned("sample", role, db)
     return ui.Context(snap, violations, attention, ui.View(role=role), TODAY, db, plans, db.version())
-
-
-# ---------------------------------------------------------------------------
-# Home > Who's working: a list that wraps, never a canvas table cut at its edge
-# ---------------------------------------------------------------------------
-def test_whos_working_says_every_booking_in_full_with_its_time_and_each_name_opens_the_day():
-    t = pd.Timestamp
-    rows = [{"name": "Ash Example", "role": "instructor", "department": "Recreation", "first": t("2026-12-12 10:30"),
-             "last": t("2026-12-12 18:30"), "hours": 5.25,
-             "on": [("10:30 AM", "TB - Sample Charter Academy"), ("12:45 PM", "FTB - Sample Rehab Partners"),
-                    ("5:15 PM", "IC - Sample Elementary School")], "ids": ["a", "b", "c"]},
-            {"name": "Bo Example", "role": "intern", "department": "Recreation", "first": t("2026-12-12 08:00"),
-             "last": t("2026-12-12 09:00"), "hours": 1.0, "on": [("8:00 AM", "Intern Front Desk")], "ids": ["d"]}]
-    out = home.working_html(rows, SAT)
-    words = _text(out)
-    for when, title in rows[0]["on"]:  # every title whole, each on a line with its start time
-        assert f"{when} {title}" in words
-    assert "10:30 AM– 6:30 PM" in words and "5¼ hours" in words and "1 hour" in words
-    assert f"10:30{ui.NBSP}AM–<wbr>6:30{ui.NBSP}PM" in out  # the hours may wrap after their dash, never in a time
-    # One department for everyone: nothing says it, since it would say the same thing on every row.
-    assert "Department" not in out and "department" not in _text(out).lower()
-    # Several: each under its person's role, never a fifth column (extra-large text cut it at the box's edge).
-    several = home.working_html([rows[0], {**rows[1], "department": "Adventure"}], SAT)
-    assert ">Role and department<" in several and ">Department<" not in several
-    assert "data-label='Role and department'" in several and "Intern Adventure" in _text(several)
-    assert "Instructor" in words and "instructor" not in words  # a role reads as Team day says it (cp3a #22)
-    assert several.count("<th scope='col'>") == 4
-    # Each name is a button, and its row too, opening everything that person is on that day.
-    buttons = re.findall(r"<button type='button' class='rb-who' data-rb-open=\"([^\"]+)\">([^<]+)</button>", out)
-    assert [n for _, n in buttons] == ["Ash Example", "Bo Example"]
-    asked = [__import__("json").loads(html.unescape(p)) for p, _ in buttons]
-    assert asked[0] == {"ids": ["a", "b", "c"], "heading": "Ash Example · Sat Dec 12"}
-    assert out.count("<tr data-rb-open=") == 2
-    assert "rb-board-wrap rb-working" in out  # a frame that grows with its rows (ui.py's CSS)
-
-
-def test_home_draws_whos_working_as_that_list_and_opens_a_persons_day(monkeypatch):
-    # Whole center keeps Who's working (one program's Team day shows the same people, so it has none).
-    at = open_as(monkeypatch, "home", LEAD, {"day": SAT.isoformat()})
-    assert errors(at) == [] and at.session_state["home_view"] == "By program"  # Whole center's first picture
-    assert not [d for d in at.dataframe if "Scheduled on" in list(d.value.columns)]  # no canvas table
-    [board] = [m.value for m in at.markdown if "rb-working" in m.value]
-    assert "Scheduled on" in board and board.count("class='rb-who'") >= 3
-    assert home.WORKING_HINT_PLANNER in [c.value for c in at.caption]
-    # Time blocks draw their own clickable grid on the same page: one click handler for both, so no clash.
-    at.segmented_control(key="home_view").set_value("Time blocks").run()
-    assert errors(at) == [] and at.session_state["home_view"] == "Time blocks"
-    assert any("rb-overlay" in str(m.value) for m in at.markdown)
-
-
-def _paths(node, want, path=()):
-    """Where in the page's tree the blocks `want` picks sit: each one's path of child positions."""
-    for i, child in getattr(node, "children", {}).items():
-        if want(child):
-            yield path + (i,)
-        yield from _paths(child, want, path + (i,))
-
-
-def test_switching_homes_view_keeps_the_tabs_under_it_in_place(monkeypatch):
-    """Leadership's Time blocks to Timeline moved what's under the day up and down (layout shift 0.68 at
-    1366x768): each view drew a different number of things, so the tabs under it came at another place in the
-    page and were drawn anew. The day is one box now, whatever view is in it, and the box keeps its last height
-    until the new view is drawn (ui._theme_marker's hold watches it go stale and come back). The tabs became quiet
-    links with their counts (Vehicles & rooms, Team availability): they keep their place the same way."""
-    def links_at(view: str) -> tuple:
-        at = open_as(monkeypatch, "home", PM, {"day": SAT.isoformat()}, view_depts=["Recreation"], home_view=view)
-        assert errors(at) == [] and at.session_state["home_view"] == view
-        found = list(_paths(at.main, lambda b: str(getattr(b, "key", "") or "") == "home_under_links"))
-        assert len(found) == 1, view
-        labels = [str(p.proto.label) for p in at.main.get("page_link")]
-        assert any(x.startswith("Vehicles & rooms: ") for x in labels), labels
-        assert any(x.startswith("Team availability: ") for x in labels), labels
-        return found[0]
-    assert len({links_at(view) for view in home.VIEWS}) == 1
-    js = ui._theme_marker()
-    assert home.DAY_BOX.startswith("rb_hold_") and "[data-stale=\"true\"]" in js
-    assert "attributeFilter: ['data-stale']" in js
-
-
-def test_the_rail_counts_on_call_instructors_only_in_the_programs_on_screen(monkeypatch):
-    """A Recreation manager's rail said "On call: 2 ski flex instructors"."""
-    def rail(*depts: str) -> str:
-        at = open_as(monkeypatch, "home", PM, {"day": SAT.isoformat()}, view_depts=list(depts))
-        assert errors(at) == []
-        [duty] = [m.value for m in at.markdown if "<dt>Manager</dt>" in m.value]
-        return _text(duty)
-    assert "On call" not in rail("Recreation")
-    assert "On call 2 ski flex instructors" in rail("Ski & Snowboard")
 
 
 # ---------------------------------------------------------------------------
@@ -449,13 +359,6 @@ def test_the_script_says_where_fix_first_is_at_every_size():
     assert "**Fix first**, beside the day (on a phone, under the chips)" in flat
 
 
-def test_the_script_clicks_a_name_in_whos_working_as_the_screen_says():
-    flat = _flat(SCRIPT)
-    assert "Tick the row of the instructor" not in flat
-    assert "Click the name of the instructor who is on three things" in flat
-    assert home.WORKING_HINT_PLANNER.startswith("Click a name")
-
-
 def test_the_script_promises_only_what_every_size_shows():
     flat = _flat(SCRIPT)
     # How many blocks fit depends on the width (beside the rail since Home, round 2): Later shows the rest.
@@ -482,27 +385,6 @@ def test_the_script_shows_the_best_fit_put_on_in_place():
 # ---------------------------------------------------------------------------
 # The review of these repairs: volunteers counted, an Undo that can put it all back, notes that agree
 # ---------------------------------------------------------------------------
-
-def test_whos_working_lists_staff_only_and_counts_volunteers():
-    """Who's working never gives a volunteer a row, a name or hours (as Staff & hours): one counted line."""
-    ctx = _planned(LEAD)
-    rows = home.working_rows(ctx, TODAY)
-    vol_names = {ctx.staff_name(s) for s in ctx.volunteer_ids}
-    assert rows and vol_names and not {r["name"] for r in rows} & vol_names
-    board = home.working_html(rows, TODAY)
-    assert not [v for v in vol_names if v in board]
-    n = home.volunteers_working(ctx, TODAY)
-    assert n > 0  # the sample's volunteer ski instructors teach that Wednesday
-    assert home.volunteers_line(n) == f"Volunteers aren't listed here. {n} have time on the shared calendars this day."
-    assert home.volunteers_line(1).startswith("Volunteers aren't listed here. 1 has ") and home.volunteers_line(0) == ""
-
-
-def test_home_counts_volunteers_under_whos_working_and_names_none(monkeypatch):
-    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
-    assert errors(at) == []
-    [board] = [m.value for m in at.markdown if "rb-working" in m.value]
-    assert "Volunteers aren't listed here. 3 have time" in _text(board) and ">volunteer<" not in board
-    assert home.WORKING_HINT_PLANNER in [c.value for c in at.caption]
 
 
 def test_assign_and_publish_keeps_undo_only_when_it_closed_no_offer(monkeypatch, reruns):

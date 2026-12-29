@@ -337,7 +337,8 @@ def test_coverage_starts_on_this_weeks_monday_and_by_person_holds_the_weekly_hou
 
 
 # ---------------------------------------------------------------------------
-# Wave 18, L9: Home's To approve says what a yes does, approves the clear ones at once and finds cover in place
+# Wave 18, L9: Home's To approve said what a yes does (Team availability's To approve still does); since Wave 23
+# Home's Waiting for your yes counts what waits and Review opens it
 # ---------------------------------------------------------------------------
 def _alone_on_a_lesson(staff: pd.DataFrame) -> tuple[str, str, str]:
     """(program, staff id, event id): a lesson still to come that only one staff member teaches, in a program none of
@@ -374,7 +375,13 @@ def run_home(monkeypatch, role: str, programs: list[str]) -> AppTest:
     return at
 
 
-def test_homes_to_approve_says_what_a_yes_does_and_finds_cover_in_place(monkeypatch):
+def test_homes_waiting_row_counts_what_waits_and_review_opens_to_approve(monkeypatch):
+    """Wave 23: Home lists no approvals. Needs you today ends with "Waiting for your yes: 3 time off", the menu's one
+    count by kind, never a reason; Review opens Team availability's To approve, where each item says what a yes does
+    (the tests above)."""
+    from roundup.views import home
+    switched = []
+    monkeypatch.setattr(home.st, "switch_page", lambda page, query_params=None: switched.append(query_params))
     staff = data.load_snapshot("sample").staff
     dept, sid, eid = _alone_on_a_lesson(staff)
     others = [s for s in staff.loc[(staff["department"] == dept) & (staff["role"] != "volunteer"), "staff_id"]
@@ -383,34 +390,16 @@ def test_homes_to_approve_says_what_a_yes_does_and_finds_cover_in_place(monkeypa
     assert errors(at) == []
     db = page_store(at)
     lesson_day = data.load_snapshot("sample").events.set_index("event_id").loc[eid, "start"].date()
-    short = ask_off(db, sid, lesson_day)  # over a lesson only they teach: not clear
-    clear = [ask_off(db, s, FAR + timedelta(days=i)) for i, s in enumerate(others[:2])]  # far ahead: clear
+    ask_off(db, sid, lesson_day)  # over a lesson only they teach
+    for i, s in enumerate(others[:2]):
+        ask_off(db, s, FAR + timedelta(days=i))
     at.run()
     assert errors(at) == []
-    rows = [plain(m.value) for m in at.markdown if "rb-appr-head" in m.value]
-    assert rows and all(("Fine to approve: nothing else needs them" in r) != ("Approve, then find cover" in r)
-                        for r in rows)
-    assert any("Approve, then find cover" in r and "without an instructor" in r for r in rows)
-    assert not [r for r in rows if "reason" in r.lower()]
-    n = avail.to_approve(avail.waiting(planning.Plans.from_store(db), staff, [dept]))
-    assert any(f"To approve ({n})" in plain(m.value) for m in at.markdown)  # the menu's one count, unchanged
-    if len(clear) == 2:
-        bulk = at.button(key="home_ap_clear_home")
-        assert bulk.label == "Approve the 2 that are clear"
-        bulk.click().run()
-        assert errors(at) == []
-        assert [db.get("availability_exceptions", i)["status"] for i in clear] == ["approved", "approved"]
-        assert db.get("availability_exceptions", short)["status"] == "proposed"
-    ok = at.button(key=ui.wkey("home_ap_ok", "home", "availability_exceptions", short))
-    ok.click().run()
-    assert errors(at) == []
-    assert db.get("availability_exceptions", short)["status"] == "approved"
-    said = [plain(m.value) for m in at.markdown if "rb-done" in m.value]
-    assert any(s.startswith("Approved: ") for s in said)
-    cover = [b for b in at.button if str(b.label).replace("\u00a0", " ").startswith("Find cover: ")]
-    assert cover, "a yes that leaves the lesson short offers Find cover in place"
-    cover[0].click().run()
-    assert errors(at) == []
-    opened = at.session_state["_rb_assign"]["event_id"]  # Fill this booking, over Home
-    evs = data.load_snapshot("sample").events.set_index("event_id")
-    assert opened == eid or (sid in list(evs.loc[opened, "staff"]) and evs.loc[opened, "start"].date() == lesson_day)
+    assert not [m for m in at.markdown if "rb-appr-head" in m.value]  # no inbox of cards on Home
+    found = avail.waiting(planning.Plans.from_store(db), staff, [dept])
+    [line] = [plain(m.value) for m in at.markdown if "rb-ff-wait" in m.value and "<p" in m.value]
+    assert line.startswith("Waiting for your yes:")
+    assert f"{len(found['time_off'])} time off" in line and len(found["time_off"]) >= 1 + len(others[:2])
+    assert "reason" not in line.lower()
+    at.button(key="home_appr_review").click().run()
+    assert switched == [{"tab": "approve"}]

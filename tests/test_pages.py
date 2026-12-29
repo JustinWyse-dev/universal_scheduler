@@ -609,21 +609,22 @@ def _to_do_approve(db, programs: list[str]):
 
 
 def _approve_tile(at: AppTest) -> tuple[int, str]:
-    """Home's To approve (the rail beside a program manager's day, Home round 2): its number ("To approve (3)", none
-    when nothing waits) and the line under it, what that is by kind ("1 time-off request · 2 availability
-    answers")."""
-    texts = [" ".join(re.sub(r"<[^>]+>", " ", str(m.value)).replace(ui.NBSP, " ").split()) for m in at.markdown]
-    for i, text in enumerate(texts):
-        found = re.search(r"To approve(?: \((\d+)\))?$", text)
-        if found and "rb-rail-head" in str(at.markdown[i].value):
-            return int(found.group(1) or 0), texts[i + 1] if i + 1 < len(texts) else ""
-    raise AssertionError("no To approve on Home")
+    """Home's Waiting for your yes (the last row of Needs you today, Wave 23): how many approvals wait (time off,
+    availability and changes to hours; drafts wait to be published, not approved) and the row's words ("Waiting for
+    your yes: 1 time off · 2 availability · 3 drafts"); (0, "") when nothing waits."""
+    lines = [" ".join(re.sub(r"<[^>]+>", " ", str(m.value)).replace(ui.NBSP, " ").split()) for m in at.markdown
+             if "rb-ff-wait" in str(m.value) and "<p" in str(m.value)]
+    if not lines:
+        return 0, ""
+    [line] = lines
+    line = line[line.index("Waiting for your yes:"):]  # (after its icon's name)
+    return sum(int(n) for n in re.findall(r"(\d+) (?:time off|availability|changes? to hours)", line)), line
 
 
 def test_run_d_time_off_asked_for_counts_on_the_managers_home(monkeypatch, pinned):
     """Run D: the manager's Home tile counted weeks sent in but not time off asked for on its own, and said
-    "1 availability answers to approve". It now shows the one count To do, Team availability, Assignments
-    and the menu show (avail.waiting_for), in the same words."""
+    "1 availability answers to approve". Home's Waiting for your yes row (Wave 23) now counts the one number To do,
+    Team availability, Assignments and the menu show (avail.waiting_for), each kind with real plurals."""
     from roundup import data
     staff = run_page(monkeypatch, "my", "Staff member")
     who = staff.session_state["view_person"]
@@ -637,14 +638,12 @@ def test_run_d_time_off_asked_for_counts_on_the_managers_home(monkeypatch, pinne
     assert errors(manager) == []
     after, words = _approve_tile(manager)
     assert after == before + 1
-    # The time off is named as what it is, with real plurals ("1 time-off request", never "1 ... requests").
-    assert "time-off request" in words
-    assert not re.search(r"\b1 (availability answers|time-off requests|changes to hours)\b", f"{after} {words}")
-    # The same number as To do (Todo.count), and the same kinds in the same words: To do says "Approve 1
-    # time-off request", the tile's help "1 time-off request to approve." (or the total first for several kinds).
+    # The time off is named as what it is, with real plurals ("1 change to hours", never "1 changes to hours").
+    assert words.startswith("Waiting for your yes:") and " time off" in words
+    assert not re.search(r"\b1 changes to hours\b", words)
+    # The same number as To do (Todo.count) and the menu.
     item = _to_do_approve(staff.session_state["_rb_store_sample"], [dept])
     assert item is not None and after == item.count
-    assert item.title.removeprefix("Approve ") in f"{after} {words}"
 
 
 def test_run_b_what_staff_send_reaches_a_manager_in_another_browser(monkeypatch, pinned):
@@ -803,16 +802,17 @@ def test_each_booking_shows_once_on_home_calendar_open_needs_and_program_schedul
     def drawn(at) -> str:
         return " ".join(str(m.value) for m in [*at.markdown, *at.html])
 
+    from roundup.views import center_home
+    pictured: dict[str, list] = {}
+    real_picture = center_home.by_program
+    monkeypatch.setattr(center_home, "by_program", lambda ctx, d, shown: (
+        pictured.update(ids=list(shown["event_id"])), real_picture(ctx, d, shown))[1])
     at = run_page(monkeypatch, "home", "Leadership", {"day": day.isoformat()})
     assert errors(at) == []
     assert not [h for h in hidden if h in drawn(at)]
-    # Leadership's Whole center opens on its problems (docs/DECISIONS.md), and its next 14 days fold a busy program
-    # to one line: Show all, then the day as Time blocks, a box a booking.
-    at.button(key="home_chips_all").click().run()
-    at.button_group(key="home_view").set_value("Time blocks").run()
-    assert errors(at) == []
-    page = drawn(at)
-    assert all(k in page for k in kept_today) and not [h for h in hidden if h in page]
+    # Leadership's Whole center is the day by program (Wave 23): each booking once, the session and never its copy.
+    ids = pictured.get("ids") or []
+    assert kept_today <= set(ids) and not set(ids) & hidden and len(ids) == len(set(ids))
 
     seen: list[str] = []
     real = calendar_view.grouped_events

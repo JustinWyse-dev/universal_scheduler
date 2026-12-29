@@ -200,7 +200,10 @@ def test_home_sends_each_role_to_its_own_home(monkeypatch, role, where):
     assert seen == [where]
 
 
-def test_the_volunteer_teams_home_is_its_boards_then_to_do_on_duty_and_availability(monkeypatch):
+def test_the_volunteer_teams_home_is_its_urgent_spots_and_coverage_board_and_nothing_else(monkeypatch):
+    """Wave 23: the title row, Urgent spots to offer and the coverage board (team_home.top), then only "Changed since
+    you looked (N)", folded, when something changed: no To do, On duty or Availability (Team availability and Open
+    needs have them)."""
     from roundup.views import team_home
     order: list[str] = []
     monkeypatch.setattr(team_home, "_draw", lambda ctx, day: order.append("urgent"))
@@ -209,12 +212,10 @@ def test_the_volunteer_teams_home_is_its_boards_then_to_do_on_duty_and_availabil
     assert order == ["urgent"]
     assert len(h1s(at)) == 1 and helps(at) == 1
     assert not [b for b in at.button if str(b.key or "").startswith("rb_kpi_")]  # no tiles
-    page = " ".join(str(m.value) for m in at.markdown)
-    todo_at, duty_at = page.find(">To do<"), page.find("On duty")
-    assert 0 <= todo_at < duty_at, (todo_at, duty_at)
-    # On duty and Availability side by side on a computer.
-    cols = [c for c in at.columns if any("rb-rail-head" in str(m.value) for m in c.markdown)]
-    assert any("On duty" in " ".join(str(m.value) for m in c.markdown) for c in cols)
+    page = " ".join(str(m.value) for m in at.main.markdown)
+    for gone in (">To do<", "On duty", "Shifts you offered", ">Availability<"):
+        assert gone not in page, gone
+    assert all(e.label.startswith("Changed since you looked (") for e in at.main.expander)
 
 
 def test_the_groups_table_turns_to_cards_where_five_columns_do_not_fit():

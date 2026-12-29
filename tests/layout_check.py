@@ -2,7 +2,7 @@
 
     .\\.venv\\Scripts\\python.exe tests\\layout_check.py --quick
     .\\.venv\\Scripts\\python.exe tests\\layout_check.py --full --servers 3 --workers 9 --out <folder>
-    .\\.venv\\Scripts\\python.exe tests\\layout_check.py --roles manager --pages "home:Time blocks,calendar:Week" --widths 375,1366 --settings default,xlarge
+    .\\.venv\\Scripts\\python.exe tests\\layout_check.py --roles manager --pages "home,calendar:Week" --widths 375,1366 --settings default,xlarge
     .\\.venv\\Scripts\\python.exe tests\\layout_check.py --list          (what it would open, without opening it)
 
 It starts Roundup itself (streamlit run app.py, DATA_MODE=sample, data/raw/ pointed at an empty folder so it
@@ -11,9 +11,9 @@ websockets (nothing else to install). Each page is opened as each role ("View as
 (375x812 as a phone, 768x1024, 1366x900, 1920x1080; for a projector also 1280x720, 1366x768 and 1366x768 at
 125% zoom: --widths 1280,1366x768,1366@125) with each Accessibility & display setting (the rb_access
 cookie; dark mode is the device's own setting, which Roundup follows on a first visit). It waits until
-Streamlit has finished running and the page has stopped changing, then visits each view and tab: Home's
-Timeline, Time blocks and List; the Calendar's views; every program on Program schedules (?cal=) and its tabs;
-the tabs on every other page. In each it looks, in the page and in same-origin frames (the calendar), for:
+Streamlit has finished running and the page has stopped changing, then visits each view and tab: the Calendar's
+views; every program on Program schedules (?cal=) and its tabs; the tabs on every other page (Home has one picture
+and no view switch since Wave 23). In each it looks, in the page and in same-origin frames (the calendar), for:
 
   overlap   text drawn over another element's text or box (a tag on a card, a button over a label)  high
   spill     text that runs past the card, tile, chip, cell or button around it                     high
@@ -28,6 +28,7 @@ the tabs on every other page. In each it looks, in the page and in same-origin f
   hover     a highlight that goes nowhere: a background or border that changes under the pointer,
             or a hand, over something that holds no button, link or booking to open               medium
   uneven    tiles or cards side by side whose heights differ by more than 4 px                     low
+  first     Home's picture starting further down than this build reaches at 1366x768 (FIRST_FAILS)  high
 
 The pointer (cursor and hover) is checked by moving the mouse (the DevTools protocol's own mouse) to the middle
 of every kind of button, field, label, element with a role and board row in the page and any open pop-up, and of
@@ -38,8 +39,13 @@ Target size is measured in every state (a link inside a line of words, or a smal
 fine); --no-targets leaves it out. The keyboard is checked once per page load on a computer screen: Tab
 --focus-presses times (30) and Shift+Tab back as many, the focused thing read after each; --no-focus leaves it out.
 
+The first screen is measured on Home as a program manager and as Leadership opens it at 1366x768 with the default
+settings (Wave 23, lead item L11): where the day's picture starts (a ski board where its half days start), said in
+the summary every run and a "first" finding past FIRST_FAILS. The design's targets are FIRST_TARGETS (132 px, 230 on
+the ski board); the limits are what this build reaches, to come down as the frame and the ski board land.
+
 Pages, roles, views and calendars come from the app's own code (app.make_pages, ui.ROLE_SLUGS, ui.menu_for,
-config.CALENDARS, home.VIEWS, calendar_view.VIEWS) and tabs from the page itself, so a new page, role or tab
+config.CALENDARS, calendar_view.VIEWS) and tabs from the page itself, so a new page, role or tab
 is checked without changing this file.
 
 It writes findings.json and summary.txt to --out (with --shots, a cropped PNG per finding: the text marked in
@@ -82,7 +88,7 @@ SIZES = {"375": (375, 812, True, 2), "768": (768, 1024, False, 1), "1280": (1280
          "1366": (1366, 900, False, 1), "1366x768": (1366, 768, False, 1), "1366@125": (1093, 614, False, 1.25),
          "1920": (1920, 1080, False, 1)}
 SEVERITY = {"overlap": 3, "spill": 3, "cut": 3, "midword": 3, "sideways": 3, "torn": 3, "cursor": 3, "focus": 3,
-            "target": 3, "ellipsis": 2, "hover": 2, "uneven": 1}
+            "target": 3, "first": 3, "ellipsis": 2, "hover": 2, "uneven": 1}
 LEVELS = {"high": 3, "medium": 2, "low": 1, "never": 99}
 LEVEL_NAMES = {3: "high", 2: "medium", 1: "low"}
 KINDS = tuple(SEVERITY)
@@ -99,18 +105,28 @@ WIDGET_TESTIDS = {"stPageLink", "stTab", "stButton", "stDownloadButton", "stLink
                   "stRadio", "stSelectbox", "stMultiSelect", "stExpander", "stPopover", "stMetric", "stButtonGroup",
                   "stTextInput", "stDateInput", "stNumberInput", "stTimeInput", "stSlider", "stCaptionContainer",
                   "stHeading", "stAlert", "stDataFrame", "stTable", "stFormSubmitButton"}
+# Home's first screen (Wave 23, lead item L11): at FIRST_SIZE, as Home opens with the default settings for a program
+# manager and Leadership, the top of the day's picture (Home's day box; on the ski board, its half days), in px from
+# the page's top. FIRST_TARGETS are the design's; a picture further down than FIRST_FAILS is a "first" finding. The
+# limits are what the build that added the measure reached, with 5 px to spare: 285 for the picture (Whole center, a
+# program's Team day; Equestrian's Day sheet 243) and 785 for the ski board, under the lines programs._ski_lines draws
+# over it. Bring them down as the frame (the header line) and the live ski board land.
+FIRST_SIZE = "1366x768"
+FIRST_ROLES = ("manager", "leadership")
+FIRST_TARGETS = {"picture": 132, "board": 230}
+FIRST_FAILS = {"picture": 290, "board": 790}
 PAGE_TESTIDS = ["stApp", "stAppViewContainer", "stMain", "stMainBlockContainer", "stSidebar", "stSidebarContent",
                 "stSidebarUserContent", "stHeader", "stBottom", "stBottomBlockContainer", "stAppScrollToBottomContainer",
                 "stAppIframeResizerAnchor"]
 
-# The quick subset for someone fixing a layout: Home (its views and tabs), the Calendar's Week, the board
-# Program schedules opens on, and Conflicts, as a program manager, on a phone and a computer, at the default and
-# the extra-large text size; and Leadership's Home, Whole center: the scoreboard and the day By program, in Time
-# blocks (the grid with every program's row; a manager's has only their own programs) and as a List on a computer,
-# the program cards on a phone.
+# The quick subset for someone fixing a layout: Home (the title row, one picture, Needs you today and This week), the
+# Calendar's Week, the board Program schedules opens on, and Conflicts, as a program manager, on a phone and a
+# computer, at the default and the extra-large text size; Leadership's Home, Whole center: the day by program on a
+# computer, the day as a list on a phone; and both Homes' first screen at 1366x768 (FIRST_FAILS).
 QUICK = [(["manager"], ["home", "calendar:Week", "programs:default", "conflicts:default"], ["375", "1366"],
           ["default", "xlarge"]),
-         (["leadership"], ["home"], ["375", "1366"], ["default", "xlarge"])]
+         (["leadership"], ["home"], ["375", "1366"], ["default", "xlarge"]),
+         (["manager", "leadership"], ["home"], [FIRST_SIZE], ["default"])]
 # The whole matrix.
 FULL = [
     # Every page for every role on a computer.
@@ -128,6 +144,10 @@ FULL = [
     (["staff"], ["home?desk=1"], ["375", "768", "1366"], ["default", "xlarge", "dark+contrast"]),
     (["manager"], ["home?programs=ski"], ["375", "1366"], ["default", "xlarge"]),
     (["leadership"], ["programs:ski/Day"], ["768", "1366"], ["xlarge", "dark+contrast"]),
+    # Home's first screen (FIRST_FAILS): Leadership's Whole center, a program manager's first program, the ski board
+    # and Equestrian's Day sheet.
+    (["manager", "leadership"], ["home"], [FIRST_SIZE], ["default"]),
+    (["manager"], ["home?programs=ski", "home?programs=equestrian"], [FIRST_SIZE], ["default"]),
 ]
 
 
@@ -215,11 +235,7 @@ def load_app(data_dir: str) -> App:
     display = ui.role_slug(C.DISPLAY_ROLE)
     menus[display] = ["home"]  # the Display role sees the TV board on every page
     here = ROOT / "roundup" / "views"
-    # Home's "Show the day as": its own views, one program's (manager_home: a board of its own, the Team day) and
-    # Whole center's (center_home). Each Home offers some of them; the check visits those its switch shows.
-    home_views = [*_literal(here / "home.py", "VIEWS"), *_literal(here / "manager_home.py", "BOARDS").values(),
-                  *_literal(here / "manager_home.py", "PICTURES"), *_literal(here / "center_home.py", "PICTURES")]
-    views = {"home": list(dict.fromkeys(home_views)), "calendar": list(_literal(here / "calendar_view.py", "VIEWS"))}
+    views = {"home": [], "calendar": list(_literal(here / "calendar_view.py", "VIEWS"))}
     cals = [k for k in C.CALENDARS if k != "other"]  # as Program schedules lists them
     return App(dict(ui.ROLE_SLUGS), pages, menus, views, cals, display, access.COOKIE, access.dump, access.Settings)
 
@@ -667,7 +683,24 @@ LOCATE_JS = r"""
 })
 """
 
-# The view switch on this page (Home's "Show the day as", the Calendar's view): its options and the one on.
+# Home's first screen (FIRST_SIZE): the top of the day's picture and, on the ski board, of its half days, in px from
+# the page's top (scrolled or not). The element measured is marked data-lc="first" for its screenshot.
+FIRST_JS = r"""
+(() => {
+  const main = document.querySelector('[data-testid="stMain"]') || document.scrollingElement;
+  const top = el => Math.round(el.getBoundingClientRect().top + ((main && main.scrollTop) || 0));
+  const pic = document.querySelector('.st-key-rb_hold_home_day');
+  if (!pic) return null;
+  const board = pic.querySelector('.rb-halves');
+  const el = board || pic;
+  el.setAttribute('data-lc', 'first');
+  const r = el.getBoundingClientRect();
+  return {picture: top(pic), board: board ? top(board) : null,
+          box: {x: Math.round(r.left), y: top(el), w: Math.round(r.width), h: Math.round(Math.min(r.height, 200))}};
+})()
+"""
+
+# The view switch on this page (the Calendar's view): its options and the one on.
 VIEW_JS = r"""
 ((options) => {
   const main = document.querySelector('[data-testid="stMain"]') || document.body;
@@ -1946,6 +1979,10 @@ class Page:
                 pass
         return {"findings": found, "probes": n}
 
+    def first_screen(self) -> dict | None:
+        """Where Home's picture starts (FIRST_JS): {"picture": px, "board": px or None, "box": ...}; None without one."""
+        return self.eval(FIRST_JS, timeout=20)
+
     def targets_check(self, cap: int = 80) -> list[dict]:
         """Things to click or tap smaller than 24 by 24 px with another target within reach (TARGETS_JS)."""
         return self.eval(f"({TARGETS_JS})({json.dumps({'skip': SKIP_TESTIDS, 'sev': SEVERITY, 'cap': cap})})",
@@ -2232,6 +2269,13 @@ class Run:
                 res["cursor_error"] = f"{type(e).__name__}: {e}"
             res["cursor_ms"] = round((time.monotonic() - t1) * 1000)
             page.top()
+        # Home's first screen (FIRST_FAILS): measured once per page load, in the state Home opens on.
+        if (act is None and load.page == "home" and load.size == FIRST_SIZE and load.setting == "default"
+                and load.role in FIRST_ROLES and hasattr(page, "first_screen")):
+            try:
+                findings += self.first_screen(page, load, res)
+            except (CDPError, TimeoutError) as e:
+                res["first_error"] = f"{type(e).__name__}: {e}"
         for n, f in enumerate(findings):
             f["id"] = f"{res['id']}-{n + 1}"
             f["severity"] = LEVEL_NAMES[f.pop("sev")]
@@ -2240,6 +2284,26 @@ class Run:
         self.screenshots(page, res)
         page.top()
         return res
+
+    def first_screen(self, page: Page, load: Load, res: dict) -> list[dict]:
+        """Measure where Home's picture starts (Page.first_screen), keep the number in the result ("first_screen") and
+        give a "first" finding when it starts further down than FIRST_FAILS."""
+        got = page.first_screen()
+        if not got:
+            return []
+        which = "board" if got.get("board") is not None else "picture"
+        top = int(got[which])
+        res["first_screen"] = {"which": which, "top": top, "picture": got.get("picture"),
+                               "query": urlencode(load.extra)}
+        if top <= FIRST_FAILS[which]:
+            return []
+        box = got.get("box") or {"x": 0, "y": top, "w": 0, "h": 0}
+        words = "the ski board's half days" if which == "board" else "Home's picture"
+        return [{"kind": "first", "sev": SEVERITY["first"], "text": words, "key": "st-key-rb_hold_home_day",
+                 "path": [], "cls": "", "tag": "div", "box": box, "ref": "first",
+                 "rel": {"dx": 0, "dy": 0, "w": box["w"], "h": box["h"]},
+                 "detail": f"starts {top} px down at {FIRST_SIZE} (fails past {FIRST_FAILS[which]}; "
+                           f"the design's {FIRST_TARGETS[which]})"}]
 
     def screenshots(self, page: Page, res: dict) -> None:
         if self.opts.shots == "none":
@@ -2352,6 +2416,16 @@ def summary_text(doc: dict) -> str:
         lines.append("Pointer not checked:")
         lines += [f"  {r['role']} {r['page']} {r['program']} {r['state']} {r['width']} {r['settings']}: "
                   f"{r['cursor_error'][:160]}" for r in blind[:15]]
+    firsts = [r for r in res if r.get("first_screen")]
+    if firsts:
+        lines.append("")
+        lines.append(f"Home's first screen at {FIRST_SIZE} (px down; the design's {FIRST_TARGETS['picture']}, "
+                     f"{FIRST_TARGETS['board']} on the ski board; fails past {FIRST_FAILS['picture']} and "
+                     f"{FIRST_FAILS['board']}):")
+        for r in firsts:
+            f = r["first_screen"]
+            lines.append(f"  {f['top']:>4} px  {r['role']} home{('?' + f['query']) if f['query'] else ''} "
+                         f"({'the ski board' if f['which'] == 'board' else 'the picture'})")
     broken = [r for r in res if r.get("page_error")]
     if broken:
         lines.append("")

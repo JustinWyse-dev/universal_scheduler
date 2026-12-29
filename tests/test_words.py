@@ -28,7 +28,7 @@ from types import SimpleNamespace
 import pytest
 
 from roundup import config as C
-from roundup import catalog, data, overlay, sampleshift, ui
+from roundup import catalog, data, sampleshift, ui
 from roundup.views import health
 
 from .test_pages import errors, run_page
@@ -481,9 +481,8 @@ def page_words(at) -> list[str]:
 
 @pytest.fixture(scope="module")
 def data_words() -> list[str]:
-    """The bookings' and people's own words, longest first: titles ("PB - Winter Session 1", Time blocks' "PB ·
-    Winter Session 1"), programs, groups, places, rooms, vehicles, horses, names, and the seed's duties. A code in
-    one is how NAC wrote it, not Roundup."""
+    """The bookings' and people's own words, longest first: titles ("PB - Winter Session 1"), programs, groups,
+    places, rooms, vehicles, horses, names, and the seed's duties. A code in one is how NAC wrote it, not Roundup."""
     import json
     old = (C.DATA_MODE, C.SF_MODE)
     C.DATA_MODE, C.SF_MODE = "sample", ""
@@ -495,7 +494,6 @@ def data_words() -> list[str]:
     words = {str(x) for col in ("title", "program", "group_name", "location") for x in ev[col].dropna()}
     words |= {str(x) for col in ("rooms", "vehicles", "equipment") for xs in ev[col] for x in (xs or [])}
     words |= {str(x) for x in snap.resources["name"]} | {str(x) for x in snap.staff["name"]}
-    words |= {overlay._short(e) for e in ev.to_dict("records")}
     seed = json.loads((C.SAMPLE_DIR / "store_seed.json").read_text(encoding="utf-8"))
     words |= {str(r.get(k) or "") for table in ("duties", "availability_requests", "horses") for r in seed.get(table, [])
               for k in ("title", "location", "name")}
@@ -603,6 +601,75 @@ def test_no_page_shows_a_code_or_a_setting_name_for_any_role(monkeypatch, data_w
     assert settings == []
     assert empty == [], "a picker shows Streamlit's own placeholder: give it words of its own"
     assert (not_yet | waiting | FOR_PLANNERS) - used == set(), "fixed: take these off NOT_YET"
+
+
+# Wave 23 (lead item L10): the words of the parts Home lost are never drawn on Home again, as any role (a pop-over's
+# words are Help's, which may explain a mark, and are left out). The other pages' removed words join as their packages
+# land ('Shifts to pick up', 'How to read this board', 'Booked in Salesforce' outside the ski Audit).
+GONE_FROM_HOME = ("Programs today, worst first", "Show the day as", "Marks:", "Also waiting", "Only Leadership decides",
+                  "All of To do")
+GONE_FROM_PLANNERS_HOME = ("Who's working",)  # a planner's Home (ui.role_plans); staff read "Working in …"
+# Still drawn, (page, words), until the package that owns it lands: ui.day_timeline's key line under Whole center's
+# day by program is ui.py's, the frame's to delete (its marks are in Home's help now).
+GONE_NOT_YET = {("home", "Marks:")}
+
+
+def _words_outside_popovers(at) -> list[str]:
+    """page_words, leaving out what a pop-over holds (Help's words, the day's date picker)."""
+    out: list[str] = []
+
+    def walk(node) -> None:
+        if type(node).__name__ == "Popover" or getattr(node, "type", None) == "popover":
+            return
+        if type(node).__name__ not in ("UnknownElement", "Dataframe") and hasattr(getattr(node, "proto", None),
+                                                                                 "ListFields"):
+            found: list[str] = []
+            _proto_words(node.proto, found)
+            out.extend(w for text in found for w in _shown_words(text))
+        for child in getattr(node, "children", {}).values():
+            walk(child)
+
+    walk(at._tree)
+    return out
+
+
+def test_home_never_draws_the_words_of_the_parts_it_lost(monkeypatch):
+    found, used = [], set()
+    for role in SCAN_ROLES:
+        at = run_page(monkeypatch, "home", role)
+        assert errors(at) == [], role
+        gone = GONE_FROM_HOME + (GONE_FROM_PLANNERS_HOME if ui.role_plans(role) else ())
+        for text in dict.fromkeys(_words_outside_popovers(at)):
+            plain = text.replace("\u2019", "'")
+            for words in gone:
+                if words not in plain:
+                    continue
+                if ("home", words) in GONE_NOT_YET:
+                    used.add(("home", words))
+                else:
+                    found.append(f"home as {role}: {words!r} in {text[:120]!r}")
+    assert found == []
+    assert GONE_NOT_YET - used == set(), "gone now: take these off GONE_NOT_YET"
+
+
+def test_the_gone_words_check_finds_them_outside_pop_overs_only():
+    class Node:
+        def __init__(self, kind, proto=None, children=()):
+            self.type, self.proto, self.children = kind, proto, dict(enumerate(children))
+
+    class Proto:
+        def __init__(self, body):
+            self.body = body
+
+        def ListFields(self):
+            field = type("F", (), {"label": 1, "LABEL_REPEATED": 3, "type": 9, "TYPE_MESSAGE": 11,
+                                   "TYPE_STRING": 9, "name": "body", "is_repeated": False})()
+            return [(field, self.body)]
+
+    tree = Node("block", children=[Node("markdown", Proto("<p>All of To do (7)</p>")),
+                                   Node("popover", children=[Node("markdown", Proto("Marks: \u2715 no instructor"))])])
+    words = _words_outside_popovers(type("At", (), {"_tree": tree})())
+    assert words == ["All of To do (7)"]
 
 
 def _cards_seen(monkeypatch) -> list[dict]:

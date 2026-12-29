@@ -362,18 +362,32 @@ def test_an_assign_pop_up_opened_over_another_page_closes_here(monkeypatch):
 # ---------------------------------------------------------------------------
 # Every door: To do, Conflicts' Fix it, Details' Free then, Open needs' Who could cover, a horse
 # ---------------------------------------------------------------------------
-def test_to_do_find_someone_opens_the_pop_up_over_home_without_who_cant_make_it(monkeypatch):
+def test_needs_you_today_opens_the_pop_up_over_home_without_who_cant_make_it(monkeypatch):
+    """Wave 23: a shift someone can't make is Needs you today's first kind on its day; its Other options (Find someone
+    when nobody on file is free) opens Fill this booking over Home, never listing who said they can't make it."""
+    from roundup import fixfirst
+    from roundup.views import home_rail
     ctx = _planned()
-    items = todo.items(ctx, now=NOW)
-    ahead = [(str(r["event_id"]), str(r["staff_id"])) for r in planning.declines(ctx.plans).to_dict("records")
-             if ctx.event(str(r["event_id"])) is not None
-             and pd.Timestamp(ctx.event(str(r["event_id"]))["start"]) >= pd.Timestamp(NOW)]
-    eid, sid, t = next((e, s, t) for e, s in ahead for t in items if t.action == "assign" and t.event_ids == (e,))
-    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, **{home.TODO_ALL: True})
+    found = None
+    for r in planning.declines(ctx.plans).to_dict("records"):
+        eid, sid = str(r["event_id"]), str(r["staff_id"])
+        ev = ctx.event(eid)
+        if ev is None or eid.startswith("ski:") or pd.Timestamp(ev["start"]) < pd.Timestamp(NOW):
+            continue  # a ski sheet lesson is the ski board's: its own test
+        day, dept = pd.Timestamp(ev["start"]).date(), str(ev["department"])
+        mine = ui.Context(ctx.snap, ctx.violations, ctx.attention, ui.View(role=PM, departments=[dept]), TODAY,
+                          ctx.store, ctx.plans, ctx.version)
+        it = next((i for i in fixfirst.items(mine, day, program=dept, now=NOW)
+                   if i.kind == fixfirst.COVER and i.event_id == eid and i.n <= home_rail.SHOWN), None)
+        if it is not None:
+            found = (eid, sid, day, dept, it)
+            break
+    assert found, "the sample has a shift someone can't make, still to come, in Needs you today"
+    eid, sid, day, dept, it = found
+    at = open_as(monkeypatch, "home", PM, {"day": day.isoformat()}, view_depts=[dept])
     assert errors(at) == []
-    k = ui.wkey("todo", t.key, 0)
-    find = at.button(key=f"{k}-find")
-    assert find.label == "Find someone"
+    k = ui.wkey("home-ff", f"{it.n}-{it.what}", it.event_id)
+    [find] = [b for b in at.button if b.key in (f"{k}-other", f"{k}-find")]
     assert not [p for p in at.get("page_link") if p.proto.query_string == f"offer={eid}"]  # no trip to Open needs
     find.click().run()
     assert errors(at) == []
@@ -383,6 +397,7 @@ def test_to_do_find_someone_opens_the_pop_up_over_home_without_who_cant_make_it(
     assert _title(box) == fill.TITLE
     said = _said(box)
     assert f"{_short(ctx, sid)} can't make it." in said
+    assert asked.get("back") != fill.BACK_TODO  # Needs you today isn't To do: no "Back to To do"
     rows = [_text(m.value) for m in box.markdown if "rb-fill-row" in m.value]
     assert rows and not [r for r in rows if r.startswith(ctx.staff_name(sid))]  # never who said they can't make it
     # Someone put on it settles what the one who can't make it left: worked out as the full merge has it.

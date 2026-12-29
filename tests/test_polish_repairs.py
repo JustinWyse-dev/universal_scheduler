@@ -11,7 +11,7 @@ import pytest
 from roundup import brand, ui
 from roundup import config as C
 
-from .test_pages import errors, open_as, run_page
+from .test_pages import errors, run_page
 from .test_polish_shared_look import _calls, _one, _rules
 
 PM = "Program manager"
@@ -57,56 +57,8 @@ def test_the_bar_and_the_logo_have_their_sizes_whichever_block_the_browser_draws
 
 
 # ---------------------------------------------------------------------------
-# Paging Home's day: a tile is the same tile whatever its tone
+# A tile is the same tile whatever its tone (ui.tile_tones_css; no Home draws tiles since Wave 23)
 # ---------------------------------------------------------------------------
-def test_a_tile_keeps_its_key_whatever_its_tone_so_the_row_never_falls_apart(monkeypatch):
-    """A key with the tone in it ("rb_kpi_g_4", then "rb_kpi_k_4" on a day with a conflict) made a new tile:
-    Streamlit kept the old one beside it while the page ran, six tiles matched none of the row's layouts, and the
-    row fell to two columns, pushing everything under it down 163 px for a moment."""
-    from streamlit.testing.v1 import AppTest
-
-    from .test_home import _ctx, _day_tiles
-    from .test_polish_home import _draw_tiles
-    # Home round 2 counts each role's day in a line of its own (the chips, Lodge's and Group reservations' count
-    # lines, the volunteer team's coverage board: next test, tests/test_home_round2.py): no Home draws the tile row
-    # now. The row itself (home._tiles) still keys each tile by its place alone, whatever its tone.
-    at = run_page(monkeypatch, "home", "Volunteer team")
-    assert errors(at) == [] and not [b for b in at.button if str(b.key or "").startswith("rb_kpi")]
-    found = _day_tiles(_ctx("Volunteer team"))
-    keys = []
-    for tone in ("g", "k"):  # a calm day, then a day with a conflict: every tile in another tone
-        at = AppTest.from_function(_draw_tiles, args=([{**t, "tone": tone} for t in found],), default_timeout=60)
-        at.run()
-        assert errors(at) == []
-        keys.append([str(b.key) for b in at.button if str(b.key or "").startswith("rb_kpi")])
-    assert keys[0] == keys[1] == [f"rb_kpi_{i}" for i in range(len(found))] and len(found) >= 4
-
-
-def test_a_program_managers_chips_are_one_box_whatever_the_day_counts(monkeypatch):
-    """A program manager's and Leadership's Home counts the day in one chip line (views/chips.py, Home round 2) in
-    place of the tiles: its box and its pills keep their keys while the day is paged, so the line is redrawn in
-    place, and a new day clears the pick (a pick of yesterday's problems would hide today's)."""
-    from datetime import date, datetime
-
-    from roundup import data
-    # A Wednesday and its Thursday, both with lessons (on the real clock a Saturday's Sunday has none to count).
-    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 16, 9, 0))
-    monkeypatch.setattr(data, "mountain_today", lambda: date(2026, 12, 16))
-    at = run_page(monkeypatch, "home", PM)
-    assert errors(at) == []
-    assert not [b for b in at.button if str(b.key or "").startswith("rb_kpi")]
-    from roundup.views import chips
-
-    [pills] = [p for p in at.button_group if p.key == "home_chips_pick"]
-    first = next(k for k in chips.KINDS if pills.options[0].startswith(chips.MARKS[k]))  # the options read as words
-    pills.set_value([first]).run()
-    assert errors(at) == [] and at.session_state["home_chips_pick"] == [first]
-    at.button(key="home_next").click().run()
-    assert errors(at) == []
-    assert [p.key for p in at.button_group if p.key == "home_chips_pick"] == ["home_chips_pick"]
-    assert not at.session_state["home_chips_pick"]
-
-
 def test_each_tiles_tone_is_a_rule_for_its_place_in_the_row():
     css = ui.tile_tones_css(["n", "o", "r", "g", "k"])
     assert ".st-key-rb_kpi_0 " not in css  # neutral: the plain tile
@@ -120,20 +72,6 @@ def test_each_tiles_tone_is_a_rule_for_its_place_in_the_row():
     source = (C.ROOT / "roundup" / "ui.py").read_text(encoding="utf-8") + \
         (C.ROOT / "roundup" / "access.py").read_text(encoding="utf-8")
     assert not re.search(r"st-key-rb_kpi_[rokgn]_", source)
-    # A tile is keyed by its place alone: home._tiles draws rb_kpi_0, rb_kpi_1, ... whatever their tones.
-    from streamlit.testing.v1 import AppTest
-
-    def draw():
-        from datetime import date
-
-        from roundup.views import home
-        home._tiles([{"n": 2, "label": "need people", "icon": "people", "ids": ["a", "b"], "tone": "o"},
-                     {"n": 1, "label": "conflict", "icon": "warning", "keys": ["k"], "tone": "k"}],
-                    date(2026, 12, 16))
-
-    tiles = AppTest.from_function(draw).run()
-    assert not tiles.exception
-    assert [str(b.key) for b in tiles.button] == ["rb_kpi_0", "rb_kpi_1"]
 
 
 # ---------------------------------------------------------------------------
@@ -197,29 +135,6 @@ def test_a_one_choice_segmented_control_can_never_be_left_with_nothing_chosen():
     assert len(calls) >= 15
     single = [(f, n, kw) for f, n, kw in calls if kw.get("selection_mode") != "multi"]
     assert single and [(f, n) for f, n, kw in single if kw.get("required") is not True] == []
-
-
-# ---------------------------------------------------------------------------
-# Home's Time blocks: blocks that don't fit say so, with a way to them
-# ---------------------------------------------------------------------------
-def test_time_blocks_that_dont_all_fit_say_so_under_the_grid(monkeypatch):
-    """At 1366 with the menu and the rail, or at 768, four of six blocks showed and nothing said there were more.
-    Now a line under the grid says so, with Earlier and Later; it shows only when the grid is narrower than its
-    blocks (a container query per number of blocks) and never on a phone, where the grid lays out as a list."""
-    from roundup.views import home
-    nav = home.OVERLAY_NAV
-    assert "More time blocks to the side" in nav and "data-dir='-1' disabled" in nav and "data-dir='1'" in nav
-    at = open_as(monkeypatch, "home", "Leadership", home_view="Time blocks")
-    assert errors(at) == []
-    assert any(str(m.value).endswith("</table></div>" + nav) for m in at.markdown)
-    css = "\n".join(body for _, body in _calls(monkeypatch))
-    assert "display:none" in _one(css, ".rb-ov-nav", exact=True)
-    shown = re.findall(r"@container rb-ov \(width < ([\d.]+)rem\) \{ \.rb-overlay:has\(> \.rb-board thead "
-                       r"th:nth-child\((\d+)\):last-child\) \+ \.rb-ov-nav \{ display:flex; \} \}", css)
-    assert len(shown) == 11 and ("24.7", "3") in shown  # two blocks need 24.7rem: the hours column and 7.5rem each
-    assert "display:none !important" in _one(css, ".rb-ov-nav", at=f"max-width: {ui.access.PHONE_MAX_PX}px")
-    script = ui._theme_marker()
-    assert "function ovNav(f)" in script and "closest('.rb-ov-nav button[data-dir]')" in script
 
 
 # ---------------------------------------------------------------------------
@@ -440,7 +355,7 @@ def _texts(at, *classes: str) -> list[str]:
 def test_home_and_conflicts_never_split_a_time_a_date_or_a_name(monkeypatch):
     at = run_page(monkeypatch, "home", PM)
     assert errors(at) == []
-    texts = _texts(at, "rb-attn", "rb-todo", "rb-line")
+    texts = _texts(at, "rb-ff", "rb-rail-head", "rb-showing")  # Needs you today, its heading, Showing (Wave 23)
     assert texts and [t for t in texts if SPLIT.search(t)] == []
     [meta] = [str(m.value) for m in at.markdown if "rb-meta-text" in str(m.value)]
     assert re.search(rf"covers \w{{3}}{NB}\d+{NB}– \w{{3}}{NB}\d+,{NB}\d{{4}}", meta)  # the header's dates
@@ -566,20 +481,3 @@ def test_conflicts_program_lists_wrap_after_a_slash_never_inside_a_word(monkeypa
     parts = re.findall(r"<p class='rb-cr-2'>.*?</p>|<div class='rb-cp-meta'[^>]*>.*?</div>", page, flags=re.S)
     assert parts and any("/<wbr>" in p for p in parts)
     assert not any(re.search(r"[A-Za-z]{3}/(?!<wbr>)[A-Za-z]{3}", p) for p in parts)
-
-
-def test_what_needs_something_has_an_orange_edge_in_every_setting(monkeypatch):
-    """The Time blocks caption promises an orange edge on what needs something; it was as thin as a calendar's own
-    edge, and high contrast (a 6px edge in the calendar's color on every cell) took it away."""
-    # Every Time blocks cell that says it needs something carries the edge, a counted one ("7 sessions") too.
-    # On a day of the sample with Equestrian lessons that need volunteers (today's date ran out of them).
-    at = open_as(monkeypatch, "home", "Leadership", {"day": "2026-12-16"}, home_view="Time blocks")
-    assert errors(at) == []
-    [grid] = [str(m.value) for m in at.markdown if "rb-overlay" in str(m.value) and "<table" in str(m.value)]
-    cells = re.findall(r'class="(rb-cell [^"]*)"[^>]*>(.*?)</button>', grid)
-    needy = [cls for cls, inner in cells if re.search(r"<small>[^<]*\bneeds?\b", inner)]
-    assert needy and all("rb-needs" in cls for cls in needy)
-    css = "\n".join(body for _, body in _calls(monkeypatch))  # (after the page: this stands in for st.markdown)
-    assert "border-left:6px solid var(--rb-accent)" in _one(css, ".rb-cell.rb-needs", exact=True)
-    hc = [body for s, body, at in _rules(ui.access.HIGH_CONTRAST_CSS) if ".rb-cell.rb-needs" in s]
-    assert hc and "border-left-color: var(--rb-accent) !important" in hc[0]

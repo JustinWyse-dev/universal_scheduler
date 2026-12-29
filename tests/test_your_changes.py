@@ -1,8 +1,8 @@
 """Your changes (Assignments' tab for a role that plans, views/changes_view.py on roundup/changes.py) and where a change shows
 (ui.where_it_shows): the changes made as this role today or this week, newest first, each opening its booking in
 Details, Undo beside an assignment (store.remove through store.RIGHTS, with an audit line), never a volunteer's name
-and never a reason; Home's rail counts today's; the line that says a change was made links to where it shows, and a
-publish names each change.
+and never a reason; the line that says a change was made links to where it shows, and a publish names each change.
+(Home's rail count of today's changes went in Wave 23.)
 
 Invented people and bookings, or the invented sample, which is never named here. The pages run in sample mode with
 data/raw/ pointed at an empty folder, and Utah's clock is pinned, so nothing depends on the real time of day."""
@@ -19,7 +19,7 @@ import pytest
 from roundup import config as C
 from roundup import calendars, data, planning, rules, store, ui
 from roundup.store import Store
-from roundup.views import assign, changes_view, home
+from roundup.views import assign, changes_view
 
 from .conftest import ev, events, person, staff_df
 from .test_pages import errors, open_as
@@ -110,14 +110,11 @@ def test_your_changes_are_this_roles_own_newest_first_today_or_this_week(monkeyp
     assert all(changes_view.can_undo(ctx, r, NOW) for r in week)  # a planner's assignments: Undo takes each back
     assert [r["summary"] for r in changes_view.lines_for(context(db, LEAD), "Today", NOW)] == [
         "Leadership's, not this role's"]
-    # Home's rail counts today's.
-    monkeypatch.setitem(ui.PAGES, "assign", object())
-    assert home.changes_today(ctx) == 2 and home.changes_today(context(db, STAFF)) == 0
 
 
 def test_assign_and_publish_is_one_change_said_once(monkeypatch):
     """"Assign and publish" adds a draft and publishes it in the same click (assign.save_assignment): Your changes
-    says it once, "Published: …", with Undo, and Home's rail counts one. A draft published later keeps its line."""
+    says it once, "Published: …", with Undo. A draft published later keeps its line."""
     db = fresh()
     at_time(monkeypatch, NOW - timedelta(seconds=2))
     a = db.add("assignments", PM, "Draft: Bay Cedar on TB - Open Lesson", event_id="open", kind="staff",
@@ -130,8 +127,6 @@ def test_assign_and_publish_is_one_change_said_once(monkeypatch):
     # The saved words name the booking as Home does (changes.named_summary, Wave 22); the store keeps them as saved.
     assert line["summary"] == "Published: Bay Cedar on Teambuilding · Open Lesson" and line["action"] == "published"
     assert {int(r["record_id"]) for r in line["rows"]} == {a} and changes_view.can_undo(ctx, line, NOW)
-    monkeypatch.setitem(ui.PAGES, "assign", object())
-    assert home.changes_today(ctx) == 1
 
 
 def test_a_draft_and_its_later_publish_are_one_line_that_opens_its_booking(monkeypatch):
@@ -185,7 +180,7 @@ def test_no_volunteer_is_named_and_no_reason_is_kept(monkeypatch):
 
 def test_change_this_booking_is_one_change_said_once_with_one_undo_for_all_of_it(monkeypatch):
     """Change this booking saves its parts in one go (Store.change_booking: a line per part, each with the whole
-    change's words). Your changes says it once, Home's rail counts one, and its one Undo takes back every part."""
+    change's words). Your changes says it once, and its one Undo takes back every part."""
     db = fresh()
     at_time(monkeypatch, NOW - timedelta(seconds=5))
     ids = db.change_booking(PM, [
@@ -198,8 +193,6 @@ def test_change_this_booking_is_one_change_said_once_with_one_undo_for_all_of_it
     [line] = changes_view.lines_for(ctx, "Today", NOW)
     assert line["summary"].startswith("Published") and "moved; MPR3 added" in line["summary"]
     assert {int(r["record_id"]) for r in line["rows"]} == set(ids) and line["undo"][0] == "batch"
-    monkeypatch.setitem(ui.PAGES, "assign", object())
-    assert home.changes_today(ctx) == 1
     changes_view.do_undo(ctx, line, "yc-test")
     assert all(db.get("assignments", i) is None for i in ids)
 
@@ -315,7 +308,7 @@ def _upcoming() -> dict:
 
 
 def test_your_changes_opens_from_its_address_and_undo_takes_a_change_back(monkeypatch):
-    """Assignments > Your changes (views/changes_view.py, key "asg"): Home's rail link (?tab=changes) opens it; each
+    """Assignments > Your changes (views/changes_view.py, key "asg"): its address (?tab=changes) opens it; each
     line opens its booking; Undo takes the change back (Store.undo, in the audit log) and says so under it."""
     at = open_as(monkeypatch, "assign", PM, {"tab": "changes"})
     assert errors(at) == []
@@ -341,22 +334,3 @@ def test_your_changes_opens_from_its_address_and_undo_takes_a_change_back(monkey
     # A staff member never opens Assignments (it is closed to them), so has no Your changes either.
     at = open_as(monkeypatch, "assign", STAFF)
     assert errors(at) == [] and assign.CHANGES not in [t.label for t in at.tabs]
-
-
-def test_homes_rail_links_to_your_changes_today_once_there_are_some(monkeypatch):
-    at = open_as(monkeypatch, "home", PM)
-    assert errors(at) == []
-    assert not [p for p in at.get("page_link") if str(p.proto.label).startswith("Your changes today")]
-    db = _page_store(at)
-    target = _upcoming()
-    db.add("assignments", PM, f"Put Board Room on {target['title']}", event_id=target["event_id"], kind="room",
-           value="Board Room", status="published", created_by_role=PM)
-    at.run()
-    assert errors(at) == []
-    links = [p.proto for p in at.get("page_link") if str(p.proto.label).startswith("Your changes today")]
-    assert [p.label for p in links] == ["Your changes today (1)"]
-    assert "changes" in str(links[0])  # Assignments' Your changes (?tab=changes)
-    # A staff member has none: Assignments isn't theirs.
-    at = open_as(monkeypatch, "home", STAFF)
-    assert errors(at) == []
-    assert not [p for p in at.get("page_link") if str(p.proto.label).startswith("Your changes today")]

@@ -288,41 +288,22 @@ def test_the_approvals_tile_opens_team_availability_without_drawing_home_again(m
 
 
 # ---------------------------------------------------------------------------
-# Tiles: a number and two or three words, the rest in their help
+# The day's counts: a number and two or three words, the rest in their help
 # ---------------------------------------------------------------------------
-def _draw_tiles(tiles: list[dict]) -> None:
-    """home._tiles alone, as any Home that has tiles draws them (AppTest.from_function's script)."""
-    from datetime import date as _date
-
-    from roundup.views import home as _home
-    _home._tiles(tiles, _date(2026, 12, 16))
-
-
 @pytest.mark.parametrize("role", ["Leadership", PM, "Volunteer team", "Lodge & operations", "Group reservations"])
-def test_every_tile_is_a_number_and_a_few_words(role):
-    """Each role's tiles (home.day_tiles), drawn by home._tiles: whatever Home draws them, each is a number and a few
-    words, with its help."""
+def test_every_count_is_a_number_and_a_few_words(role):
+    """Each role's day counts (home.day_tiles, which Lodge's and Group reservations' count lines read; no Home draws
+    them as tiles any more): a number and a few words in a real plural, with its help saying in full what it counts."""
     from .test_home import _ctx, _day_tiles
     found = _day_tiles(_ctx(role))
-    at = AppTest.from_function(_draw_tiles, args=(found,), default_timeout=60)
-    at.run()
-    assert errors(at) == []
-    tiles = [b for b in at.button if str(b.key or "").startswith("rb_kpi_")]
-    assert len(tiles) == len(found) >= 4
-    for b in tiles:
-        found_ = re.fullmatch(r"\*\*(\d+)\*\* (.+)", b.label)
-        assert found_, b.label
-        words = found_.group(2).split()
-        assert 1 <= len(words) <= 3, b.label
-        # One line in the narrowest tile, so no tile's words wrap while the others' don't.
-        assert len(found_.group(2)) <= home.TILE_WORDS_MAX, b.label
-        assert b.help, b.label  # what it counts, in full
-        n = int(found_.group(1))
-        assert not (n == 1 and words[-1] in ("bookings", "conflicts", "groups", "rooms")), b.label  # real plurals
-        assert not (n == 1 and words[0] == "need") and not (n != 1 and words[0] == "needs"), b.label
-    if role == PM:
-        [approve] = [b for b in tiles if b.label.endswith(" to approve")]
-        assert approve.help.endswith("Open Team availability.")
+    assert len(found) >= 4
+    for t in found:
+        words = str(t["label"]).split()
+        assert 1 <= len(words) <= 3, t
+        assert t.get("help"), t  # what it counts, in full
+        n = int(t["n"])
+        assert not (n == 1 and words[-1] in ("bookings", "conflicts", "groups", "rooms")), t  # real plurals
+        assert not (n == 1 and words[0] == "need") and not (n != 1 and words[0] == "needs"), t
 
 
 @pytest.mark.parametrize("role, prefix", [("Lodge & operations", "lodge-count-"), ("Group reservations", "groups-count-")])

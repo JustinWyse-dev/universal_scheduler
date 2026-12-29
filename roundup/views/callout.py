@@ -1058,7 +1058,7 @@ def hand_words(kind: str) -> tuple[str, str]:
     """(the button, what it says once pressed) for a staff member's or a volunteer's hand."""
     if kind == "volunteers":
         return "I can help", "You said you can help. The volunteer team sees it and will let you know."
-    return "I can take this", "You said you can take it. Your program manager sees it on Home."
+    return "I can take this", "You said you can take it. Your program manager sees it when they look for cover."
 
 
 def _raise(ctx: ui.Context, ev: dict, kind: str, where: str) -> None:

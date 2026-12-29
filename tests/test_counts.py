@@ -308,15 +308,19 @@ def test_a_lesson_whose_only_instructor_is_a_draft_reads_no_instructor_with_its_
 # (j) Lead: the attention strip counts what Home counts
 # ---------------------------------------------------------------------------
 def test_the_strip_counts_a_programs_conflicts_as_its_home_does(sample_snapshot):
-    """A program manager on Recreation: the strip's conflicts each day are the Recreation line's on Home (its chips),
-    in the same words; Leadership's strip counts every program's."""
+    """A program manager on Recreation: the strip's conflicts each day are the Recreation line's (overview.program_lines
+    on Home's own conflicts, as its This week counts them), in the same words; Leadership's strip counts every
+    program's."""
     from roundup.views import manager_home
     ctx = _sample_ctx(sample_snapshot, PM, ["Recreation"])
     open_conf = manager_home.program_conflicts(ctx, "Recreation")
     seen = 0
     for day in (date(2026, 12, 7) + timedelta(days=i) for i in range(14)):
         hits, scope = ui.strip_conflicts(ctx, day)
-        row = manager_home.chip_row(ctx, "Recreation", day, open_conf)
+        rows = overview.program_lines(ctx.snap.events, ctx.statuses, open_conf, day, ["Recreation"],
+                                      volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff,
+                                      spots=todo.ski_shifts(ctx, day), now=todo.now_for(ctx.snap.mode, ctx.default_day))
+        row = rows[0] if rows else {"conflict_keys": [], "conflicts": 0}  # a day with nothing in Recreation
         assert set(hits["key"]) == set(row["conflict_keys"]), day
         assert len(hits) == row["conflicts"], day
         assert scope == "Recreation"
