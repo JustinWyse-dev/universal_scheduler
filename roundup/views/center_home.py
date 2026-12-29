@@ -23,7 +23,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import rules, ui
+from .. import calendars, rules, ui
 
 CSS = """
 ul.rb-cday { list-style:none; margin:.2rem 0 .6rem 0; padding:0; }
@@ -59,11 +59,21 @@ def rows(ctx: ui.Context, day: date, shown: pd.DataFrame) -> list[dict]:
         s = ctx.status(ev)
         out.append({"event_id": str(ev["event_id"]), "s": pd.Timestamp(ev["start"]),
                     "when": rules.fmt_time(pd.Timestamp(ev["start"])),
-                    "program": "" if str(ev.get("department") or "") in ("", C.UNASSIGNED) else str(ev["department"]),
+                    "program": program_of(ev),
                     "title": ui.title_words(ev, ctx) or str(ev.get("title") or ""),
                     "status": s.chip if s.applies else "", "look": s.key if s.applies else "",
                     "conflict": str(ev["event_id"]) in conflicted})
     return out
+
+
+def program_of(ev: dict) -> str:
+    """The booking's program as the day by program names its row: its calendar's name ("Camps", never the department
+    family "Camps/Community/Education"), else its department; '' for none."""
+    cal = str(ev.get("cal") or "")
+    if cal and cal != "other" and cal in C.CALENDARS:
+        return calendars.label(cal)
+    dept = str(ev.get("department") or "")
+    return "" if dept in ("", C.UNASSIGNED) else dept
 
 
 def row_words(r: dict) -> str:

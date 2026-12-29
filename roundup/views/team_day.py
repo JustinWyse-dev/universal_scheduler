@@ -110,8 +110,10 @@ CSS = """
 .rb-td-box .rb-dp-grid { font-size:.88rem; }
 .rb-dp-lab.rb-td-lab { gap:.05rem; padding-top:.25rem; padding-bottom:.25rem; }
 .rb-td-lab .rb-td-hbar { display:inline-flex; vertical-align:middle; margin-right:.3rem; font-size:.78rem; }
-.rb-td-lab .rb-hrs-bar { width:2.4rem; }
+.rb-td-lab .rb-hrs-bar { width:1.8rem; }
 .rb-td-line { color:var(--rb-muted); font-size:.82rem; line-height:1.3; }
+/* The head's column holds the name and its one short line (lane_head): a lane is about 56 px. */
+.rb-dp-box.rb-td-box { --rb-dp-lab:minmax(min-content, clamp(10rem, 24cqi, 13rem)); }
 .rb-td-over { color:var(--rb-heading); font-weight:700; }
 .rb-td-over .rb-ms { font-size:1em; vertical-align:-.12em; margin-right:.15em; }
 /* A narrow bar's words just after it (after_html): shown by its own container query, never a control. */
@@ -167,32 +169,42 @@ _NEVER_LAST = frozenset({"a", "an", "and", "at", "by", "for", "from", "in", "of"
                          "&", "+", "-", "–", "—", "·"})
 
 
+# The marks of a problem (no instructor, needs people, a conflict): a bar with one never drops it (Status colors:
+# always an icon plus a word), so its short steps keep the mark ("⚠︎ Weekly", "⚠︎ Conflict"), never the bare title.
+PROBLEM_MARKS = ("\u2715", "!", "\u26a0")
+
+
 def word_steps(mark: str, title: str, time: str, tail: str = "") -> list[str]:
     """A bar's words, longest first, each once: "<mark> <title> <time> · <tail>", "<mark> <title> <time>",
     "<mark> <title>". A named title ("Archery · Morning Group") also gives its program's name alone ("<mark> Archery
     10:30 AM", "<mark> Archery"), so a short bar still says what it is, and last the program's word without its mark
     ("Archery": the bar's look and its spoken name keep the status). A title of three words or more with no program
     in it also gives its first words, whole, down to two ("Weekly Scheduling Meeting": "Weekly Scheduling"), as a
-    Calendar card lets its title's last words go. Never a mark alone (Wave 23, design 3.3): a bar too narrow for any
+    Calendar card lets its title's last words go. A problem's mark (PROBLEM_MARKS) is never dropped: its bar's short
+    steps are its status in words ("⚠︎ Conflict", the tail's first part) and its first words down to one, each led by
+    the mark ("⚠︎ Weekly"), never the bare title. Never a mark alone (Wave 23, design 3.3): a bar too narrow for any
     words shows its color and outline, and its words just after it where the gap holds them (after_html), every word
     in its title and aria-label."""
     def join(*bits):
         return " ".join(b for b in bits if b)
+    problem = any(m in mark for m in PROBLEM_MARKS)
     changed = title.startswith(f"{CHANGED} ")
     rest = title[len(CHANGED) + 1:] if changed else title
     short = join(CHANGED if changed else "", rest.split(" · ")[0]) if " · " in rest else ""
     steps = [join(mark, title, time) + (f" · {tail}" if tail else ""), join(mark, title, time), join(mark, title)]
     if short:
         steps += [join(mark, short, time), join(mark, short)]
-    words_ = rest.split()
-    if not short and len(words_) > 2:
-        for n in range(len(words_) - 1, 1, -1):
+    words_ = (short or rest).split() if problem else rest.split()
+    if (problem or not short) and len(words_) > (1 if problem else 2):
+        for n in range(len(words_) - 1, 0 if problem else 1, -1):
             if words_[n - 1].lower().strip(",:;") in _NEVER_LAST:
                 continue  # never "Board of"
-            part = join(CHANGED if changed else "", " ".join(words_[:n]).rstrip(" ·-–—,:;("))
-            steps += [join(mark, part), part]
+            part = join(CHANGED if changed and not short else "", " ".join(words_[:n]).rstrip(" ·-–—,:;("))
+            steps += [join(mark, part)] + ([] if problem else [part])
+    if problem and tail:
+        steps.append(join(mark, tail.split(", ")[0]))
     word = short or join(CHANGED if changed else "", rest)
-    if mark and word:
+    if mark and word and not problem:
         steps.append(word)
     found = [s for s in dict.fromkeys(s.strip() for s in steps) if s and s != mark.strip()]
     return sorted(found, key=chars, reverse=True)  # a stable sort: the longest that fits shows
@@ -274,6 +286,36 @@ def fact(row: assistant.Row) -> str:
     if spans:
         return assistant.OFF if any(not s.asked for s in spans) else assistant.ASKED
     return row.usual_words
+
+
+def _clock(t) -> str:
+    """A time short, for a lane head: '8', '2:30' (the grid's hour axis beside it says morning or afternoon)."""
+    hour = t.hour % 12 or 12
+    return f"{hour}" if t.minute == 0 else f"{hour}:{t.minute:02d}"
+
+
+def short_fact(row: assistant.Row) -> str:
+    """fact() short enough for one line in a lane head (Wave 23 recheck: the head is the name and one line): the shift's
+    times ('8–2:30'), 'On call', part-day time off ('Off 1–5'), 'Time off', or nothing (usual hours stay in the head's
+    spoken words). The Open row and the empty shift band say what 'nothing assigned' said. Never a reason."""
+    shifts = assistant.shifts(row)
+    if shifts:
+        joined: list[list] = []
+        for b in sorted(shifts, key=lambda b: (b.start, b.end)):
+            if joined and b.start <= joined[-1][1]:
+                joined[-1][1] = max(joined[-1][1], b.end)
+            else:
+                joined.append([b.start, b.end])
+        return ", ".join(f"{_clock(a)}\u2013{_clock(b)}" for a, b in joined)
+    if assistant.on_call(row):
+        return "On call"
+    spans = sorted([*row.off, *row.asked], key=lambda s: (s.start, s.end))
+    part = [s for s in spans if not s.all_day]
+    if part:
+        return ", ".join(f"{'Asked off' if s.asked else 'Off'} {_clock(s.start)}\u2013{_clock(s.end)}" for s in part)
+    if spans:
+        return assistant.OFF if any(not s.asked for s in spans) else assistant.ASKED
+    return ""
 
 
 def _now(ctx: ui.Context, day: date) -> pd.Timestamp | None:
@@ -608,9 +650,10 @@ def _need_row(ctx: ui.Context, lessons: list[dict], day: date, lo: int, n: int, 
 
 def lane_head(ctx: ui.Context, row: assistant.Row, day: date, heading: str) -> str:
     """A lane's head in two lines (Wave 23): the name (opening their schedule; their role and level in its hover text
-    and spoken name), then one fact line led by their week's hours bar, "▬ 36 of 40 h · On shift 8:00 AM–2:30 PM"
-    (lane_hours, then fact): the bar beside the hours it pictures, never squeezed beside a name that then wraps under
-    it. Over the limit a navy clock, never red. HTML."""
+    and spoken name), then one short line led by their week's hours bar, "▬ 36/40 h · 8–2:30" (lane_hours_short, then
+    short_fact), kept to one line so a lane is about 56 px; its full words ("36 of 40 hours this week · On shift 8:00
+    AM–2:30 PM · nothing assigned: open") are its hover text and what a screen reader hears. Over the limit a navy
+    clock, never red. HTML."""
     name = ui.name_or_someone(ctx, row.staff_id, short=False)
     role = role_line(ctx, row.staff_id)
     tip = " · ".join(x for x in (name, role) if x)
@@ -622,10 +665,19 @@ def lane_head(ctx: ui.Context, row: assistant.Row, day: date, heading: str) -> s
     when = week_when(day, ui.today(ctx))
     over = bool(limit) and float(hours or 0.0) - float(limit) > 0.05
     clock = icons.icon("time") if over else ""
-    said_fact = fact(row)
-    line = (f'<span class="rb-td-hw{" rb-td-over" if over else ""}">{clock}{_e(lane_hours(hours, limit, when))}</span>'
-            + (f' · <span class="rb-td-fact">{_e(said_fact)}</span>' if said_fact else ""))
-    return f'{who}<span class="rb-td-line">{lane_hours_html(hours, limit)}{line}</span>'
+    full = " · ".join(x for x in (hours_words(hours, limit, when)[1], fact(row)) if x)
+    brief = short_fact(row)
+    line = (f'<span class="rb-td-hw{" rb-td-over" if over else ""}">{clock}{_e(lane_hours_short(hours, limit))}</span>'
+            + (f' · <span class="rb-td-fact">{_e(brief)}</span>' if brief else ""))
+    return (f'{who}<span class="rb-td-line" title="{html.escape(full, quote=True)}">{lane_hours_html(hours, limit)}'
+            f'<span aria-hidden="true">{line}</span><span class="rb-sr">{_e(full)}</span></span>')
+
+
+def lane_hours_short(hours: float, limit: float | None) -> str:
+    """A lane head's hours in one short line: '36/40 h', '22 h' with no limit (the week and any overage are in its
+    hover text and spoken words, hours_words)."""
+    h = float(hours or 0.0)
+    return f"{_h(h)}/{_h(limit)} h" if limit else f"{_h(h)} h"
 
 
 def _person_row(ctx: ui.Context, row: assistant.Row, day: date, lo: int, n: int, r: int, body: list[str], *,

@@ -59,9 +59,9 @@ HELP: dict[str, Help] = {
          "availability and drafts waiting for you, which Review opens.",
          "Pick another day with ‹ Today ›, the calendar beside the title or This week. A bar on the picture opens its "
          "booking; one too narrow for words shows its color and outline only, so point at it for its words. A name "
-         "on the Team day opens that person's schedule. Start with, in the side menu under View as, picks what "
-         "Roundup opens on in this browser: the whole center today, one program today, this week's calendar or "
-         "decisions waiting. A link you open still goes where it points, and Home in the menu always opens Home.",
+         "on the Team day opens that person's schedule. Open Roundup on, in the side menu under View as, picks "
+         "what Roundup opens on next time in this browser: the whole center today, one program today, this week's "
+         "calendar or decisions waiting. A link you open still goes where it points, and Home in the menu always opens Home.",
          "Staff: Confirm the day confirms everything you're on that day, and Can't make it sits on each booking; a "
          "booking on your time off asks nothing, as your program manager finds cover. Volunteers: your next shift "
          "comes first, with Confirm, then the spots the volunteer team offers you."),

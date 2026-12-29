@@ -214,31 +214,38 @@ def test_remember_start_refuses_a_name_and_saves_a_pick_once(monkeypatch):
 
 
 def test_start_with_is_in_the_side_menu_for_planners_only(monkeypatch):
+    """One select, "Open Roundup on", with help saying what it does (Wave 23 recheck: two selects whose purpose wasn't
+    plain): the whole center today, a program today, this week's calendar, decisions waiting."""
     at = run_page(monkeypatch, "home", "Leadership")
     assert errors(at) == []
-    [box] = [s for s in at.sidebar.selectbox if s.label == "Start with"]
-    assert box.value == "center"  # Leadership opens on the whole center
-    assert set(box.options) == set(ui.START_WORDS.values())
-    box.set_value("program").run()
-    [prog] = [s for s in at.sidebar.selectbox if s.label == "Program to start with"]
-    assert at.session_state[prefs.START_SAVED] == f"program:{ui.program_slug(prog.value)}"
+    [box] = [s for s in at.sidebar.selectbox if s.label == ui.START_LABEL]
+    assert box.value == "center" and "next time" in (box.help or "")  # Leadership opens on the whole center
+    assert box.options[0] == "Whole center today" and box.options[-2:] == ["This week's calendar", "Decisions waiting"]
+    assert "Recreation today" in box.options and "Ski & Snowboard today" in box.options
+    assert not [s for s in at.sidebar.selectbox if "Program to start with" in s.label]
+    box.set_value("program:rec").run()
+    assert at.session_state[prefs.START_SAVED] == "program:rec"
     staff = run_page(monkeypatch, "home", "Staff member")
-    assert not [s for s in staff.sidebar.selectbox if s.label == "Start with"]
+    assert not [s for s in staff.sidebar.selectbox if s.label == ui.START_LABEL]
+
+
+def test_a_program_managers_open_roundup_on_offers_my_programs():
+    view = SimpleNamespace(programs=["Equestrian"], role="Program manager")
+    assert ui.start_options(view) == ["center", "program:equestrian", "week", "decide"]
+    lead = ui.start_options(SimpleNamespace(programs=[], role="Leadership"))
+    assert "program:rec" in lead and "program:ski" in lead
+    assert ui.start_words("program:rec") == "Recreation today" and ui.start_words("program:rec", True) == "Recreation"
 
 
 def test_start_with_says_its_choices_shorter_with_larger_text(monkeypatch):
-    """A select box never wraps: with larger text the side menu's Start with says its choices shorter, and its program
-    list is choices that wrap, so "The whole center today" and "Camps/Community/Education" are never cut."""
+    """A select box never wraps: with larger text the side menu's Open Roundup on says its choices shorter, a program
+    by its name alone."""
     monkeypatch.setattr(ui, "text_scale", lambda: 1.5)
     at = open_as(monkeypatch, "home", "Leadership")
     assert errors(at) == []
-    [box] = [s for s in at.sidebar.selectbox if s.label == "Start with"]
-    assert set(box.options) == set(ui.START_SHORT.values())
+    [box] = [s for s in at.sidebar.selectbox if s.label == ui.START_LABEL]
+    assert {*ui.START_SHORT.values(), "Recreation"} <= set(box.options)
     assert all(len(ui.START_SHORT[k]) < len(ui.START_WORDS[k]) for k in ui.START_WORDS)
-    box.set_value("program").run()
-    [radio] = [r for r in at.sidebar.radio if r.label == "Program to start with"]
-    assert f"Camps/{ui.ZWSP}Community/{ui.ZWSP}Education" in radio.options  # it wraps after a slash, never mid-word
-    assert not [s for s in at.sidebar.selectbox if s.label == "Program to start with"]
 
 
 def test_start_with_offers_programs_not_the_operations_calendars():

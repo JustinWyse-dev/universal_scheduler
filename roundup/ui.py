@@ -826,12 +826,13 @@ def _my_programs_box(default: list[str]) -> list[str]:
 # Start with (Wave 23): what a leader or a program manager opens on, picked in the side menu under View as and kept in
 # this browser (prefs.START_COOKIE, rb_start). Never asked on a page: a first visit opens on the role's own default.
 START_ROLES = ("Leadership", "Program manager")
-START_WORDS = {"center": "The whole center today", "program": "One program today", "week": "This week's calendar",
-               "decide": "Decisions waiting"}
+START_LABEL = "Open Roundup on"  # one select (research recheck: two selects whose purpose wasn't plain)
+START_HELP = "What Roundup opens on next time, in this browser."
+START_WORDS = {"center": "Whole center today", "week": "This week's calendar", "decide": "Decisions waiting"}
 # With larger text the side menu's select box can't hold those whole (a select box never wraps): the same choices,
-# shorter. Its program list is then a list of choices that wrap ("Camps/Community/Education").
-START_SHORT = {"center": "Whole center", "program": "One program", "week": "This week", "decide": "Decisions"}
-START_KEY, START_PROGRAM_KEY = "start_with", "start_with_program"
+# shorter, and a program by its name alone.
+START_SHORT = {"center": "Whole center", "week": "This week", "decide": "Decisions"}
+START_KEY = "start_with"
 # Where views 3 and 4 open (app.py, on a fresh visit to Home's own address): the Calendar on Week, Conflicts on Yours to
 # decide (what each opens on with nothing picked).
 START_PAGES = {"week": "calendar", "decide": "conflicts"}
@@ -857,39 +858,44 @@ def start_default(view: "View") -> str:
     return "center"
 
 
+def start_options(view: "View") -> list[str]:
+    """Open Roundup on's choices, as rb_start keeps them: the whole center today, one "<program> today" for each of a
+    program manager's My programs (every program for Leadership, or with none picked), this week's calendar and
+    decisions waiting."""
+    every = start_programs(view)
+    mine = [d for d in view.programs if d in every] if view.role == "Program manager" else []
+    return ["center", *(f"program:{program_slug(d)}" for d in (mine or every)), "week", "decide"]
+
+
+def start_words(value: str, larger: bool = False) -> str:
+    """'Whole center today', 'Recreation today', "This week's calendar", 'Decisions waiting'; with larger text
+    shorter ('Whole center', 'Recreation', 'This week', 'Decisions')."""
+    if value.startswith("program:"):
+        name = PROGRAM_SLUGS.get(prefs.start_program(value), "")
+        return name if larger else f"{name} today"
+    return (START_SHORT if larger else START_WORDS).get(value, value)
+
+
 def _start_picked() -> None:
-    """Start with's callback: keep the pick for this session and in this browser (prefs.remember_start)."""
-    kind = st.session_state.get(START_KEY)
-    if kind == "program":
-        dept = st.session_state.get(START_PROGRAM_KEY)
-        value = f"program:{program_slug(dept)}" if dept in C.DEPARTMENT_CALENDARS else ""
-    else:
-        value = kind or ""
-    prefs.remember_start(value)
+    """Open Roundup on's callback: keep the pick for this session and in this browser (prefs.remember_start)."""
+    prefs.remember_start(str(st.session_state.get(START_KEY) or ""))
 
 
 def start_with_box(view: "View") -> None:
-    """Start with in the side menu, for Leadership and program managers: the four views, and for One program today the
-    program. A pick is kept for this session and saved in this browser's rb_start, once (a script after it)."""
+    """Open Roundup on (Start with) in the side menu, for Leadership and program managers: one select of what Roundup
+    opens on next time (start_options), its help saying so. A pick is kept for this session and saved in this
+    browser's rb_start, once (a script after it)."""
     if view.role not in START_ROLES:
         return
+    options = start_options(view)
     value = prefs.start_choice() or start_default(view)
-    kind = value.partition(":")[0]
-    programs = start_programs(view)
-    dept = PROGRAM_SLUGS.get(prefs.start_program(value)) or (programs[0] if programs else "")
-    if st.session_state.get(START_KEY) not in START_WORDS:
-        st.session_state[START_KEY] = kind
-    if programs and st.session_state.get(START_PROGRAM_KEY) not in programs:  # read by the callback, drawn or not
-        st.session_state[START_PROGRAM_KEY] = dept if dept in programs else programs[0]
+    if value not in options:  # a program no longer among My programs: the role's own default, else the whole center
+        value = start_default(view) if start_default(view) in options else "center"
+    if st.session_state.get(START_KEY) not in options:
+        st.session_state[START_KEY] = value
     larger = text_scale() > 1
-    st.selectbox("Start with", list(START_WORDS), key=START_KEY, on_change=_start_picked,
-                 format_func=(START_SHORT if larger else START_WORDS).get)
-    if st.session_state.get(START_KEY) == "program" and programs:
-        if larger:  # choices that wrap, after a slash between names and never inside a word (soft_breaks)
-            st.radio("Program to start with", programs, key=START_PROGRAM_KEY, on_change=_start_picked,
-                     format_func=lambda d: soft_breaks(d, ZWSP))
-        else:
-            st.selectbox("Program to start with", programs, key=START_PROGRAM_KEY, on_change=_start_picked)
+    st.selectbox(START_LABEL, options, key=START_KEY, on_change=_start_picked, help=START_HELP,
+                 format_func=lambda v: start_words(v, larger))
     if prefs.START_WRITE in st.session_state:
         st.html(prefs.start_cookie_script(st.session_state.pop(prefs.START_WRITE)), unsafe_allow_javascript=True)
 

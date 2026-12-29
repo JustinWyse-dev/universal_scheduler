@@ -152,6 +152,7 @@ class Desk:
     whole_off: set = field(default_factory=set)
     drawn: dict = field(default_factory=dict)     # (kind, lesson key, slot) -> who, for the taps this run allows
     shown: set = field(default_factory=set)
+    home: bool = False                            # Home's board: nothing under a name once its lessons are over
 
     @staticmethod
     def how_to_read() -> str:
@@ -232,6 +233,13 @@ class Desk:
         self.whole_off = {s for s, h in off_halves.items() if {"AM", "PM"} <= set(h) and s not in busy}
         self.expected = (busy | on_shift) - self.whole_off
 
+    def all_over(self) -> bool:
+        """Every lesson on the day's sheet has ended (by `now`): there is nobody left to check in."""
+        if self.now is None or not self.lessons:
+            return False
+        ends = [x.get("end") for x in self.lessons.values()]
+        return all(e is not None and not pd.isna(e) and pd.Timestamp(e) <= self.now for e in ends)
+
     # -- the filter -------------------------------------------------------------------------------------------
     def hides_row(self, sid: str) -> bool:
         """Left out by "Only who isn't here yet" (a row a tap just finished stays until the next refresh)."""
@@ -264,6 +272,8 @@ class Desk:
             return (f"<span class='rb-ci rb-ci-kept' data-rb-here='1'><span class='rb-ci-face'>{top_html}"
                     f"<span class='rb-ci-state'>{here}</span></span></span>")
         late = late_words(start, self.now, end, OVER if kind == checkin.PARTICIPANT else OVER_ALL)
+        if self.home and at is None and late in (OVER, OVER_ALL):
+            return ""  # Home: a lesson over says it once, on the bar ("All lessons over", counts_words), not per name
         check = ("Check\u00a0in" + (f"\u00a0· <span class='rb-ci-late'>{icons.icon('time')}{_e(late)}</span>"
                                      if late else ""))
         if at is None:
@@ -363,7 +373,7 @@ def board_frames(ctx, day: date) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, 
 
 
 def make_desk(ctx, day: date, *, page: str, key: str, lessons: pd.DataFrame, live: bool,
-              not_here_only: bool = False, held=()) -> Desk:
+              not_here_only: bool = False, held=(), home: bool = False) -> Desk:
     """The check-in for one board run: the day's sheet lessons (programs.ski_lessons), whom the desk expects
     (board_frames) and the store's marks."""
     on_day = lessons[lessons["day"] == day] if lessons is not None and not lessons.empty else pd.DataFrame()
@@ -375,12 +385,22 @@ def make_desk(ctx, day: date, *, page: str, key: str, lessons: pd.DataFrame, liv
     now = pd.Timestamp(todo.now_for(ctx.snap.mode, ui.today(ctx))) if live else None
     desk = Desk(ctx=ctx, day=day, live=live, now=now, keys=checkin.lesson_keys(ctx.snap.ski_rows), lessons=found,
                 marks=checkin.read(ctx.store, day), not_here_only=not_here_only, held=set(held), key=key, page=page,
-                names=names)
+                names=names, home=home)
     desk.rows_from(*board_frames(ctx, day))
     return desk
 
 
+ALL_OVER = "All lessons over"  # Home's bar once every lesson that day has ended (Desk.all_over)
+
+
 def counts_words(desk: Desk) -> str:
+    """The bar's counts ("Instructors here 6 of 9 · Participants here 11 of 14"); on Home, once every lesson has
+    ended, "All lessons over" after them, said once there in place of a "Lesson over" under every name."""
+    words = _counts(desk)
+    return f"{words} · {ALL_OVER}" if desk.home and desk.all_over() else words
+
+
+def _counts(desk: Desk) -> str:
     here, total, p_here, p_total = desk.counts()
     if total and here == total and (not p_total or p_here == p_total):
         return ALL_HERE
@@ -598,6 +618,7 @@ span.rb-ci:hover {{ background:var(--rb-card); }}
 .rb-ci-said {{ margin:0; color:var(--rb-ink); }}
 .rb-ci-said.rb-ci-idle {{ color:var(--rb-muted); font-size:.88rem; }}
 [class*="ci_line"] {{ min-height:2.5rem; }}
+@media (max-width: 640px) {{ [class*="home_ci_bar"] [class*="ci_line"] {{ min-height:0; }} }}
 </style>"""
 
 
@@ -630,7 +651,7 @@ def _today(ctx, day: date, page: str, key: str, draw: Callable, lessons: Callabl
     st.html(css())
     not_here = bool(state.get(f"ski_{after}ci_nothere", False))
     desk = make_desk(ctx, day, page=page, key=key, lessons=lessons(ctx), live=True, not_here_only=not_here,
-                     held=held)
+                     held=held, home=home)
     updated = f"Updated {rules.fmt_time(pd.Timestamp(data.mountain_now()))}"
     # Home's bar holds its line too, so where it wraps (a phone) its rows sit a small gap apart.
     with st.container(key=f"ski_{after}ci_bar", horizontal=True, gap="small" if home else "medium",

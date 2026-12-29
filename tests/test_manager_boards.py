@@ -263,7 +263,9 @@ def test_this_week_has_seven_days_and_says_the_worst_count(monkeypatch):
                                                      "Sun 20"]
         for d in days:  # each its worst count in a mark, a number and words, or what the day holds
             tail = d.split(" · ", 1)[1]
+            # a day whose picture still marks a problem the counts leave out says so (never "✓ All ready")
             assert (re.fullmatch(r"[✕!\u26a0]\ufe0e? \d+ [a-z].*", tail) or tail in ("No lessons", "✓ All ready")
+                    or tail in (manager_home.ENDED_LEFT, manager_home.OTHERS_LEFT, "! needs people")
                     or re.fullmatch(r"\d+ lessons?", tail)), d
         said = _spoken(at)[f"{manager_home.WEEK_KEY}2"]
         assert said.startswith("Wednesday 16 (today)")

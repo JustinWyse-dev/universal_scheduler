@@ -34,7 +34,7 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    way in cookie `rb_desk` (`prefs.DESK_COOKIE`: "1" or "0", a desk-mode flag only, never a name or a staff id), with
    sign-in on too, since it is a view and not a role; `?desk=1` or `?desk=0` wins, and the session keeps a pick
    (`front_desk.SAVED`; tests: `tests/test_front_desk.py`). What a leader or a program manager opens on, Start with
-   (side menu under View as), is kept in cookie `rb_start` (`prefs.START_COOKIE`: center, program:<key>, week or
+   (the side menu's one "Open Roundup on" select under View as, `ui.start_options`), is kept in cookie `rb_start` (`prefs.START_COOKIE`: center, program:<key>, week or
    decide; never a name or a staff id), with sign-in on too, as `rb_desk`. On a fresh visit to Home's own address
    app.py opens the Calendar on Week (week) or Conflicts (decide) (`ui.start_page`); center and program:<key> open
    Home on Whole center or that program (`manager_home.default_program`). The address always wins, and Home in the
@@ -710,7 +710,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   two desks keep the first time (`Store.check_in` answers `CHECK_IN_SAME`). Taps go through one click component
   (`rb_checkin_clicks`); the bar counts "Instructors here 6 of 9 · Participants here 11 of 14", "Only who isn't here
   yet" moves no row under the finger until the next refresh, and after a lesson's start an unmarked person reads
-  "10 min past start" in grey. A fragment reads the other desks' taps every `C.CHECKIN_REFRESH_SECONDS` (30, TO
+  "10 min past start" in grey (Home's board says a lesson over once, on its bar). A fragment reads the other desks' taps every `C.CHECKIN_REFRESH_SECONDS` (30, TO
   CONFIRM; `checkin_view.no_timer` while the Day tab is closed). Stored: day, program, lesson key
   (`checkin.lesson_keys`), kind, slot (a staff id or a place, never initials), in or out, time, role, by_admin; no
   name, note or reason; one audit line naming nobody; kept `C.CHECKIN_KEEP_DAYS` (2, TO CONFIRM), then deleted
@@ -843,13 +843,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   on day_panel's grid): first the "Open" row, each lesson nobody teaches a red bar, then each shift short of staff
   and each horse need an orange one (nothing open, no row), then a lane per person, its head two lines
   (`team_day.lane_head`): the name, opening Someone's schedule (`team_day.person_token`; role and level in its hover
-  text and spoken name); then one line led by the week's hours bar, the hours in words and their most useful fact, "36
-  of 40 h · On shift 8:00 AM–2:30 PM" (`team_day.lane_hours`: hours in quarters, "8¾ of 41 h", never a decimal; "44
-  of 41 h, over by 3 h" with a navy clock; "in the week of Mon Dec 28" for a day outside Utah's this week,
-  `team_day.week_when`, as Needs you today's and Fill's bars say it). Their shift is a pale band, on call a dashed
+  text and spoken name); then one short line led by the week's hours bar, "36/40 h · 8–2:30" (`team_day.lane_hours_short`,
+  `short_fact`: the shift, "On call", "Off 1–5" or "Time off"; hours in quarters, never a decimal, a navy clock over
+  the limit; a head column of at least 10rem), so a lane is about 56 px; its full words ("36 of 40 hours this week · On
+  shift 8:00 AM–2:30 PM · nothing assigned: open", `hours_words`, `fact`, "in the week of Mon Dec 28" outside Utah's
+  this week) are its hover text and what a screen reader hears. Their shift is a pale band, on call a dashed
   one, part-day time off a grey "Time off" block (never why); each bar holds the longest of its words that fits (CSS
   container queries, `team_day.STEP_CSS`), never its mark alone (`team_day.word_steps`; a long title with no program
-  in it lets its last words go, whole, down to two), and a bar too narrow for any
+  in it lets its last words go, whole, down to two), and a problem's bar never drops its mark (`PROBLEM_MARKS`: its
+  short steps are "⚠︎ Conflict" and "⚠︎ Weekly", never the bare title), and a bar too narrow for any
   names itself just after its end where the room holds it (`team_day.after_html`, `room_end`), every word in its
   title and aria-label; a navy now line on today; numbered pins (`pins=`, Needs you today's numbers); `only=` dims
   the rest. Home passes `fix_buttons=False`:
@@ -947,7 +949,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `ui.action_button`: one kind and icon per verb (`ui.ACTIONS`, `ui.ACTION_WORDS`; yes is primary, no is
   secondary and never red, taking back or leaving for later is quiet), and approval lists share
   `ui.decision_row`, so their buttons line up from list to list (`tests/test_actions.py`). On a
-  phone the sidebar folds away and closes itself when a page is picked. Under the menu: "View as" (with Start with
+  phone the sidebar folds away and closes itself when a page is picked. Under the menu: "View as" (with Open Roundup on
   under it for Leadership and program managers, `ui.start_with_box`, rule 6), Accessibility & display and the data
   source. On a computer
   (`ui.CORNER_MIN_PX`, 1100 px, and wider) the header's words sit in the top bar's corner beside the clock
@@ -1093,23 +1095,29 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   center's `center_home.day_list`: time order, a Now row, a quiet "✓ Ready", no all-day rows). Ski & Snowboard and
   Equestrian draw their board alone at the full width, Needs you today in two lines above it
   (`home_rail.needs_compact`) and This week under it: the ski Day board through `programs.ski_day_board(home=True)`
-  (check-in's bar with one quiet "Updated 9:42 AM" on its row, `checkin_view.board(home=True)`; no Short today strip,
+  (check-in's bar with one quiet "Updated 9:42 AM" on its row, `checkin_view.board(home=True)`, and once every lesson
+  has ended "All lessons over" there, `checkin_view.ALL_OVER`, nothing under each name; on a phone instructors off all
+  day fold under "2 instructors off today"; no Short today strip,
   Flex and offsite, Show picker, chips, Booked in Salesforce row or "How to read this board") and the Day sheet through
-  `programs.eq_day_sheet(home=True)` (no GoMeddo line, caption or scroll box). Program schedules keeps both as they
-  are. A day with nothing on the program says "No Recreation lessons on Sun Dec 27." and offers the next day with
+  `programs.eq_day_sheet(home=True)` (no GoMeddo line, caption or scroll box), each lesson Needs you today lists
+  carrying its number (`pins=`, `programs.pin_of`). Needs you today's two lines: the first need, its Assign and "2 more
+  · Show"; the Waiting row in its own cell at the right (on the first line when nothing needs you). Program schedules
+  keeps both as they are. A day with nothing on the program says "No Recreation lessons on Sun Dec 27." and offers the next day with
   lessons (`_empty_day`; the boards' `board_empty`, `programs.eq_sheet_empty`). On the right (`views/home_rail.py`,
   one `home_rail.RAIL_BOX`): Needs you today (N) (`home_rail.needs_today` on `roundup/fixfirst.py`: the day's problems
   that are this role's to fix, nothing that has ended, each booking once, numbered as their pins on the picture; for
   Leadership also the decisions only it makes that are due, `lead_due`), at most `home_rail.SHOWN` (3) rows, each
   with its one fix in place (the best fit with role, level, an hours bar and each check it breaks on a line of its
   own, `home_rail.check_words`, then Assign and publish and Save as a draft, settled in place; Other options opens
-  Fill this booking; a conflict's one Decide, which opens Home's Conflicts pop-up, due "Decide by 1:00 PM today",
-  `home_rail.due_words`; Ask the volunteer team), then "N more on Open needs" (or on Conflicts), then "Waiting for
+  Fill this booking; a conflict's one Decide, which opens Home's Conflicts pop-up, its mark's word and when under
+  it, "Conflict · due by 1:00 PM today", `home_rail.due_words`; Ask the volunteer team), then "N more on Open needs" (or on Conflicts), then "Waiting for
   your yes: 1 time off · 2 drafts" (`home_rail.waiting_short`) with one Review; This week (`home_wk_0` to
   `home_wk_6`, `week_rows`: seven short rows, each day its worst of no instructor, need people and conflicts in words,
   "Tue 29 · ✕ 3 need an instructor", "Wed 30 · ⚠︎ 1 conflict", the conflicts the ones Needs you today lists on that
   day, `week_conflicts`: yours to decide, not ended, Leadership's own decisions on the day they're due; never the ski
-  team's shifts; the day shown in navy);
+  team's shifts; a day whose picture still marks a problem the counts leave out never reads "✓ All ready" but
+  "nothing left to fix" (all ended) or "nothing for you to fix" (another team's), `picture_marks`; the day shown in
+  navy);
   then "Changed since you looked (N)", folded, only when something changed. With large text on a computer: the day,
   Needs you today, This week, one under another; on a phone: the title row, Needs you today, the day, This week. What
   each mark means is in Help, never a key on the page. Gone in Wave 23 (docs/DECISIONS.md 79): the scoreboard, the

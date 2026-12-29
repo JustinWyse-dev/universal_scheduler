@@ -394,15 +394,16 @@ def _team_day(ctx: ui.Context, day: date, program: str, day_live: pd.DataFrame, 
                       fix_buttons=False)
 
 
-def _board(ctx: ui.Context, day: date, program: str) -> None:
+def _board(ctx: ui.Context, day: date, program: str, pins: dict | None = None) -> None:
     """A program's own board in the day's one box: the ski Day tab's board (with its check-in bar) or Equestrian's
     Day sheet, each drawn for Home (`home=True`: the board alone, never what Needs you today, This week or Help says;
-    Program schedules keeps its own); each lesson opens its Details on Home (ui.board_clicks)."""
+    Program schedules keeps its own); each lesson opens its Details on Home (ui.board_clicks), and a lesson Needs you
+    today lists carries its number (`pins`), as the Team day's bars do."""
     with st.container(key=home.DAY_BOX):
         if program == SKI:
-            programs.ski_day_board(ctx, day, page=PAGE, key="home", home=True)
+            programs.ski_day_board(ctx, day, page=PAGE, key="home", home=True, pins=pins)
         else:
-            programs.eq_day_sheet(ctx, day, home=True)
+            programs.eq_day_sheet(ctx, day, home=True, pins=pins)
 
 
 def board_empty(ctx: ui.Context, program: str, day: date, day_live: pd.DataFrame) -> bool:
@@ -461,7 +462,7 @@ def _picture(ctx: ui.Context, program: str, shown: pd.DataFrame, day: date, day_
         if board_empty(ctx, program, day, day_live):
             _empty_day(ctx, program, day, events)
         else:
-            _board(ctx, day, program)
+            _board(ctx, day, program, pins)
         return
     # What the picture would draw: timed bookings (an all-day entry, a session's weeks, is the banner line above it).
     timed = day_live[~day_live["event_type"].isin(ui.TIMELINE_HIDE)
@@ -488,27 +489,78 @@ WEEK_PROBLEMS = (("no_instructor", "no_instructor", "needs an instructor", "need
                  ("conflicts", "conflicts", "conflict", "conflicts"))
 
 
-def week_rows(ctx: ui.Context, day: date, program: str, violations: pd.DataFrame) -> list[dict]:
+def week_rows(ctx: ui.Context, day: date, program: str, violations: pd.DataFrame,
+              events: pd.DataFrame | None = None) -> list[dict]:
     """The program's week, Monday to Sunday around `day` (overview.week: each day its program lines summed; Whole
     center every program): what a planner fixes, the same things the picture and Needs you today count (its conflicts
     the ones Needs you today lists, week_conflicts; never the ski team's short volunteer shifts, which the volunteer
     team fills from Open needs). Worked out once for each
     picture of the data, program and week, and kept as one entry (WEEK_CACHE), so moving a day inside the week, or any
-    other click, doesn't work it out seven times again."""
+    other click, doesn't work it out seven times again.
+
+    Each row also says what the day's picture still marks that the counts leave out (`marked`, picture_marks): a
+    booking with a conflict or a problem status that has ended, or that is another team's to decide. Such a day never
+    reads "✓ All ready" (week_day_words): the picture beside it would contradict the ✓ (research P2)."""
     monday = day - timedelta(days=day.weekday())
+    if events is None:
+        events = (ctx.snap.events if _widen(ctx) else ctx.events) if program == WHOLE else scoped(ctx, program)
     now = todo.now_for(ctx.snap.mode, ctx.default_day)  # a lesson over before it was staffed isn't one to fix
     found = week_conflicts(ctx, violations, now)
     key = (ctx.plans_key, getattr(ctx.snap, "refreshed_at", ""), id(ctx.snap.events), ui.today(ctx).isoformat(),
            ctx.view.role, tuple(ctx.view.programs), program, monday.isoformat(), pd.Timestamp(now).floor("15min"),
-           frozenset(found["key"]) if found is not None and not found.empty else frozenset())
+           frozenset(found["key"]) if found is not None and not found.empty else frozenset(), len(events))
     kept = st.session_state.get(WEEK_CACHE)
     if kept and kept[0] == key:
         return kept[1]
     progs = None if program == WHOLE else [program]
     rows = overview.week(ctx.snap.events, ctx.statuses, found, monday, programs=progs,
                          volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff, now=now)
+    marks = picture_marks(ctx, events, monday, now)
+    rows = [{**r, "marked": marks.get(r["day"], "")} for r in rows]
     st.session_state[WEEK_CACHE] = (key, rows)
     return rows
+
+
+ENDED_LEFT = "nothing left to fix"     # every problem the day's picture marks has ended
+OTHERS_LEFT = "nothing for you to fix"  # the picture marks a conflict still open that another team decides
+# What a day's picture still marks, loudest first (picture_marks), and what This week says for it.
+MARK_ORDER = ("need", "others", "ended")
+
+
+def picture_marks(ctx: ui.Context, events: pd.DataFrame, monday: date, now) -> dict[date, str]:
+    """{day: what its picture still marks} for each day of the week whose picture marks a booking (✕ no instructor, !
+    needs people or ⚠︎ a conflict still open, ctx.statuses and ctx.conflict_ids, as every card and bar marks them),
+    loudest first (MARK_ORDER): "need", a booking still to come with a problem status that isn't a lesson (a shift
+    short of staff: the lesson counts leave it out); "others", a conflict still to come (one the counts leave out is
+    another team's to decide); "ended", all of them over by `now`. Days with none are left out."""
+    if events is None or events.empty:
+        return {}
+    start = pd.Timestamp(monday)
+    week = events[(pd.to_datetime(events["start"]) < start + pd.Timedelta(days=7))
+                  & (pd.to_datetime(events["end"]) > start)]
+    week = rules.active(ctx.fold_ski(week)) if not week.empty else week
+    if week.empty:
+        return {}
+    week = week[~week["event_type"].isin(ui.TIMELINE_HIDE)]
+    conflicted, at = ctx.conflict_ids, pd.Timestamp(now)
+    at = at.tz_localize(None) if at.tzinfo is not None else at
+    out: dict[date, str] = {}
+    for ev in week.to_dict("records"):
+        s = ctx.status(ev)
+        problem = s.applies and s.key in PROBLEMS
+        if not (problem or ev["event_id"] in conflicted):
+            continue
+        d = pd.Timestamp(ev["start"]).date()
+        if d < monday:
+            continue
+        if pd.Timestamp(ev["end"]) <= at:
+            kind = "ended"
+        elif problem and not overview.is_lesson(ev):
+            kind = "need"
+        else:
+            kind = "others"
+        out[d] = min(kind, out.get(d, kind), key=MARK_ORDER.index)
+    return out
 
 
 def week_conflicts(ctx: ui.Context, violations: pd.DataFrame | None, now) -> pd.DataFrame | None:
@@ -571,6 +623,14 @@ def week_day_words(row: dict, today: date | None = None, compact: bool = False) 
         said = ", ".join(f"{m} {o if m == 1 else p}" for _, m, o, p in found)
         return (f"{short}{ui.NBSP}{chips.MARKS[kind]}" if compact else
                 f"{short} · {chips.MARKS[kind]}{ui.NBSP}{n} {one if n == 1 else many}", f"{spoken}: {said}")
+    marked = row.get("marked")
+    if marked == "need":  # a shift short of staff on the picture: said with its mark, never "✓ All ready" beside it
+        mark = chips.MARKS["need_people"]
+        return (f"{short}{ui.NBSP}{mark}" if compact else f"{short} · {mark}{ui.NBSP}needs people"), \
+            f"{spoken}: needs people"
+    if marked:  # the picture still marks a problem the counts leave out (ended, or another team's)
+        words = ENDED_LEFT if marked == "ended" else OTHERS_LEFT
+        return (short if compact else f"{short} · {words}"), f"{spoken}: {words}"
     n = int(row.get("lessons") or 0)
     if not n:
         return (short if compact else f"{short} · No lessons"), f"{spoken}: no lessons"
@@ -603,13 +663,14 @@ def _week_css(shown: int, today_at: int) -> str:
             "</style>")
 
 
-def _this_week(ctx: ui.Context, day: date, program: str, violations: pd.DataFrame) -> None:
+def _this_week(ctx: ui.Context, day: date, program: str, violations: pd.DataFrame,
+               events: pd.DataFrame | None = None) -> None:
     """This week: the program's seven days as a list, one row a day that opens it ("Tue 29 · ✕ 3 need an instructor",
     "Fri 25 · ✓ All ready", "Sat 26 · No lessons"), the day shown in navy, each saying its day in full aloud. One
     line when the week runs past where Roundup's copy of the data stops. Each row is keyed by its place in the week,
     so a new week redraws the same rows."""
     today = ui.today(ctx)
-    rows = week_rows(ctx, day, program, violations)
+    rows = week_rows(ctx, day, program, violations, events)
     shown = next((i for i, r in enumerate(rows) if r["day"] == day), -1)
     today_at = next((i for i, r in enumerate(rows) if r["day"] == today), -1)
     with st.container(key=WEEK_BOX, gap=None):
@@ -680,7 +741,7 @@ def render(ctx: ui.Context) -> None:
         _picture(ctx, program, shown, day, day_live, events, pins=pins)
 
     def week_part() -> None:
-        _this_week(ctx, day, program, open_conf)
+        _this_week(ctx, day, program, open_conf, events)
         home.changed_fold(ctx, day, key="home", scope_ids=scope_ids)
 
     if program in (SKI, EQ):  # a board wants the full width: Needs you today in two lines above it, This week under it

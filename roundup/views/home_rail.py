@@ -8,7 +8,7 @@ decides).
   a line for each check it would break ("ⓘ Outside their weekly hours", check_words: never the rule's message), then
   Assign and publish and Save as a draft (assign.save_buttons: Leadership's yes publishes at once; one that breaks a
   conflict saves as a draft only) and Other options (Fill this booking, fill.open_fill with back='': never "Back to To
-  do"). A conflict leads with what to do (fixfirst.headline), then "Decide by 1:00 PM today" in navy (due_words), with
+  do"). A conflict leads with what to do (fixfirst.headline), then "Conflict · due by 1:00 PM today" in navy (due_words), with
   one Decide (Home's Conflicts pop-up on that hit, whose pane holds its ways to fix it); a Leadership decision has the
   same Decide. A save here settles the item in place: its done line where it was (SETTLED, in an rb_hold_ box) until
   the next save there.
@@ -110,6 +110,8 @@ def _mark_word(it: fixfirst.Item) -> str:
     """What the mark says to a screen reader, unless the item's own words already say it: "No instructor." read once,
     never "No instructor ... No instructor.", and "Needs people" never before "Needs 1 more staff."."""
     # A check (a lodge turnover over its limit, two holds on one room) is said "Check", never "Needs people".
+    if it.kind == fixfirst.CONFLICT and it.hit is not None:
+        return ""  # its due line says "Conflict" (_due_html)
     word = {"no_instructor": "No instructor", "conflict": "Conflict", "check": "Check"}.get(it.look, "Needs people")
     said = str(it.what or "").casefold()
     if word.casefold() in said or (it.look == "needs" and said.startswith("needs")):
@@ -322,9 +324,9 @@ def _volunteers(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str)
 
 
 def due_words(ctx: ui.Context, hit: dict, today: date | None = None, now=None) -> str:
-    """When a conflict has to be decided, as Conflicts dates it: 'Decide by Wed Dec 16, 12:15 PM', or 'Decide now (due
-    Wed Dec 16, 9:00 AM)' once that has passed; today's said as today ('Decide by 1:00 PM today', 'Decide today',
-    'Decide now (due 9:00 AM today)'), never the date the title already says."""
+    """When a conflict has to be decided, as Conflicts dates it: 'due by Wed Dec 16, 12:15 PM', or 'overdue (due Wed
+    Dec 16, 9:00 AM)' once that has passed; today's said as today ('due by 1:00 PM today', 'due today', 'overdue (due
+    9:00 AM today)'), never the date the title already says. The row's Decide button is its one "Decide"."""
     from . import conflicts
     today = today or ui.today(ctx)
     now = now or todo.now_for(ctx.snap.mode, ctx.default_day)
@@ -335,16 +337,20 @@ def due_words(ctx: ui.Context, hit: dict, today: date | None = None, now=None) -
     if pd.Timestamp(d).date() == today:
         timed = ", " in text
         if not timed:
-            return "Decide today"
+            return "due today"
         text = f"{rules.fmt_time(pd.Timestamp(d))} today"
-    return f"Decide now (due {text})" if overdue else f"Decide by {text}"
+    return f"overdue (due {text})" if overdue else f"due by {text}"
+
+
+CONFLICT_WORD = "Conflict"
 
 
 def _due_html(ctx: ui.Context, hit: dict) -> str:
-    """'Decide by 12:15 PM today' in navy (never orange). The heading, Needs you today, already says it is this
-    role's to decide: never "You decide" after it."""
+    """'Conflict · due by 12:15 PM today' in navy (never orange): the conflict's mark said in a word beside it (its
+    badge is the mark alone; Status colors: always an icon plus a word), then when. The heading, Needs you today,
+    already says it is this role's to decide, and its Decide button is the one "Decide": never "You decide"."""
     when = due_words(ctx, hit)
-    return f"<span class='rb-ff-due'>{_words(when)}</span>" if when else ""
+    return f"<span class='rb-ff-due'>{_words(' · '.join(x for x in (CONFLICT_WORD, when) if x))}</span>"
 
 
 def _actions(ctx: ui.Context, it: fixfirst.Item, day: date, program: str, k: str, rail: str, at: int = 0) -> None:
@@ -480,16 +486,18 @@ def _review(only_drafts: bool) -> None:
         home._go_team(True)
 
 
-def _waiting_row(ctx: ui.Context, key: str) -> bool:
+def _waiting_row(ctx: ui.Context, key: str, right: bool = False) -> bool:
     """The last row of Needs you today, never counted in its number: 'Waiting for your yes: 1 time off · 3 drafts' and
-    one Review button. False (nothing drawn) when nothing waits."""
+    one Review button (`right`: in a cell of its own at the line's right end, above a board). False (nothing drawn)
+    when nothing waits."""
     found = waiting_found(ctx)
     words = waiting_short(found)
     if not words:
         return False
     only_drafts = set(found) == {"drafts"}
     k = "home_appr_review" if key == "home" else f"home_appr_review_{key}"
-    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"home_wait_{key}"):
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"home_wait_{key}",
+                      horizontal_alignment="right" if right else "left"):
         st.markdown(f"<p class='rb-ff-wait'>{icons.icon('waiting')}<span class='rb-ff-wait-head'>"
                     f"{html.escape(WAITING_HEAD)}</span> {ui.soft_breaks(html.escape(ui.keep_counts(words)))}</p>",
                     unsafe_allow_html=True, width="content")
@@ -591,14 +599,20 @@ def compact_words(ctx: ui.Context, it: fixfirst.Item, found: tuple | None = None
 
 def needs_compact(ctx: ui.Context, day: date, items: list[fixfirst.Item], *, key: str = "home", program: str = "",
                   lead: list[dict] | None = None) -> None:
-    """Needs you today in two lines across the full width (the ski manager's Home, above the board): the first need
-    with its best fit and one Assign (Fill this booking with that person picked, saved there), then '2 more · Show'
-    and the Waiting row. Show unfolds the rest as rows with their fixes."""
+    """Needs you today in at most two lines across the full width (the ski and Equestrian Homes, above the board): the
+    first line its heading, the first need with its best fit and one Assign (Fill this booking with that person
+    picked, saved there) and '2 more · Show', which unfolds the rest as rows with their fixes under it; the Waiting row
+    in a cell of its own at the right, on the first line when nothing needs you, else on the second. Each line holds
+    one part (research recheck: '1 more · Show' read as part of the Waiting row)."""
     _css()
     today = ui.today(ctx)
     lead = list(lead or ())
     n = len(items) + len(lead)
     iso = day.isoformat()
+    rest_items = items[1:]
+    rest_lead = lead if items else lead[1:]
+    more = len(rest_items) + len(rest_lead)
+    opened = bool((st.session_state.get(SKI_MORE) or {}).get(key))
     with st.container(key=f"home_ff_{key}"):
         settled = _settled(ctx, key, day)
         if settled:
@@ -607,7 +621,9 @@ def needs_compact(ctx: ui.Context, day: date, items: list[fixfirst.Item], *, key
             st.markdown(f"<div class='rb-rail-head rb-ff-inline'>{icons.icon('warning')}"
                         f"{html.escape(heading(n, day, today))}</div>", unsafe_allow_html=True, width="content")
             if not n:
-                _ok(nothing_words(day, today))
+                st.markdown(f"<div class='rb-ok'>{icons.icon('ok')}{_words(nothing_words(day, today))}</div>",
+                            unsafe_allow_html=True, width="content")
+                _waiting_row(ctx, key, right=True)  # nothing needs you: the one line holds it, at its right end
             elif items:
                 it = items[0]
                 k = ui.wkey("home-ffc", f"{it.n}-{it.what}", it.event_id)
@@ -626,24 +642,21 @@ def needs_compact(ctx: ui.Context, day: date, items: list[fixfirst.Item], *, key
             else:
                 with st.container(key=f"rb_lead_{ui.wkey(key, str(lead[0].get('key') or ''))}", width="content"):
                     _lead_row(ctx, lead[0], key)
-        rest_items = items[1:]
-        rest_lead = lead if items else lead[1:]
-        more = len(rest_items) + len(rest_lead)
-        opened = bool((st.session_state.get(SKI_MORE) or {}).get(key))
-        with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_ff_line2_{key}"):
-            if more:
+            if more:  # on the need's own line, after its fix: it belongs to Needs you today
                 k = f"rb_ff_show_{key}"
                 st.button(f"{more} more · {'Hide' if opened else 'Show'}", key=k, type="tertiary",
                           icon=":material/expand_less:" if opened else ":material/expand_more:",
                           on_click=_show_rest, args=(key, not opened))
                 ui.name_button(k, f"{'Hide' if opened else 'Show'} {more} more that need you")
-            _waiting_row(ctx, key)
         if more and opened:
             for i, it in enumerate(rest_items, start=1):
                 _row(ctx, it, day, program, key, i)
             for h in rest_lead:
                 with st.container(key=f"rb_lead_{ui.wkey(key, str(h.get('key') or ''))}"):
                     _lead_row(ctx, h, key)
+        if n:
+            with st.container(key=f"rb_ff_line2_{key}"):
+                _waiting_row(ctx, key, right=True)
 
 
 # ---------------------------------------------------------------------------
@@ -696,7 +709,7 @@ def _lead_row(ctx: ui.Context, h: dict, key: str) -> None:
     lead = (f"<button type='button' class='rb-pl'{ui.open_attr(ids, head)}>{_words(head)}</button>" if ids else
             f"<span class='rb-lead-head'>{_words(head)}</span>")
     mark = (f"<span class='rb-st rb-st-conflict'><span aria-hidden='true'>{fixfirst.CONFLICT_MARK}</span>"
-            "<span class='rb-sr'> Conflict</span></span>")
+            "</span>")  # its word, "Conflict", leads the due line under it (_due_html)
     st.markdown(f"<div class='rb-ff'>{mark}<span class='rb-ff-text'>{lead}{_due_html(ctx, h)}</span></div>",
                 unsafe_allow_html=True)
     k = ui.wkey("home-lead", key, str(h.get("key") or ""))

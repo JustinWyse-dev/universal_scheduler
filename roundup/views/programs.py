@@ -50,6 +50,7 @@ from .. import (catalog, data, eqsync, groupsplan, icons, people, planning, read
                 skidays, skiseason, skisync, twins, ui)
 from ..sources import equestrian, ski
 from ..words import resort as resort_words
+from ..words import role as role_words
 from .prepare import reader as sf_reader
 
 PAGE = "programs"
@@ -476,7 +477,8 @@ def _week_bar(ctx: ui.Context, monday: date, cal: str, last: date | None = None)
 # Shared bits
 # ---------------------------------------------------------------------------
 def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "", ids=(),
-          heading: str = "", *, ctx: ui.Context | None = None, counts: bool = True, marks_only: bool = False) -> str:
+          heading: str = "", *, ctx: ui.Context | None = None, counts: bool = True, marks_only: bool = False,
+          pin: int | None = None) -> str:
     """One booking in a board. The hover tip is also written out for screen readers (hover alone
     can't be reached by keyboard or touch). With event ids it is a button that opens them in the
     Details pop-up (several ids open as a list under `heading`). Given this session's `ctx`, it is
@@ -486,7 +488,8 @@ def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "
     noun ("2 riders", ui.keep_counts; `counts=False` for a week of narrow day columns whose text is all counts,
     which would then need more width than the screen has). `marks_only`: a board of codes in seven narrow day
     columns (Ski's Week) shows the status's mark and color, and its words go to the hover tip and screen readers
-    (the board's key says what each mark means), so no column needs the width of "instructor"."""
+    (the board's key says what each mark means), so no column needs the width of "instructor". `pin`: its number in
+    Home's Needs you today (fixfirst.pins), a navy badge before its words and said aloud, as on the Team day's bars."""
     words: list[str] = []
     if ids and ctx is not None:
         worst, conflict = ctx.worst(list(ids))
@@ -527,10 +530,28 @@ def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "
     extra = " · ".join(x for x in (extra, *words) if x)
     said = f"<span class='rb-sr'> · {html.escape(extra)}</span>" if extra else ""
     inner = f"{html.escape(ui.keep_counts(text) if counts else ui.keep_together(text))}{sub}{said}"
+    if pin:
+        inner = (f'<span class="rb-cell-pin" aria-hidden="true">{int(pin)}</span>{inner}'
+                 f"<span class='rb-sr'> · Needs you today {int(pin)}</span>")
     if ids:
         return (f'<button type="button" class="rb-cell rb-cal-{cal or "other"} {cls}"{title}'
                 f'{ui.open_attr(ids, heading)}>{inner}</button>')
     return f'<span class="rb-cell rb-cal-{cal or "other"} {cls}"{title}>{inner}</span>'
+
+
+# A cell's Needs you today number (_cell's `pin`), as the Team day's bars carry theirs (team_day's .rb-td-pin).
+PIN_CSS = ("<style>.rb-cell-pin { display:inline-flex; align-items:center; justify-content:center; min-width:1.15em; "
+           "padding:0 .2em; margin-right:.3em; border-radius:.6em; background:var(--rb-heading); color:var(--rb-card); "
+           "font-weight:700; font-size:.85em; line-height:1.15; vertical-align:.05em; }</style>")
+
+
+def pin_of(ctx: ui.Context, pins: dict | None, eid: str) -> int | None:
+    """A booking's Needs you today number among `pins` (fixfirst.pins), on it or on the row that shows its twin."""
+    if not pins:
+        return None
+    eid = str(eid)
+    return pins.get(eid) or pins.get(ctx.twin_of.get(eid, "")) or next(
+        (n for k, n in pins.items() if ctx.twin_of.get(str(k)) == eid), None)
 
 
 # A cell with nothing in it, or only a muted placeholder ("—"): drawn as cards, such cells are left out.
@@ -898,7 +919,8 @@ def _with_volunteers(ids: list[str], ctx: ui.Context) -> str:
     return f"with {ui.plural(len(ids), 'volunteer')}"
 
 
-def _ski_cell(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "", cover: bool = False, desk=None) -> str:
+def _ski_cell(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "", cover: bool = False, desk=None,
+             pin: int | None = None) -> str:
     """One booking on the ski Day board. A lesson's volunteers are named (first name and initial) only where
     volunteer names may show (ctx.volunteer_names_ok); otherwise counted: "with 1 volunteer" (_with_volunteers).
     `cover`: it needs an instructor (its Find someone is above the board, _ski_find_list). `desk`: check-in
@@ -908,12 +930,12 @@ def _ski_cell(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "", cover: b
     # A lesson that needs an instructor is never folded: the red must still stop the eye.
     if desk is not None and not cover and "rb-unstaffed" not in cls and desk.folds(eid):
         return _cell(f"✓ All here · {desk.initials(eid)}", "ski", f"{cls} rb-ci-folded".strip(), tip=ev["title"],
-                     ids=[eid], ctx=ctx)
-    cell = _ski_cell_only(ev, ctx, vols, cls)
+                     ids=[eid], ctx=ctx, pin=pin)
+    cell = _ski_cell_only(ev, ctx, vols, cls, pin=pin)
     return cell + (desk.marker(eid) if desk is not None else "")
 
 
-def _ski_cell_only(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> str:
+def _ski_cell_only(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "", pin: int | None = None) -> str:
     helpers = [s for s in ev["staff"] if s in vols]
     # The note lines as Details shows them: nobody who said they can't make it, volunteers named only where allowed.
     notes = people.shown_notes(ev, ctx.roster, ctx.volunteer_names_ok, plans=ctx.plans)
@@ -933,7 +955,7 @@ def _ski_cell_only(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> 
         cls += " rb-cancelled"
         bits.insert(0, "cancelled")
     tip = " · ".join(x for x in [label, notes] if x)
-    return _cell(label, "ski", cls, " · ".join(b for b in bits if b), tip, ids=[ev["event_id"]], ctx=ctx)
+    return _cell(label, "ski", cls, " · ".join(b for b in bits if b), tip, ids=[ev["event_id"]], ctx=ctx, pin=pin)
 
 
 def _after_ski(key: str) -> str:
@@ -942,13 +964,14 @@ def _after_ski(key: str) -> str:
     return f"{key}_" if key else ""
 
 
-def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None, home: bool = False) -> None:
+def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None, home: bool = False,
+             pins: dict | None = None) -> None:
     """The day's instructors by half day. `key` goes in its widgets' keys (_after_ski). `desk`: front-desk check-in
     (views/checkin_view.Desk; None draws the board as it always was): Check in under each instructor's name and each
     lesson's participants, and "Only who isn't here yet" leaves out the rows and folds the lessons that are done.
     `home` (Home's picture, design 3.5): the board alone, under Home's own all-day line: no all-day row of its own, no
     "Show" picker, no counts above it, no Booked in Salesforce row (the ski Audit's Half-day totals hold it) and no
-    "How to read this board" (Help holds it)."""
+    "How to read this board" (Help holds it); a lesson Needs you today lists carries its number (`pins`)."""
     evs = ui.on_day(_ski_events(ctx, day, day), day)
     if evs.empty:
         if not home:
@@ -983,11 +1006,12 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None, home: bool
         if not crew and ev["event_type"] == "individual lesson":
             if ev["status"] == "cancelled":
                 continue  # nobody needs to staff it
-            cell = _ski_cell(ev, ctx, vols, "rb-unstaffed", cover=cover, desk=desk)
+            cell = _ski_cell(ev, ctx, vols, "rb-unstaffed", cover=cover, desk=desk,
+                             pin=pin_of(ctx, pins, ev["event_id"]))
             for h in halves:
                 unstaffed[h].append(cell)
             continue
-        cell = _ski_cell(ev, ctx, vols, cover=cover, desk=desk)
+        cell = _ski_cell(ev, ctx, vols, cover=cover, desk=desk, pin=pin_of(ctx, pins, ev["event_id"]))
         for sid in crew:
             for h in halves:
                 cells.setdefault(sid, {"AM": [], "PM": []})[h].append(cell)
@@ -1030,11 +1054,17 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None, home: bool
     flag = ("<span class='rb-flag'>ⓘ\u00a0Two resorts "
             f"{'today' if day == ui.today(ctx) else 'that day'}</span>")
     team = sorted((s for s in cells if s not in flex), key=lambda s: (s not in supervisors, ctx.staff_name(s)))
+    # Home on a phone: an instructor off all day is one name in a quiet line under the board, never a card of its own
+    # ("2 instructors off today · Show"; design P4, hide what's empty and count it).
+    off_cell = _cell("Off", cls="rb-off")
+    away_all = [s for s in team if all(cells[s][h] and set(cells[s][h]) == {off_cell} for h in ("AM", "PM"))] \
+        if home and ui.is_phone() else []
+    team = [s for s in team if s not in away_all]
     chip = desk.instructor_chip if desk is not None else (lambda sid: "")
     for sid in team:
         if desk is not None and desk.hides_row(sid):
             continue
-        name = ctx.staff_name(sid) + (" · supervisor" if sid in supervisors else "")
+        name = ctx.staff_name(sid) + (f" · {role_words('supervisor')}" if sid in supervisors else "")
         rows.append((name, ["".join(cells[sid]["AM"]), "".join(cells[sid]["PM"])], "",
                      (flag if sid in two else "") + chip(sid)))
     flex_rows = sorted(flex, key=lambda s: (s not in on_call, ctx.staff_name(s)))
@@ -1043,7 +1073,7 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None, home: bool
     if flex_rows:
         rows.append((f"Flex instructors ({len(flex)})" + (f" · {len(on_call)} on call" if on_call else ""), None))
         for sid in flex_rows:
-            name = ctx.staff_name(sid) + (" · on call" if sid in on_call else "")
+            name = ctx.staff_name(sid) + (" · On call" if sid in on_call else "")
             rows.append((name, ["".join(cells[sid]["AM"]), "".join(cells[sid]["PM"])], "",
                          (flag if sid in two else "") + chip(sid)))
     am, pm = C.SKI_HALF_DAYS["AM"], C.SKI_HALF_DAYS["PM"]
@@ -1066,7 +1096,7 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None, home: bool
              _pill(missing, "booked, not on the sheet", check=True) if missing else ""]
     if not home:  # Home's picture is the board alone: Needs you today and This week say the day's counts
         st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
-    st.html(SKI_CSS)
+    st.html(SKI_CSS + (PIN_CSS if pins else ""))
     if desk is not None:
         rows = desk.fill(rows)  # each lesson's participants on its first copy on the board
     heads = [f"AM · {rules.fmt_range(*_t(day, am))}", f"PM · {rules.fmt_range(*_t(day, pm))}"]
@@ -1080,6 +1110,11 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None, home: bool
     else:
         _board("Instructor", heads, rows, cls="rb-halves", subs=subs)
     if home:
+        if away_all:
+            when = "today" if day == ui.today(ctx) else "that day"
+            with st.expander(f"{ui.plural(len(away_all), 'instructor')} off {when}",
+                             key=f"ski_{_after_ski(key)}off_{day}"):
+                st.markdown(html.escape(", ".join(ui.keep_together(ctx.staff_name(s)) for s in away_all)))
         return
     with st.expander("How to read this board", icon=":material/help:"):
         st.markdown(
@@ -1931,7 +1966,8 @@ def ski_short_label(ctx: ui.Context, day: date) -> str:
     return f"{label} · {day:%a %b}{NBSP}{day.day}: {ski_short_words(ski_shortfalls(ctx, day))}"
 
 
-def ski_day_board(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = "", home: bool = False) -> None:
+def ski_day_board(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = "", home: bool = False,
+                  pins: dict | None = None) -> None:
     """What the ski Day tab draws under its day bar, in its order: what the day and the day after are short of, the
     day's flex and offsite line, Find someone on each lesson that needs an instructor (a role that assigns), then its
     board. Home draws it too: its counts open `page`'s Details (a lesson on the board reaches whichever page calls
@@ -1945,7 +1981,7 @@ def ski_day_board(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = ""
         from . import checkin_view  # it is drawn from here
         checkin_view.board(ctx, day, page=page, key=key, lessons=ski_lessons, home=True,
                            draw=lambda desk: _ski_day(desk.ctx if desk is not None else ctx, day, key=key, desk=desk,
-                                                      home=True))
+                                                      home=True, pins=pins))
         return
     if ui.is_phone() and not key:
         with st.expander(ski_short_label(ctx, day), key=f"ski_short_fold_{day}"):
@@ -2198,7 +2234,7 @@ def seats_cell(have: int, need: int, roles: str = "") -> str:
                                      if roles else "")
 
 
-def _eq_day(ctx: ui.Context, day: date, *, home: bool = False) -> None:
+def _eq_day(ctx: ui.Context, day: date, *, home: bool = False, pins: dict | None = None) -> None:
     """One day the way the sheet lays it out: time, lesson (type and rider or group), instructor, horses,
     volunteers. A board like the program's others, so its words wrap in their cells and nothing is cut off or left
     in a sideways scroll (a table did that to the volunteer line at 1366 px); a phone shows each lesson as a card,
@@ -2230,7 +2266,8 @@ def _eq_day(ctx: ui.Context, day: date, *, home: bool = False) -> None:
         # Type and rider together, first, so a phone's card leads with them; the lesson's notes under them (a
         # column of its own, mostly dashes, took the room the others need).
         cells = [_cell(ui.keep_together(f"{_eq_kind(ev)} · {_eq_who(ev['title'])}"), "equestrian",
-                       small=ui.keep_together(" · ".join(notes)), ids=[ev["event_id"]], ctx=ctx),
+                       small=ui.keep_together(" · ".join(notes)), ids=[ev["event_id"]], ctx=ctx,
+                       pin=pin_of(ctx, pins, ev["event_id"])),
                  words(", ".join(people.short_name(ctx.staff_name(s)) for s in ev["staff"])),
                  words(", ".join(ev["equipment"])),
                  seats_cell(filled, len(roles), equestrian.role_summary(roles)) if roles else words("")]
@@ -2238,7 +2275,7 @@ def _eq_day(ctx: ui.Context, day: date, *, home: bool = False) -> None:
             cells.append(words(eqsync.readiness_label(ready.get(ev["event_id"], "")) or "Not in GoMeddo"))
         # A time may wrap after its dash, never inside "10:50 AM" (the board's .rb-daysheet rule).
         board.append((ui.keep_together(rules.fmt_range(ev["start"], ev["end"])), cells))
-    st.html(SEATS_CSS)
+    st.html(SEATS_CSS + (PIN_CSS if pins else ""))
     _board("Time", ["Lesson", "Instructor", "Horses", "Volunteers", *(["GoMeddo"] if ready else [])], board,
            name=f"Day sheet, {day:%A, %B} {day.day}", cls="rb-daysheet rb-daysheet-home" if home else "rb-daysheet")
     if home:
@@ -2588,7 +2625,7 @@ def eq_sheet_empty(ctx: ui.Context, day: date) -> bool:
     return evs[evs["event_type"] != "MOD"].empty
 
 
-def eq_day_sheet(ctx: ui.Context, day: date, *, home: bool = False) -> None:
+def eq_day_sheet(ctx: ui.Context, day: date, *, home: bool = False, pins: dict | None = None) -> None:
     """The Day sheet tab's body for one day, which Home draws too: the session sheet's day (_eq_day), "No sheet yet
     for this day." past its last day, and one line when no sheet is imported (no command: Home shows it too). Its
     lessons are open_attr buttons, which reach whichever page calls ui.board_clicks, and it has no widget of its own,
@@ -2600,7 +2637,7 @@ def eq_day_sheet(ctx: ui.Context, day: date, *, home: bool = False) -> None:
     if _past_sheet(ctx, day):
         st.info("No sheet yet for this day.")  # Program schedules' own line says where the sheet ends
         return
-    _eq_day(ctx, day, home=home)
+    _eq_day(ctx, day, home=home, pins=pins)
 
 
 def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:

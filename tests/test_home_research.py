@@ -145,13 +145,14 @@ def test_a_decision_due_today_says_today_and_never_you_decide(monkeypatch):
     def due(when, text, overdue):
         monkeypatch.setattr(conflicts, "_due", lambda hit, c, today, now: (when, text, overdue))
         return home_rail.due_words(ctx, {}, TODAY, at)
-    assert due(at, f"Wed Dec 16, {rules.fmt_time(at)}", False) == "Decide by 1:00 PM today"
-    assert due(at, "Wed Dec 16, 1:00 PM", True) == "Decide now (due 1:00 PM today)"
-    assert due(pd.Timestamp(TODAY), "Wed Dec 16", False) == "Decide today"
+    assert due(at, f"Wed Dec 16, {rules.fmt_time(at)}", False) == "due by 1:00 PM today"
+    assert due(at, "Wed Dec 16, 1:00 PM", True) == "overdue (due 1:00 PM today)"
+    assert due(pd.Timestamp(TODAY), "Wed Dec 16", False) == "due today"
     later = pd.Timestamp(date(2026, 12, 18)) + pd.Timedelta(hours=9)
-    assert due(later, "Fri Dec 18, 9:00 AM", False) == "Decide by Fri Dec 18, 9:00 AM"
-    monkeypatch.setattr(home_rail, "due_words", lambda c, h: "Decide today")
-    assert home_rail._due_html(ctx, {}) == "<span class='rb-ff-due'>Decide today</span>"  # never "· You decide"
+    assert due(later, "Fri Dec 18, 9:00 AM", False) == "due by Fri Dec 18, 9:00 AM"
+    # The mark's word beside it, and the row's Decide button its one "Decide" (Wave 23 recheck).
+    monkeypatch.setattr(home_rail, "due_words", lambda c, h: "due today")
+    assert home_rail._due_html(ctx, {}).replace(ui.NBSP, " ") == "<span class='rb-ff-due'>Conflict · due today</span>"
 
 
 def test_the_boards_one_line_need_reads_need_then_best_fit_with_one_full_stop(monkeypatch):
@@ -282,7 +283,7 @@ def test_a_lane_heads_bar_starts_its_fact_line():
     from . import test_team_day as ttd
     markup = ttd._html(ttd._ctx())
     heads = re.findall(r'<div class="rb-dp-lab rb-td-lab"[^>]*>(.*?)</div>', markup)
-    assert heads and all('<span class="rb-td-line"><span class="rb-hrs rb-td-hbar' in h for h in heads
+    assert heads and all(re.search(r'<span class="rb-td-line"[^>]*><span class="rb-hrs rb-td-hbar', h) for h in heads
                          if "rb-td-hbar" in h)
     assert any("rb-td-hbar" in h for h in heads)
 
@@ -366,7 +367,7 @@ def test_homes_help_describes_the_home_on_screen():
     from roundup import help as page_help
     h = page_help.HELP["home"]
     said = " ".join([h.answers, *h.do, h.source])
-    for words in ("Showing", "Needs you today", "Waiting for your yes", "Review", "This week", "Start with",
+    for words in ("Showing", "Needs you today", "Waiting for your yes", "Review", "This week", "Open Roundup on",
                   "Data as of", "Decide"):
         assert words in said, words
     for gone in ("Fix first", "To approve", "Only Leadership decides", "Program (beside", "chips above the day",

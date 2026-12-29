@@ -179,7 +179,9 @@ def test_the_row_shows_even_when_nobody_works():
 # c, d. a person's row -------------------------------------------------------------------------------------------
 def test_on_shift_with_nothing_in_it_reads_open():
     markup = _html(_ctx())
-    assert _person_lab(markup, "Ola Shiftly") == "On shift 8:00 AM–2:30 PM · nothing assigned: open"
+    # One short line under the name (Wave 23 recheck); its full words are its hover text and spoken words.
+    assert _person_lab(markup, "Ola Shiftly") == "8–2:30"
+    assert "On shift 8:00 AM–2:30 PM · nothing assigned: open" in html.unescape(markup).replace("\u00a0", " ")
     assert 'class="rb-td-shift"' in markup
     assert ["shift"] not in _opens(markup.split('class="rb-who"')[0])  # a band, not a bar
 
@@ -196,9 +198,9 @@ def test_back_to_back_shifts_read_as_one_span():
 
 def test_on_call_and_part_day_time_off():
     markup = _html(_ctx())
-    assert _person_lab(markup, "Sam Oncall") == "On call · free to cover"
+    assert _person_lab(markup, "Sam Oncall") == "On call"
     assert re.search(r'class="rb-td-oncall" style="grid-row:\d+;grid-column:2 / -1"', markup)
-    assert _person_lab(markup, "Lee Sample") == "Time off 1:00 PM–5:00 PM"
+    assert _person_lab(markup, "Lee Sample") == "Off 1–5"
     block = re.search(r'<div class="rb-td-off[^"]*"[^>]*>.*?</div>', markup).group(0)
     assert "Time off" in _text(block)
     assert "dentist" not in markup and "OFF" not in markup  # never the entry's own words or a reason
@@ -247,9 +249,15 @@ def test_the_step_classes_follow_the_words_length():
     assert f"week of Mon{ui.NBSP}Dec{ui.NBSP}28" in team_day.hours_html(8.8, 41, "in the week of Mon Dec 28")
     assert team_day.word_steps("", "Staff meeting", "9:00 AM") == ["Staff meeting 9:00 AM", "Staff meeting"]
     # A longer title with no program in it lets its last words go, whole, down to two (never a word cut, never one).
+    long_ = team_day.word_steps("✓", "Weekly Scheduling Meeting", "1:00 PM")
+    assert long_[-2:] == ["✓ Weekly Scheduling", "Weekly Scheduling"] and "Weekly" not in long_
+    # A problem's bar never drops its mark (Wave 23 recheck): its short steps are its status in words and its first
+    # words led by the mark, down to one ("⚠︎ Weekly"), never the bare title.
     long_ = team_day.word_steps("⚠︎", "Weekly Scheduling Meeting", "1:00 PM", "Conflict")
-    assert long_[-2:] == ["⚠︎ Weekly Scheduling", "Weekly Scheduling"] and "Weekly" not in long_
-    assert all(s.split()[-1] in {"Meeting", "Scheduling", "PM", "Conflict"} for s in long_)
+    assert long_[-3:] == ["⚠︎ Weekly Scheduling", "⚠︎ Conflict", "⚠︎ Weekly"]
+    assert all(s.startswith("⚠︎") for s in long_)
+    for mark in ("✕", "!", "⚠︎", "✕ ⚠︎"):
+        assert all(s.startswith(mark) for s in team_day.word_steps(mark, "Archery · Morning Group", "9:00 AM", "Conflict"))
     # The widths at which each step of that bar shows: from its own bucket's up to the longer step's.
     widths = [team_day.room_em(int(c.split("rb-tw-b")[1].split()[0])) for c in classes]
     assert widths == sorted(widths, reverse=True) and widths[-1] < 5

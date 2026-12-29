@@ -149,12 +149,12 @@ def test_what_home_calls():
     programs.eq_day_sheet(ctx, day, home=True), its own way in (the board alone, at the full width); the defaults are
     Program schedules' own (its page, no key: today's keys, and its tab as it is)."""
     ski = inspect.signature(programs.ski_day_board).parameters
-    assert list(ski) == ["ctx", "day", "page", "key", "home"]
+    assert list(ski) == ["ctx", "day", "page", "key", "home", "pins"]  # pins: Needs you today's numbers (recheck)
     assert ski["page"].default == programs.PAGE == "programs" and ski["key"].default == ""
-    assert ski["home"].default is False
+    assert ski["home"].default is False and ski["pins"].default is None
     assert ski["page"].kind is ski["key"].kind is ski["home"].kind is inspect.Parameter.KEYWORD_ONLY
     eq = inspect.signature(programs.eq_day_sheet).parameters
-    assert list(eq) == ["ctx", "day", "home"] and eq["home"].default is False
+    assert list(eq) == ["ctx", "day", "home", "pins"] and eq["home"].default is False and eq["pins"].default is None
     assert eq["home"].kind is inspect.Parameter.KEYWORD_ONLY
 
 
