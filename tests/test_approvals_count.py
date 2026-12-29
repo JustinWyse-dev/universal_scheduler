@@ -219,7 +219,7 @@ def test_leadership_approves_everyone_and_its_yes_is_final():
     assert item is not None and item.count == 5 and item.detail == "Sent in by people in every program"
     assert (item.page, item.params, item.label) == ("team", {"tab": "approve"}, "Review and approve")
     ctx = context(db, LEAD)
-    assert avail.to_approve(avail.waiting_for(ctx)) == 5  # the menu's "Team availability (5)" and the page's note
+    assert avail.to_approve(avail.waiting_for(ctx)) == 5  # Team availability's note and Home's Waiting line
     # One Approve, and it counts at once: nothing waits for anyone after Leadership.
     [(table, row)] = avail.waiting_for(ctx)["time_off"][:1]
     db.decide(table, int(row["id"]), LEAD, True, "Approved: invented time off")
@@ -307,8 +307,8 @@ def test_the_same_number_on_to_do_team_availability_assignments_and_the_menu(mon
     found = avail.waiting(planning.Plans.from_store(db), staff, progs)
     n = avail.to_approve(found)
     assert found["time_off"] and outside not in {r["staff_id"] for k in avail.APPROVALS for _, r in found[k]}
-    # The menu and Team availability's note.
-    assert menu_label(at, "Team availability") == f"Team availability ({n})"
+    # The menu says no count (Wave 23, docs/DECISIONS.md 82b); Team availability's note does.
+    assert menu_label(at, "Team availability") == "Team availability"
     # The note above the tabs (its "See To approve" is a button, drawn while another tab is open: Wave 22 opens the
     # page on To approve when something waits).
     [note] = [m.value for m in at.markdown if "rb-note" in m.value and "to approve" in m.value]
@@ -320,7 +320,7 @@ def test_the_same_number_on_to_do_team_availability_assignments_and_the_menu(mon
     links = {p.proto.label: p.proto.help for p in at.get("page_link")}
     # Short, so the tabs stay on a phone's first screen; the kinds are in its hover text.
     assert links.get(f"{n} waiting for approval") == avail.label(found, "waiting for approval")
-    assert f"Team availability ({n})" in links
+    assert "Team availability" in links and not [x for x in links if x.startswith("Team availability (")]
     # Home (Wave 23): Needs you today's last row, "Waiting for your yes: 1 time off · ...", says what waits by kind,
     # and its approvals add up to the same number; Review opens Team availability's To approve.
     go(monkeypatch, at, "home")
@@ -515,7 +515,7 @@ def test_the_number_is_the_rows_to_approve_lists_and_a_volunteers_time_off_waits
     assert db.get("availability_exceptions", rid)["status"] == "approved"
     n = avail.to_approve(avail.waiting(planning.Plans.from_store(db), staff, progs))
     assert n == len([b for b in at.button if b.label == "Approve"]) == 1
-    assert menu_label(at, "Team availability") == f"Team availability ({n})"
+    assert menu_label(at, "Team availability") == "Team availability"  # the menu has no counts (Wave 23)
 
 
 def test_to_approve_never_names_a_volunteer(monkeypatch):

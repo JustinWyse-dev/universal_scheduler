@@ -1,6 +1,6 @@
 """Conflicts count what is yours to decide (rulesettings.yours: the role that answers for a rule, a program
-manager on its own programs, Leadership on a program manager's rules too). The menu's badge, the bottom line,
-the list (Yours to decide) and To do count by it, and the rest waits on the team that decides it. A rule NAC
+manager on its own programs, Leadership on a program manager's rules too). The bottom line,
+the list (Yours to decide) and To do count by it (the menu has no count since Wave 23), and the rest waits on the team that decides it. A rule NAC
 hasn't confirmed names no source on the open conflict, and a staff member's own check about their hours is said
 to them. Invented sample
 data only; data/raw/ points at an empty folder, and today is pinned to the sample's own week."""
@@ -84,7 +84,7 @@ def _wait_counts(words: str) -> list[tuple[str, int]]:
 # ---------------------------------------------------------------------------
 # A program manager for Recreation only
 # ---------------------------------------------------------------------------
-def test_the_badge_and_the_bottom_line_count_what_is_yours_to_decide(monkeypatch):
+def test_the_bottom_line_counts_what_is_yours_to_decide(monkeypatch):
     at = run_page(monkeypatch, "conflicts", PM, {"programs": "rec"})
     assert errors(at) == []
     ctx = _context(at, PM, REC)
@@ -96,9 +96,8 @@ def test_the_badge_and_the_bottom_line_count_what_is_yours_to_decide(monkeypatch
     found = re.search(r"^\S+ (\d+) yours to decide in the next 14 days · (\d+) wait on others", words)
     assert found, words
     assert int(found.group(1)) == len(mine_) == ui.decisions_due(ctx, conflicts.DAYS)
-    # The menu's badge counts the same way over its own days (ui.CONFLICT_DAYS; the lead makes it conflicts.DAYS).
-    n = ui.decisions_due(ctx)
-    assert _badge(at) == (f"Conflicts ({n})" if n else "Conflicts")
+    # The menu says no count since Wave 23 (docs/DECISIONS.md 82b): the bottom line is the one place it shows.
+    assert _badge(at) == "Conflicts"
     # Whom the rest wait on, by the catalog's approvers, the most first, and adding up.
     others = int(found.group(2))
     named = _wait_counts(words)

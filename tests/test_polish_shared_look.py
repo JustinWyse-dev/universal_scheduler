@@ -729,7 +729,7 @@ def test_a_timeline_label_fits_inside_its_bar_in_pixels_and_never_runs_into_the_
     assert ui._code({"program_code": "IC/TB", "title": "IC - A.B."}) == "IC"
     assert ui._code({"program_code": None, "title": "Private lesson"}) == "Private"
     assert ui._cluster("ski", [{"s": short_bar["s"], "e": short_bar["e"], "event_id": f"e{n}",
-                                "event_type": "individual lesson"} for n in range(3)])["short"] == "\u25a6 3"
+                                "event_type": "individual lesson"} for n in range(3)])["code"] == "3 bookings"
 
 
 def test_label_widths_are_guessed_on_the_generous_side():

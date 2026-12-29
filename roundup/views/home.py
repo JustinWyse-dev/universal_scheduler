@@ -431,7 +431,25 @@ def _picked() -> None:
 TOOLBAR_CSS = (".st-key-home_pick_pop [data-testid='stPopoverButton'] [data-testid='stMarkdownContainer'] { "
                + access.SR_ONLY + " }\n"
                ".st-key-home_pick_pop [data-testid='stPopoverButton'] div[aria-hidden='true'] { display:none !important; }\n"
-               "p.rb-showing { margin:0 !important; color:var(--rb-muted); white-space:nowrap; }")
+               # On a phone the title's line holds two buttons beside it (the calendar and Help), not one: the title
+               # leaves room for both, so Help is never cut off at the screen's edge, even at extra-large text.
+               "@media (max-width: 640px) { div.st-key-home_title > [data-testid='stElementContainer']:has(h1) { "
+               "max-width:calc(100% - 7rem) !important; } }\n"
+               # On a computer the title row stays one row while the title has 22rem: the title gives way first and
+               # wraps between words, its lines evened out, so ‹ Today › and Showing stay beside it (Leadership's
+               # "Whole center today · Monday, December 28" at 1366 px). With larger text, where it hasn't the room,
+               # Showing moves under it, as on any toolbar.
+               f"@media (min-width: {access.PHONE_MAX_PX + 1}px) {{ "
+               "[data-testid='stLayoutWrapper']:has(> .st-key-home_title) { flex:1 1 22rem !important; "
+               "min-width:0 !important; }\n"
+               ".st-key-home_title > [data-testid='stElementContainer']:has(h1) { min-width:0 !important; "
+               "flex:0 1 auto !important; }\n"
+               ".st-key-home_title h1 { white-space:normal !important; text-wrap:balance; } }")
+# A phone with larger text: the title has its line to itself and the calendar and Help go under it, so the two buttons
+# never squeeze it until a day and its month part ("December 28" kept whole) or Help is cut at the screen's edge.
+PHONE_LARGER_CSS = ("div.st-key-home_title { flex-wrap:wrap !important; row-gap:.4rem !important; }\n"
+                    "div.st-key-home_title > [data-testid='stElementContainer']:has(h1) { max-width:100% !important; "
+                    "flex:1 1 100% !important; }")
 
 
 def day_title(day: date, today: date) -> str:
@@ -451,10 +469,13 @@ def _toolbar(ctx: ui.Context, day: date, title: str = "Home", shown: str = "", *
     today = ui.today(ctx)
     if st.session_state.get("home_pick") != day:
         st.session_state["home_pick"] = day
-    st.html(f"<style>{TOOLBAR_CSS}</style>")
-    # A row that wraps (st.columns would stack every button on its own line on a phone).
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="home_toolbar"):
-        with page_help.title_row("home_title"):
+    phone = ui.is_phone()
+    st.html(f"<style>{TOOLBAR_CSS}\n{PHONE_LARGER_CSS if phone and ui.text_scale() > 1 else ''}</style>")
+    # A row that wraps (st.columns would stack every button on its own line on a phone, where the gaps are half, so
+    # ‹ Today › and Showing share the line under the title).
+    with st.container(horizontal=True, vertical_alignment="center", gap="xsmall" if phone else "small",
+                      key="home_toolbar"):
+        with page_help.title_row("home_title", gap="xsmall" if phone else "small"):
             st.markdown(ui.page_title(title, page_help.title_words(shown or day_title(day, today))),
                         unsafe_allow_html=True, anchors=False)
             with st.popover("Go to a day", icon=":material/calendar_month:", key="home_pick_pop"):
@@ -662,12 +683,13 @@ def _show_conflicts(ctx: ui.Context, open_conf: pd.DataFrame) -> None:
 DAY_BOX = "rb_hold_home_day"  # the one box the day's picture is drawn in
 
 
-def day_list(ctx: ui.Context, shown: pd.DataFrame, day: date) -> None:
+def day_list(ctx: ui.Context, shown: pd.DataFrame, day: date, program: str = "") -> None:
     """The day as a list (a phone, extra-large text, or "Show schedules as: Lists"), in the day's one box: every
-    booking a button you can reach with the Tab key, each opening Details. The box keeps its last height while it is
-    drawn again (ui._theme_marker's hold), so nothing under it jumps."""
+    booking a button you can reach with the Tab key, each opening Details, without the one program the Home shows
+    (`program`, which its h1 names) or the all-day rows (the quiet line above it counts them). The box keeps its last
+    height while it is drawn again (ui._theme_marker's hold), so nothing under it jumps."""
     with st.container(key=DAY_BOX):
-        ui.day_list(shown, day, ctx, PAGE)
+        ui.day_list(shown, day, ctx, PAGE, program=program, all_day=False)
 
 
 def _time_or_days(ev: dict, day: date) -> str:
@@ -710,7 +732,7 @@ def next_day_tiles(ctx: ui.Context, events: pd.DataFrame, nxt: date, open_conf: 
 # The numbers for the day (tiles), per role
 # ---------------------------------------------------------------------------
 def _waiting(ctx: ui.Context) -> dict[str, list]:
-    """What waits for this role's yes: the one count To do, Team availability, Assignments and the menu show
+    """What waits for this role's yes: the one count To do, Team availability and Assignments show
     (avail.waiting_for; avail.to_approve is the number), so Home says the same. A role that can't approve
     (store.RIGHTS) has nothing waiting for it."""
     return avail.waiting_for(ctx) if ctx.can("approve") else {}

@@ -6,6 +6,7 @@ the List has a Now row on today; a phone's header is one line.
 Invented names and data only."""
 from __future__ import annotations
 
+import html
 import re
 from datetime import date
 from pathlib import Path
@@ -121,12 +122,13 @@ def test_a_head_count_says_what_it_counts():
 # ---------------------------------------------------------------------------
 # c. Timeline labels: names first, never a code (owner, Dec 23, 2026: names everywhere; last, the marks alone)
 # ---------------------------------------------------------------------------
-def test_an_archery_bars_labels_step_down_to_its_name_and_then_its_marks():
+def test_an_archery_bars_labels_step_down_to_its_name_and_never_to_its_marks_alone():
     ctx = _ctx(_group())
     bar = ui._single("rec", _rec(ctx, "grp"), ctx)
     inside, after = ui.label_steps(bar)
-    assert all(t.startswith("✓ Archery · ") for t in inside[:-4])
-    assert inside[-4:] == ["✓ Archery 10:30", "✓ Archery", "Archery", "✓"]  # its marks alone, never "AR"
+    assert all(t.startswith("✓ Archery · ") for t in inside[:-3])
+    # Its name last, never "AR" and never a mark alone (Wave 23): narrower, the bar shows its color and outline.
+    assert inside[-3:] == ["✓ Archery 10:30", "✓ Archery", "Archery"]
     assert after == ["✓ Archery · Morning Group", "✓ Archery 10:30", "✓ Archery", "Archery"]  # never the bare code
     assert bar["code"] == "AR" and bar["name"] == "✓ Archery"
     assert bar["tip_title"] == "AR - Morning Group"  # the booking's own title stays with it (opening Details)
@@ -150,7 +152,7 @@ def test_a_bar_with_no_instructor_is_red_and_its_labels_lead_with_the_mark():
 def test_needs_people_gets_an_orange_border_and_ready_stays_as_the_calendar_draws_it():
     ctx = _ctx(_group(event_id="vol", notes="Interns/Volunteer: 2 volunteers needed"), _group(event_id="ok"))
     vol, ok = (ui._single("rec", _rec(ctx, i), ctx) for i in ("vol", "ok"))
-    assert (vol["mark"], vol["look"]) == ("!", readiness.NEEDS) and vol["label"].startswith("! Archery")
+    assert (vol["mark"], vol["look"]) == ("!", readiness.NEEDS) and vol["label"].startswith("! Needs")
     orange = theme.status_colors(readiness.NEEDS)
     assert ui.bar_look(vol, {"fill": "#eee", "bar": "#333"}, "#111") == {
         "fill": "#eee", "stroke": orange["border"], "sw": ui.NEEDS_BORDER_PX, "ink": "#111"}
@@ -163,11 +165,14 @@ def test_a_conflict_leads_with_its_mark_beside_the_status_and_a_change_leads_wit
     ctx = _ctx(_group(staff=[], notes="NOT STAFFED"), _group(event_id="two", start="13:00", end="14:00"))
     ctx.__dict__["conflict_ids"] = {"grp", "two"}  # the day's conflict ids, as the Calendar's chip counts them
     bar = ui._single("rec", _rec(ctx, "grp"), ctx)
-    assert bar["mark"] == "✕ \u26a0\ufe0e" and bar["conflict"] and bar["label"].startswith("✕ \u26a0\ufe0e Archery")
+    assert bar["mark"] == "✕ \u26a0\ufe0e" and bar["conflict"]
+    assert bar["label"].startswith("✕ No instructor · \u26a0\ufe0e Conflict · ")  # its problems in words first
     assert "\u26a0\ufe0e Conflict" in bar["tip_status"]
     monkeypatch.setattr(ui, "change_lines", lambda c, e: ["Bay C. in place of Ash R. · 7:00 AM"])
     changed = ui._single("rec", _rec(ctx, "two"), ctx)
-    assert changed["label"].startswith("✎ ✓ \u26a0\ufe0e Archery") and changed["short"].startswith("✎ ✓ ")
+    # The pencil first, then the problem in words (a ready booking with a conflict says the conflict, never ✓ alone).
+    assert changed["label"].startswith("✎ \u26a0\ufe0e Conflict · Archery")
+    assert changed["short"].startswith("✎ \u26a0\ufe0e Conflict · Archery")
     assert changed["code"] == "AR"  # the bare code stays bare
 
 
@@ -196,9 +201,7 @@ def test_the_chart_draws_each_look_and_names_every_mark_once(monkeypatch):
     # The conflict's dashed outline is its own layer, drawn first (under the bars).
     first = spec["layer"][0]
     assert first["mark"]["strokeDash"] == [5, 3] and first["mark"]["stroke"] == theme.conflict_colors()["border"]
-    assert captions == [f"Marks: {ui.MARKS_KEY}."]
-    for mark in ("✕ no instructor", "! needs people", "\u26a0\ufe0e conflict", "? staffing unknown", "✓ ready"):
-        assert ui.MARKS_KEY.count(mark) == 1
+    assert captions == []  # no key under the chart since Wave 23: Help says what each mark means
 
 
 # ---------------------------------------------------------------------------
@@ -209,9 +212,10 @@ def test_a_cluster_says_what_it_holds_and_how_many_need_an_instructor():
     evs = [_rec(ctx, i) for i in ("a", "b", "c")]
     bar = ui._cluster("ski", evs, ctx)
     assert bar["tip_title"] == "3 lessons · ✕ 1 needs an instructor"
-    assert bar["label"] == "▦ 3 lessons · ✕ 1 needs an instructor" and bar["look"] == readiness.NO_INSTRUCTOR
+    # Its worst problem in words first, then what it holds; never "▦" (Wave 23).
+    assert bar["label"] == "✕ 1 needs an instructor · 3 lessons" and bar["look"] == readiness.NO_INSTRUCTOR
     assert ui._cluster("ski", evs[:2], ctx)["tip_title"] == "2 lessons"  # nothing to fix: what it holds
-    assert ui._cluster("ski", evs)["label"] == "▦ 3 lessons"  # no context: no marks
+    assert ui._cluster("ski", evs)["label"] == "3 lessons"  # no context: no marks
 
 
 # ---------------------------------------------------------------------------
@@ -256,7 +260,10 @@ def test_a_phones_header_leaves_out_the_dates_covered(monkeypatch):
         monkeypatch.setattr(ui, "is_phone", lambda p=phone: p)
         ui.header(ctx)
         text = re.sub(r"<[^>]+>", " ", sent[0])
-        assert ("covers" in text) == (not phone), phone
+        assert "covers" not in text, phone  # never words of their own on the line
+        if not phone:  # in the top bar's corner (Wave 23): the dates covered are Data as of's title there
+            corner = html.unescape(re.search(r'data-corner="([^"]*)"', sent[0]).group(1)).replace("\u00a0", " ")
+            assert "title='covers Dec 7" in corner, corner
         assert "Sample data" in text and "Viewing as Program manager" in text
         stamp = re.search(r"Data as of ([^<]*?)\s{2}", text + "  ").group(1).replace("\u00a0", " ")
         assert stamp.startswith("12:00") if phone else stamp.startswith("Wed Dec 9"), (phone, stamp)

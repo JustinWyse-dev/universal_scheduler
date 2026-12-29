@@ -31,6 +31,10 @@ tap finishes stays until the next timed run or another control's change (`held`)
 Another day: no bar, no toggle, no chips and no timer; a day with kept marks (yesterday) shows each as a plain
 "✓ Here 9:02 AM" and counts them in one line; any other day is the board as before.
 
+On Home (`board(home=True)`, the ski program manager's picture, design 3.5) the line rides the bar's own row and
+says "Updated 9:42 AM" before any tap, in place of the hint, so it still holds its place and nothing moves under the
+finger after a tap; there is no paragraph about the sample, and the board starts right under the bar.
+
 Stored only in Roundup's store, through checkin.read and checkin.write: day, program, a lesson key, kind, slot (a
 staff id or a participant's place), in or out, time and role. Never a name, initials, a note or a reason; never a
 discipline, equipment or support word, a volunteer or a HandsOn Connect number on screen.
@@ -592,24 +596,28 @@ span.rb-ci:hover {{ background:var(--rb-card); }}
 .rb-ci-sum {{ display:block; margin:.15rem 0 .3rem 0; font-size:.78rem; color:var(--rb-muted); }}
 .rb-ci-counts {{ margin:0; font-weight:700; color:var(--rb-ink); }}
 .rb-ci-said {{ margin:0; color:var(--rb-ink); }}
+.rb-ci-said.rb-ci-idle {{ color:var(--rb-muted); font-size:.88rem; }}
 [class*="ci_line"] {{ min-height:2.5rem; }}
 </style>"""
 
 
-def _line(ctx, day: date, page: str, key: str) -> None:
-    """The board's one line: the hint, or what the last tap did (with Undo after a tap that changed something)."""
+def _line(ctx, day: date, page: str, key: str, idle: str = HINT) -> None:
+    """The board's one line: `idle` before any tap (the hint; Home's "Updated 9:42 AM"), then what the last tap did
+    (with Undo after a tap that changed something). It always holds its place."""
     bid, after = board_id(page, key), _after(key)
     got = st.session_state.get(_sk(bid, "line")) or {}
     text, last = (got.get("text"), got.get("undo")) if got.get("day") == day.isoformat() else (None, None)
     with st.container(key=f"ski_{after}ci_line", horizontal=True, gap="small", vertical_alignment="center"):
-        st.markdown(f"<p class='rb-ci-said'>{_e(ui.keep_together(text or HINT))}</p>", unsafe_allow_html=True)
+        quiet = " rb-ci-idle" if not text and idle != HINT else ""  # Home's "Updated 9:42 AM", quiet
+        st.markdown(f"<p class='rb-ci-said{quiet}'>{_e(ui.keep_together(text or idle))}</p>",
+                    unsafe_allow_html=True)
         if last:
             ui.action_button("undo", "Undo", key=f"ski_{after}ci_undo", spoken=f"Undo: {last['who']}",
                              on_click=undo, args=(ctx, day, page, key))
 
 
-def _today(ctx, day: date, page: str, key: str, draw: Callable, lessons: Callable) -> None:
-    """Today's board with check-in: one fragment run (see the module's docstring)."""
+def _today(ctx, day: date, page: str, key: str, draw: Callable, lessons: Callable, home: bool = False) -> None:
+    """Today's board with check-in: one fragment run (see the module's docstring). `home`: board's."""
     ctx = ui.fresh(ctx)
     now_day = ui.today(ctx)
     if now_day != day and getattr(ctx.snap, "mode", "") == "real":
@@ -623,18 +631,24 @@ def _today(ctx, day: date, page: str, key: str, draw: Callable, lessons: Callabl
     not_here = bool(state.get(f"ski_{after}ci_nothere", False))
     desk = make_desk(ctx, day, page=page, key=key, lessons=lessons(ctx), live=True, not_here_only=not_here,
                      held=held)
-    with st.container(key=f"ski_{after}ci_bar", horizontal=True, gap="medium", vertical_alignment="center"):
+    updated = f"Updated {rules.fmt_time(pd.Timestamp(data.mountain_now()))}"
+    # Home's bar holds its line too, so where it wraps (a phone) its rows sit a small gap apart.
+    with st.container(key=f"ski_{after}ci_bar", horizontal=True, gap="small" if home else "medium",
+                      vertical_alignment="center"):
         st.markdown(f"<p class='rb-ci-counts'>{_e(ui.keep_together(counts_words(desk)))}</p>",
                     unsafe_allow_html=True)
         st.toggle(NOT_HERE, key=f"ski_{after}ci_nothere",
                   help="Leaves out instructors who are here with everyone on their lessons, and folds lessons where "
                        "everyone is here.")
-    _line(ctx, day, page, key)
-    stamp = f"Updated {rules.fmt_time(pd.Timestamp(data.mountain_now()))}."
-    if ctx.snap.mode == "sample":
-        from . import assign  # it imports pages that import this one
-        stamp += " " + assign.mode_note(ctx)
-    st.caption(stamp)
+        if home:  # Home's one line rides the bar's row ("Updated 9:42 AM", then what a tap did), so the board rises
+            _line(ctx, day, page, key, idle=f"{updated}.")
+    if not home:
+        _line(ctx, day, page, key)
+        stamp = f"{updated}."
+        if ctx.snap.mode == "sample":
+            from . import assign  # it imports pages that import this one
+            stamp += " " + assign.mode_note(ctx)
+        st.caption(stamp)
     draw(desk)
     state[_sk(bid, "drawn")] = dict(desk.drawn)
     state[_sk(bid, "shown")] = set(desk.shown)
@@ -652,10 +666,11 @@ _timed = st.fragment(run_every=checkin.REFRESH_SECONDS)(_today)
 _still = st.fragment(_today)
 
 
-def board(ctx, day: date, *, page: str, key: str, draw: Callable, lessons: Callable) -> None:
+def board(ctx, day: date, *, page: str, key: str, draw: Callable, lessons: Callable, home: bool = False) -> None:
     """Draw the ski board for `day` with check-in where this role may check people in: `draw(desk)` draws the board
     (programs._ski_day), `lessons(ctx)` gives the sheet's lessons (programs.ski_lessons). Anyone else, a day the
-    sheet doesn't cover and a day with nothing kept get `draw(None)`, the board as before."""
+    sheet doesn't cover and a day with nothing kept get `draw(None)`, the board as before. `home`: Home's picture,
+    one bar above the board (the module's docstring)."""
     if not allowed(ctx) or day not in ctx.ski_sheet_days:
         draw(None)
         return
@@ -668,4 +683,4 @@ def board(ctx, day: date, *, page: str, key: str, draw: Callable, lessons: Calla
         st.caption(kept_words(desk) + ". " + TODAY_ONLY)
         draw(desk)
         return
-    (_timed if _TIMED.get() else _still)(ctx, day, page, key, draw, lessons)
+    (_timed if _TIMED.get() else _still)(ctx, day, page, key, draw, lessons, home=home)

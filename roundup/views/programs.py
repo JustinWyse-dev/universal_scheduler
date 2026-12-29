@@ -942,17 +942,21 @@ def _after_ski(key: str) -> str:
     return f"{key}_" if key else ""
 
 
-def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None) -> None:
+def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None, home: bool = False) -> None:
     """The day's instructors by half day. `key` goes in its widgets' keys (_after_ski). `desk`: front-desk check-in
     (views/checkin_view.Desk; None draws the board as it always was): Check in under each instructor's name and each
-    lesson's participants, and "Only who isn't here yet" leaves out the rows and folds the lessons that are done."""
+    lesson's participants, and "Only who isn't here yet" leaves out the rows and folds the lessons that are done.
+    `home` (Home's picture, design 3.5): the board alone, under Home's own all-day line: no all-day row of its own, no
+    "Show" picker, no counts above it, no Booked in Salesforce row (the ski Audit's Half-day totals hold it) and no
+    "How to read this board" (Help holds it)."""
     evs = ui.on_day(_ski_events(ctx, day, day), day)
     if evs.empty:
-        _ski_day_bookings(ctx, day)
+        if not home:
+            _ski_day_bookings(ctx, day)
         return
     vols = _volunteer_ids(ctx)
     banners = evs[evs["all_day"] & ~evs["event_type"].isin([*calendars.STAFF_TYPES, *C.SHIFT_LIKE_TYPES])]
-    if not banners.empty:
+    if not banners.empty and not home:
         st.markdown("<div class='rb-allday-row'><span class='rb-allday-label'>All day</span>" + "".join(
             f"<span class='rb-allday rb-cal-ski'>{html.escape(t)}</span>" for t in banners["title"]) + "</div>",
             unsafe_allow_html=True)
@@ -1006,7 +1010,7 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None) -> None:
 
     rows: list[tuple] = []
     halves = [ctx.ski_sync.get((day, h)) for h in skisync.HALVES]
-    booked_row = any(h and h["offerings"] for h in halves)
+    booked_row = not home and any(h and h["offerings"] for h in halves)
     if booked_row:
         rows.append(("Booked in Salesforce", [_sync_cell(ctx, h) for h in halves], "rb-summary"))
     missing = sum(max(int(h["gap"]), 0) for h in halves if h and pd.notna(h["gap"]))
@@ -1014,9 +1018,9 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None) -> None:
         # Red first on a phone, where the board is one long column: before Salesforce's count.
         rows.insert(0 if ui.is_phone() else len(rows),
                     ("✕ No instructor", ["".join(unstaffed["AM"]), "".join(unstaffed["PM"])]))
-    who = st.selectbox("Show", ["Everyone", *sorted({ctx.staff_name(s) for s in cells})],
-                       key=f"ski_{_after_ski(key)}who_{day}",
-                       help="Everyone on the sheet, or one instructor's day.", width=320)
+    who = "Everyone" if home else st.selectbox("Show", ["Everyone", *sorted({ctx.staff_name(s) for s in cells})],
+                                               key=f"ski_{_after_ski(key)}who_{day}",
+                                               help="Everyone on the sheet, or one instructor's day.", width=320)
     if who != "Everyone":
         cells = {s: v for s, v in cells.items() if ctx.staff_name(s) == who}
         flex = {s for s in flex if s in cells}
@@ -1060,7 +1064,8 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None) -> None:
              _pill(len({x for ids in off["staff"] for x in ids}), "off"),
              _pill(n_need, "need an instructor", one="needs an instructor", red=True),
              _pill(missing, "booked, not on the sheet", check=True) if missing else ""]
-    st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
+    if not home:  # Home's picture is the board alone: Needs you today and This week say the day's counts
+        st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
     st.html(SKI_CSS)
     if desk is not None:
         rows = desk.fill(rows)  # each lesson's participants on its first copy on the board
@@ -1074,6 +1079,8 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None) -> None:
         _ski_day_by_half(day, heads, rows, subs)
     else:
         _board("Instructor", heads, rows, cls="rb-halves", subs=subs)
+    if home:
+        return
     with st.expander("How to read this board", icon=":material/help:"):
         st.markdown(
             "- **Lessons** show the participant's initials only. Click a lesson (or a Salesforce count) for its "
@@ -1924,15 +1931,22 @@ def ski_short_label(ctx: ui.Context, day: date) -> str:
     return f"{label} · {day:%a %b}{NBSP}{day.day}: {ski_short_words(ski_shortfalls(ctx, day))}"
 
 
-def ski_day_board(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = "") -> None:
+def ski_day_board(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = "", home: bool = False) -> None:
     """What the ski Day tab draws under its day bar, in its order: what the day and the day after are short of, the
     day's flex and offsite line, Find someone on each lesson that needs an instructor (a role that assigns), then its
     board. Home draws it too: its counts open `page`'s Details (a lesson on the board reaches whichever page calls
-    ui.board_clicks), Find someone opens `page`'s Fill this booking, and `key` goes in its widgets' keys right after
-    their "ski_" (rb_strip_ski_home_<day>, ski_home_who_<day>), so Home's copy never shares a key with Program
-    schedules'. With the defaults its keys, words and clicks are the Day tab's. On a phone, Program schedules' copy
-    folds the two Short lines and the flex line into one (ski_short_words), so the first lesson that needs an
-    instructor, or the board, is on the first screen."""
+    ui.board_clicks), and `key` goes in its widgets' keys right after their "ski_" (ski_home_ci_bar), so Home's copy
+    never shares a key with Program schedules'. With the defaults its keys, words and clicks are the Day tab's. On a
+    phone, Program schedules' copy folds the two Short lines and the flex line into one (ski_short_words), so the first
+    lesson that needs an instructor, or the board, is on the first screen. `home` (Home's picture, design 3.5): the
+    check-in bar and the board alone (_ski_day's `home`), with no Short lines, no flex line and no Find someone: Needs
+    you today holds the day's fixes and This week the days ahead."""
+    if home:
+        from . import checkin_view  # it is drawn from here
+        checkin_view.board(ctx, day, page=page, key=key, lessons=ski_lessons, home=True,
+                           draw=lambda desk: _ski_day(desk.ctx if desk is not None else ctx, day, key=key, desk=desk,
+                                                      home=True))
+        return
     if ui.is_phone() and not key:
         with st.expander(ski_short_label(ctx, day), key=f"ski_short_fold_{day}"):
             _ski_lines(ctx, day, page=page, key=key)
@@ -2166,6 +2180,7 @@ SEATS_CSS = """<style>
 .rb-seat.rb-seat-on { background:var(--rb-heading); border-color:var(--rb-heading); }
 .rb-seats-n { white-space:nowrap; color:var(--rb-ink); }
 .rb-seats-roles { display:block; color:var(--rb-muted); font-size:.85rem; line-height:1.4; margin-bottom:.4rem; }
+.rb-board-wrap.rb-daysheet-home { max-height:none; }
 </style>"""
 
 
@@ -2183,11 +2198,11 @@ def seats_cell(have: int, need: int, roles: str = "") -> str:
                                      if roles else "")
 
 
-def _eq_day(ctx: ui.Context, day: date) -> None:
+def _eq_day(ctx: ui.Context, day: date, *, home: bool = False) -> None:
     """One day the way the sheet lays it out: time, lesson (type and rider or group), instructor, horses,
     volunteers. A board like the program's others, so its words wrap in their cells and nothing is cut off or left
     in a sideways scroll (a table did that to the volunteer line at 1366 px); a phone shows each lesson as a card,
-    and a lesson opens its details."""
+    and a lesson opens its details. `home`: eq_day_sheet's."""
     evs = ui.on_day(ctx.snap.events[ctx.snap.events["source"] == equestrian.SOURCE], day)
     mod = evs[evs["event_type"] == "MOD"]
     lessons = evs[evs["event_type"] != "MOD"].sort_values("start")
@@ -2198,7 +2213,7 @@ def _eq_day(ctx: ui.Context, day: date) -> None:
         st.info(f"Nothing on the session sheet for {day:%A, %B} {day.day}.")
         return
     rows = _eq_rows(ctx, day, day).set_index("event_id")
-    gm = _eq_gomeddo(ctx)
+    gm = _eq_gomeddo(ctx) if not home else pd.DataFrame()
     ready = dict(zip(gm["sheet_event_id"], gm["readiness"])) if not gm.empty else {}
 
     def words(text: str) -> str:
@@ -2225,7 +2240,9 @@ def _eq_day(ctx: ui.Context, day: date) -> None:
         board.append((ui.keep_together(rules.fmt_range(ev["start"], ev["end"])), cells))
     st.html(SEATS_CSS)
     _board("Time", ["Lesson", "Instructor", "Horses", "Volunteers", *(["GoMeddo"] if ready else [])], board,
-           name=f"Day sheet, {day:%A, %B} {day.day}", cls="rb-daysheet")
+           name=f"Day sheet, {day:%A, %B} {day.day}", cls="rb-daysheet rb-daysheet-home" if home else "rb-daysheet")
+    if home:
+        return
     st.caption("Click a lesson to open it. Riders show as initials; volunteers are counted, never named."
                + (" GoMeddo: how ready GoMeddo says the lesson is"
                   + (" (see Does it match?)." if _plans(ctx) else ".") if ready else ""))
@@ -2562,18 +2579,28 @@ def _past_sheet(ctx: ui.Context, day: date) -> bool:
     return end is not None and day > end
 
 
-def eq_day_sheet(ctx: ui.Context, day: date) -> None:
+def eq_sheet_empty(ctx: ui.Context, day: date) -> bool:
+    """True for a day the imported session sheet reaches and has no lesson on (Home then says so and offers the next
+    day with lessons); False while no sheet is imported or past its last day, where eq_day_sheet's own line says so."""
+    if ctx.snap.eq_rows is None or ctx.snap.eq_rows.empty or _past_sheet(ctx, day):
+        return False
+    evs = ui.on_day(ctx.snap.events[ctx.snap.events["source"] == equestrian.SOURCE], day)
+    return evs[evs["event_type"] != "MOD"].empty
+
+
+def eq_day_sheet(ctx: ui.Context, day: date, *, home: bool = False) -> None:
     """The Day sheet tab's body for one day, which Home draws too: the session sheet's day (_eq_day), "No sheet yet
     for this day." past its last day, and one line when no sheet is imported (no command: Home shows it too). Its
     lessons are open_attr buttons, which reach whichever page calls ui.board_clicks, and it has no widget of its own,
-    so it needs no page or key."""
+    so it needs no page or key. `home` (Home's picture at the full width): the sheet grows to fit, never a scroll box
+    of its own, without the GoMeddo column (Does it match? holds it) and without the line under it (Help holds it)."""
     if ctx.snap.eq_rows is None or ctx.snap.eq_rows.empty:
         st.info("The Equestrian session sheet isn't imported yet.")
         return
     if _past_sheet(ctx, day):
         st.info("No sheet yet for this day.")  # Program schedules' own line says where the sheet ends
         return
-    _eq_day(ctx, day)
+    _eq_day(ctx, day, home=home)
 
 
 def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:

@@ -63,13 +63,13 @@ def _block_keys(node, out: list[str] | None = None) -> list[str]:
 
 @pytest.mark.parametrize("phone", [True, False])
 def test_the_needs_attention_strip_leaves_program_schedules_on_a_phone(monkeypatch, phone):
-    """L2: on a phone the week's chips and the one-line strip count the same problems, so the Needs attention strip
-    (70 px at 375, 105 with extra-large text) stays off Program schedules and the first card is on the first screen;
-    a computer keeps it, and so do Assignments on a phone."""
+    """L2: the week's chips and the one-line strip count the same problems, so the Needs attention strip stays off
+    Program schedules at every width since Wave 23 (ui.STRIP_PAGES; it was off on a phone only) and the first card
+    is on the first screen; Assignments keep it, on a phone too."""
     monkeypatch.setattr(ui, "is_phone", lambda: phone)
     at = run_page(monkeypatch, "programs", role="Program manager", query={"cal": "rec", "day": TUE})
     assert errors(at) == []
-    assert ("rb_strip_box" in _block_keys(at.main)) is (not phone)
+    assert "rb_strip_box" not in _block_keys(at.main)
     at = run_page(monkeypatch, "assign", role="Program manager", query={"day": TUE})
     assert errors(at) == []
     assert "rb_strip_box" in _block_keys(at.main)

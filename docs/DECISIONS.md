@@ -712,6 +712,35 @@ owner answers. **Who:** the owner, and the program managers for the Team day.
 - **Why:** the owner ruled out penciling found times into Roundup from Booking (Dec 23). It was the last, optional
   step of Wave 22's operations package and is left for a later wave.
 
+### 79. Home is the staff Home's shape for every planner (Wave 23)
+
+- **Default:** a program manager's and Leadership's Home is the day, Needs you today and This week, the way a staff
+  member's Home is their day, Now and next and This week. Needs you today holds at most three things, each with its fix
+  in place (one Decide for a conflict), then "N more" and one "Waiting for your yes" row. This week is seven short
+  rows. The ski and Equestrian Homes draw their board alone, full width, without Program schedules' strips, pickers
+  and keys. The scoreboard ("Programs today, worst first"), the rail of inboxes, All of To do and the side menu's counts
+  are gone; marks are explained in Help, never on the page.
+- **Why:** the owner's review (Dec 28, 2026): far too busy, one spot per item, the staff Home is the model. It
+  reverses the Home study's Leadership scoreboard and decision 15's first screen.
+
+### 80. Start with (Wave 23)
+
+- **Default:** Leadership and program managers pick what Roundup opens on, in the side menu under View as: the whole
+  center today, one program today, this week's Calendar or the decisions waiting on Conflicts. It is kept per browser in
+  cookie `rb_start` (a view key and a program key only, never a name or a staff id), with sign-in on too; the address
+  always wins. Leadership starts on the whole center, a program manager on their first program. A program picked on
+  Home's Showing still lasts only the visit.
+- **Why:** each leader starts the day with a different question. It answers decision 15's "should it be
+  remembered?": what you start with, yes; what you picked in passing, no.
+
+### 82b. No counts in the side menu (Wave 23)
+
+- **Default:** the side menu shows no counts; each count shows once, on its own page or Home. Leadership's and
+  program managers' menus are pared to 10 links: Find; Today (Home, Calendar, Programs); Fix (Conflicts, Open needs);
+  Plan (Assignments, Team availability, Staff & hours, Sales or Booking). Someone called out and Someone's schedule
+  are under More pages.
+- **Why:** one spot per item (owner, Dec 28, 2026); a count in the menu repeated what Home already said.
+
 ### Questions for the owner (Wave 22)
 
 Each is built as said, and holds until the owner answers.

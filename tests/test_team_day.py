@@ -230,23 +230,29 @@ def test_the_step_classes_follow_the_words_length():
     assert team_day.bucket(forty) == 40 and team_day.bucket(forty + "x") == 48 and team_day.bucket("x" * 57) is None
     assert team_day.bucket("⚠︎") == 2  # a variation selector takes no room
     steps = team_day.word_steps("✓", "Archery · Morning Group", "10:30 AM", "? Not confirmed")
-    # A named title also gives its program's name alone, so a short bar still says what it is ("✓ Archery").
-    # Before the bare mark, the program's word alone (cp3a #34: a narrow bar says what it is, not only "✓").
+    # A named title also gives its program's name alone, so a short bar still says what it is ("✓ Archery"), then
+    # the program's word alone (cp3a #34), and never a mark alone (Wave 23: a bar too narrow for any words shows its
+    # color and outline, its words after it where the gap holds them).
     assert steps == ["✓ Archery · Morning Group 10:30 AM · ? Not confirmed", "✓ Archery · Morning Group 10:30 AM",
-                     "✓ Archery · Morning Group", "✓ Archery 10:30 AM", "✓ Archery", "Archery", "✓"]
+                     "✓ Archery · Morning Group", "✓ Archery 10:30 AM", "✓ Archery", "Archery"]
     classes = team_day.step_classes(steps)
     assert classes == ["rb-tw rb-tw-b56", "rb-tw rb-tw-b35 rb-tw-p56", "rb-tw rb-tw-b26 rb-tw-p35",
-                       "rb-tw rb-tw-b18 rb-tw-p26", "rb-tw rb-tw-b9 rb-tw-p18", "rb-tw rb-tw-b7 rb-tw-p9",
-                       "rb-tw rb-tw-b2 rb-tw-p7"]
+                       "rb-tw rb-tw-b18 rb-tw-p26", "rb-tw rb-tw-b9 rb-tw-p18", "rb-tw rb-tw-b7 rb-tw-p9"]
     assert team_day.word_steps("✓", "✎ Archery · Morning Group", "10:30 AM")[2:] == ["✓ ✎ Archery 10:30 AM",
-                                                                                     "✓ ✎ Archery", "✎ Archery", "✓"]
-    assert team_day.word_steps("✓", "Nordic", "10:30 AM") == ["✓ Nordic 10:30 AM", "✓ Nordic", "Nordic", "✓"]
+                                                                                     "✓ ✎ Archery", "✎ Archery"]
+    assert team_day.word_steps("✓", "Nordic", "10:30 AM") == ["✓ Nordic 10:30 AM", "✓ Nordic", "Nordic"]
+    for mark in ("✓", "✕", "!", "?", "⚠︎ ✓"):  # never a mark alone, whatever the bar
+        assert all(re.search(r"[^\W\d_]", s) for s in team_day.word_steps(mark, "Nordic", "10:30 AM"))
     # A week that isn't this one keeps its date together in the hours line ("Mon Dec 28" never splits).
     assert f"week of Mon{ui.NBSP}Dec{ui.NBSP}28" in team_day.hours_html(8.8, 41, "in the week of Mon Dec 28")
     assert team_day.word_steps("", "Staff meeting", "9:00 AM") == ["Staff meeting 9:00 AM", "Staff meeting"]
+    # A longer title with no program in it lets its last words go, whole, down to two (never a word cut, never one).
+    long_ = team_day.word_steps("⚠︎", "Weekly Scheduling Meeting", "1:00 PM", "Conflict")
+    assert long_[-2:] == ["⚠︎ Weekly Scheduling", "Weekly Scheduling"] and "Weekly" not in long_
+    assert all(s.split()[-1] in {"Meeting", "Scheduling", "PM", "Conflict"} for s in long_)
     # The widths at which each step of that bar shows: from its own bucket's up to the longer step's.
     widths = [team_day.room_em(int(c.split("rb-tw-b")[1].split()[0])) for c in classes]
-    assert widths == sorted(widths, reverse=True) and widths[-1] < 1.5
+    assert widths == sorted(widths, reverse=True) and widths[-1] < 5
     assert team_day.step_classes(["x" * 60, "abc"]) == ["rb-tw rb-tw-x", "rb-tw rb-tw-b3"]
     # Each bucket shows its own steps from its width on, and hides the shorter step after one from the same width.
     for k in team_day.BUCKETS:
@@ -265,7 +271,8 @@ def test_a_bar_says_every_word_in_its_title_and_aria_label():
     assert label.startswith("Archery · Morning Group, 9:00") and label == html.unescape(
         re.search(r'title="([^"]*)"', bar).group(1))
     shown = [html.unescape(s) for s in re.findall(r'<span class="rb-tw[^"]*">(.*?)</span>', bar)]
-    assert shown[0].startswith("✓ Archery · Morning Group 9:00 AM") and shown[-4:] == ["✓ Archery 9:00 AM", "✓ Archery", "Archery", "✓"]
+    assert shown[0].startswith("✓ Archery · Morning Group 9:00 AM") and shown[-3:] == ["✓ Archery 9:00 AM", "✓ Archery", "Archery"]
+    assert "✓" not in shown  # never a mark alone
     assert "Ready" in label
     assert "white-space:nowrap" in team_day.STEP_CSS and "…" not in markup and "ellipsis" not in team_day.CSS
 
@@ -293,7 +300,8 @@ def test_another_weeks_hours_and_another_days_lines_say_so():
     assert team_day.week_when(date(2026, 12, 13), DAY) == "this week"  # its Sunday
     assert team_day.week_when(date(2026, 12, 16), DAY) == "in the week of Mon Dec 14"
     shown, said = team_day.hours_words(8.8, 41, team_day.week_when(date(2026, 12, 30), date(2026, 12, 23)))
-    assert shown == "8.8 of 41 h in the week of Mon Dec 28" and said == "8.8 of 41 hours in the week of Mon Dec 28"
+    # Hours to the quarter in words, never a decimal (as a staff member's Home says them).
+    assert shown == "8¾ of 41 h in the week of Mon Dec 28" and said == "8¾ of 41 hours in the week of Mon Dec 28"
     assert team_day.hours_words(22, 41) == ("22 of 41 h this week", "22 of 41 hours this week")
     assert "in the week of Mon Dec 28" in team_day.hours_html(3, None, "in the week of Mon Dec 28")
     assert team_day.more_words(4, "that day") == "4 more working that day · Show"

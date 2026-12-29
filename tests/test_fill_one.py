@@ -77,10 +77,13 @@ def test_b_three_cards_with_best_fit_role_state_and_hours_this_week(monkeypatch)
         assert f"title='{c['full']}'" in html_card and c["full"] not in _text(html_card)
         assert c["role_words"] and _text(c["role_words"]) in card
         assert any(s in card for s in states), card
-    hours = [c for c in cards if re.search(r"\d+(\.\d)? (of \d+(\.\d)? )?h this week", c)]
+    # Hours to the quarter in words ("8¾ of 41 h"), never a decimal, as the Team day's and Needs you today's bars.
+    q = "[0-9]*[\u00bc\u00bd\u00be]?"
+    hours = [c for c in cards if re.search(rf"{q} (of {q} )?h this week", c)]
     assert hours, cards
-    assert all(re.search(r"\d+(\.\d)? of \d+(\.\d)? h this week", fill.hours_words(ctx, c)) for c in found
+    assert all(re.search(rf"^{q} of {q} h this week$", fill.hours_words(ctx, c)) for c in found
                if c.get("limit") and c.get("hours") is not None)
+    assert not any(re.search(r"\d\.\d", fill.hours_words(ctx, c)) for c in found)
 
 
 # c. Picked, and the footer --------------------------------------------------------------------------------------

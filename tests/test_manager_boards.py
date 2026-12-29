@@ -131,11 +131,10 @@ def test_a_click_on_a_board_opens_details_on_home(monkeypatch):
     assert errors(at) == []
     shown = at.session_state["_rb_dialog"]
     assert shown["page"] == home.PAGE and shown["ids"] == asked["ids"]
-    # The Short strip's count opens its lessons in Home's Details too.
+    # Home's board is the board alone (research F3/L0): no Short strip of its own (Needs you today holds the day's
+    # fixes), while Program schedules' ski Day tab keeps it.
     monkeypatch.setattr(ui, "_board_component", None)
-    at.session_state["_rb_dialog"] = None
-    at.button(key=f"rb_strip_r_ski_home_{TODAY.isoformat()}").click().run()
-    assert errors(at) == [] and at.session_state["_rb_dialog"]["page"] == home.PAGE
+    assert not [b for b in at.button if str(b.key or "").startswith("rb_strip_r_ski_home_")]
     # The Equestrian Day sheet's lessons too.
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=[EQ])
     [sheet] = [m for m in _md(at) if "rb-daysheet" in m]
@@ -153,10 +152,14 @@ def test_the_day_then_needs_you_today_and_this_week_and_nothing_under_them(monke
         at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()}, **({"view_depts": depts} if depts else {}))
         assert errors(at) == [], (role, depts)
         order = _order(at.main)
-        # The title row, then the day on the left and on the right Needs you today over This week.
-        parts = [_at(order, "|home_toolbar|"), _at(order, picture or f"|{home.DAY_BOX}|"),
-                 _at(order, "|home_ff_home|"), _at(order, f"|{manager_home.WEEK_BOX}|")]
+        # The title row, then the day on the left and on the right Needs you today over This week; Equestrian's Day
+        # sheet, like the ski board, at the full width under Needs you today's two lines (research F5).
+        day_at, needs_at = _at(order, picture or f"|{home.DAY_BOX}|"), _at(order, "|home_ff_home|")
+        first, second = (needs_at, day_at) if depts == [EQ] else (day_at, needs_at)
+        parts = [_at(order, "|home_toolbar|"), first, second, _at(order, f"|{manager_home.WEEK_BOX}|")]
         assert parts == sorted(parts), (role, depts, parts)
+        if depts == [EQ]:
+            assert not [k for k in order if f"|{home_rail_box()}|" in k]  # no right column
         assert len(_strip(at)) == 7  # every planner Home has This week, Whole center too
         for gone in ("rb-chips-head", "rb_kpi_0", "|All of To do (", "Who's working", "On duty</div>", "rb-plines",
                      "Shifts you offered", ">Next 14 days<"):

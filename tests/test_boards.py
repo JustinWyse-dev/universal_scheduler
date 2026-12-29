@@ -145,13 +145,17 @@ def test_the_ski_day_board_draws_for_home_with_homes_keys_and_details(monkeypatc
 
 
 def test_what_home_calls():
-    """Home draws programs.ski_day_board(ctx, day, page=home.PAGE, key="home") and programs.eq_day_sheet(ctx, day);
-    the defaults are Program schedules' own (its page, and no key: today's keys)."""
+    """Home draws programs.ski_day_board(ctx, day, page=home.PAGE, key="home", home=True) and
+    programs.eq_day_sheet(ctx, day, home=True), its own way in (the board alone, at the full width); the defaults are
+    Program schedules' own (its page, no key: today's keys, and its tab as it is)."""
     ski = inspect.signature(programs.ski_day_board).parameters
-    assert list(ski) == ["ctx", "day", "page", "key"]
+    assert list(ski) == ["ctx", "day", "page", "key", "home"]
     assert ski["page"].default == programs.PAGE == "programs" and ski["key"].default == ""
-    assert ski["page"].kind is ski["key"].kind is inspect.Parameter.KEYWORD_ONLY
-    assert list(inspect.signature(programs.eq_day_sheet).parameters) == ["ctx", "day"]
+    assert ski["home"].default is False
+    assert ski["page"].kind is ski["key"].kind is ski["home"].kind is inspect.Parameter.KEYWORD_ONLY
+    eq = inspect.signature(programs.eq_day_sheet).parameters
+    assert list(eq) == ["ctx", "day", "home"] and eq["home"].default is False
+    assert eq["home"].kind is inspect.Parameter.KEYWORD_ONLY
 
 
 def test_program_schedules_day_tab_keeps_its_own_keys_and_clicks(monkeypatch):

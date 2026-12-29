@@ -742,7 +742,8 @@ def test_home_starts_with_what_each_role_needs_first(monkeypatch, role):
     at = run_page(monkeypatch, "home", role)
     assert errors(at) == []
     assert len(h1s(at)) == 1
-    first = [k for k in _top_keys(at) if not k.startswith("evb-")]  # a day's banners (buttons) head its picture
+    # The day's one all-day line ("Running this week: …", ui.banner_line) heads its picture, as its banners did.
+    first = [k for k in _top_keys(at) if not k.startswith(("evb-", "rb_allday_"))]
     assert first[0] == FIRST_PART[role], _top_keys(at)
     h2s = [m.value for m in at.markdown if "<h2" in m.value]
     if role == VOL:  # Spots that need you, the shift card, then To do (views/volunteer_day.py), when there is any
@@ -773,9 +774,9 @@ def test_whole_center_reads_the_day_by_program(monkeypatch, role):
     seen: list[list[str]] = []
     real = center_home.by_program
 
-    def spy(ctx, day, shown):
+    def spy(ctx, day, shown, *rest):
         seen.append(sorted(set(shown["department"].astype(str))))
-        real(ctx, day, shown)
+        real(ctx, day, shown, *rest)
     monkeypatch.setattr(center_home, "by_program", spy)
     at = run_page(monkeypatch, "home", role)
     assert errors(at) == []

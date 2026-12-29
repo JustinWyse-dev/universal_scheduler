@@ -401,15 +401,15 @@ def test_a_phones_chips_fold_and_the_strip_is_one_line_before_the_days_cards(mon
 
 
 def test_a_phone_has_no_needs_attention_strip_over_the_week(monkeypatch):
-    """At 375 x 812 the first card wasn't on the first screen (cp3a #5): on a phone Program schedules has no Needs
-    attention strip, since the week's chips count the same problems. A computer keeps it."""
+    """At 375 x 812 the first card wasn't on the first screen (cp3a #5): Program schedules has no Needs attention
+    strip, since the week's chips count the same problems; since Wave 23 a computer has none either (ui.STRIP_PAGES)."""
     def strip(at) -> list[str]:
         return [str(b.key) for b in at.button
                 if str(b.key or "").startswith(("rb_strip_r_", "rb_strip_o_", "rb_strip_conf"))] + \
             [m.value for m in at.markdown if "Needs attention" in m.value]
 
     at = run_page(monkeypatch, "programs", role="Program manager", query={"cal": "rec", "day": TUE})
-    assert errors(at) == [] and strip(at)
+    assert errors(at) == [] and strip(at) == []
     monkeypatch.setattr(ui, "is_phone", lambda: True)
     at = run_page(monkeypatch, "programs", role="Program manager", query={"cal": "rec", "day": TUE})
     assert errors(at) == [] and strip(at) == []

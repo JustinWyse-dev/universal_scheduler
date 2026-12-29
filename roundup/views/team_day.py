@@ -8,17 +8,20 @@ column per quarter hour, filling its box at any width, the hours across the top 
   teach it a red filled bar ("✕ Cycling 2:15 PM"), then each shift still short of staff and each booking that needs a
   horse an orange one ("! Lodge shift 8:00 AM", `needs`), overlapping ones in lanes of their own, each opening Details
   with its Fix first number when it has one. Nothing open, no row.
-- then a row per person (`people`, in that order; never a volunteer): their name (opening their schedule for the day,
-  Someone's schedule, through person_token), their role and level, the week's hours as a thin navy bar with its words
-  ("22 of 41 h this week"), and the most useful fact about their day ("On shift 8:00 AM–2:30 PM · nothing assigned:
-  open", "On call · free to cover",
-  "Time off 1:00 PM–5:00 PM", else their usual hours); behind their bookings their shift as a pale band, on call as a
-  dashed one and time off for part of the day as a grey block ("Time off", never a reason or the entry's own title).
+- then a row per person (`people`, in that order; never a volunteer), its head in two lines (lane_head, Wave 23):
+  their name (opening their schedule for the day, Someone's schedule, through person_token; their role and level in
+  its hover text and spoken name) with the week's hours as a thin navy bar beside it, then one fact line: the hours
+  in words to the quarter, never a decimal, and the most useful fact about their day ("36 of 40 h · On shift 8:00
+  AM–2:30 PM · nothing assigned: open", "On call · free to cover", "Time off 1:00 PM–5:00 PM", else their usual
+  hours); behind their bookings their shift as a pale band, on call as a dashed one and time off for part of the day
+  as a grey block ("Time off", never a reason or the entry's own title).
 - every booking a bar in its status's look (day_panel._bar_classes: red no instructor, orange needs people, a dashed
   outline for a conflict, dotted for a draft, muted for one they said they can't make) holding the longest of its
-  words that fits: "✓ Archery 10:30 AM · ? Not confirmed", "✓ Archery 10:30 AM", "✓ Archery", "✓", or only its
-  color. CSS container queries on the bar's words pick the step (STEP_CSS: width buckets in characters), so nothing
-  is ever cut; its title and aria-label keep every word. "✎" leads the words of a booking changed in Roundup.
+  words that fits: "✓ Archery 10:30 AM · ? Not confirmed", "✓ Archery 10:30 AM", "✓ Archery", "Archery", never a mark
+  alone. CSS container queries on the bar's words pick the step (STEP_CSS: width buckets in characters), so nothing
+  is ever cut; its title and aria-label keep every word. A bar too narrow for any of them shows its color and outline,
+  and its words just after it when the room up to the next bar in its lane holds them (after_html). "✎" leads the
+  words of a booking changed in Roundup.
 - on today, a navy line at now (todo.now_for: Utah's clock).
 - `pins` ({event id: n}, Fix first's numbers) put a small navy number at the start of that booking's bar; `only` (the
   chip filter's event ids) dims every other bar, which still opens Details.
@@ -36,6 +39,7 @@ staff member never opens a colleague's schedule. Nothing here writes.
 from __future__ import annotations
 
 import html
+import zlib
 from dataclasses import replace
 from datetime import date
 
@@ -104,14 +108,21 @@ STEP_CSS = _step_css()
 # No "<" anywhere in it (day_panel.CSS says why).
 CSS = """
 .rb-td-box .rb-dp-grid { font-size:.88rem; }
-.rb-td-role { color:var(--rb-ink); font-size:.82rem; }
-.rb-td-lab .rb-hrs { font-size:.78rem; }
+.rb-dp-lab.rb-td-lab { gap:.05rem; padding-top:.25rem; padding-bottom:.25rem; }
+.rb-td-lab .rb-td-hbar { display:inline-flex; vertical-align:middle; margin-right:.3rem; font-size:.78rem; }
+.rb-td-lab .rb-hrs-bar { width:2.4rem; }
+.rb-td-line { color:var(--rb-muted); font-size:.82rem; line-height:1.3; }
+.rb-td-over { color:var(--rb-heading); font-weight:700; }
+.rb-td-over .rb-ms { font-size:1em; vertical-align:-.12em; margin-right:.15em; }
+/* A narrow bar's words just after it (after_html): shown by its own container query, never a control. */
+.rb-td-af { align-self:center; min-width:0; overflow:hidden; padding:0 .15em; font-size:.75rem; font-weight:600;
+  line-height:1.25; color:var(--rb-ink); z-index:3; pointer-events:none; container-type:inline-size; }
+.rb-td-afs { display:none; white-space:nowrap; }
 .rb-td-seats { display:inline-flex; flex-wrap:wrap; gap:.2rem; vertical-align:middle; margin:0 .3rem; }
 .rb-td-seat { display:inline-block; width:.7rem; height:.7rem; border-radius:50%; border:1.5px solid var(--rb-heading); }
 .rb-td-seat-on { background:var(--rb-heading); }
 .rb-td-need { gap:.2rem; }
 .rb-td-open { display:flex; flex-wrap:wrap; gap:.2rem .35rem; }
-.rb-td-fact { color:var(--rb-muted); font-size:.82rem; }
 .rb-td-shift { background:var(--rb-today); border-top:1px solid var(--rb-border); border-bottom:1px solid var(--rb-border);
   align-self:stretch; margin:.2rem 0; z-index:1; pointer-events:none; }
 .rb-td-oncall { border:1.5px dashed var(--rb-muted); border-radius:4px; align-self:stretch; margin:.2rem 0; z-index:1;
@@ -151,34 +162,91 @@ def named(ctx: ui.Context, event_id: str, title: str) -> str:
     return str(readiness.named_title(ev) or title) if ev is not None else str(title)
 
 
+# A title's first words never end on one of these ("Board of Directors Lunch" shortens to "Board of Directors").
+_NEVER_LAST = frozenset({"a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with",
+                         "&", "+", "-", "–", "—", "·"})
+
+
 def word_steps(mark: str, title: str, time: str, tail: str = "") -> list[str]:
     """A bar's words, longest first, each once: "<mark> <title> <time> · <tail>", "<mark> <title> <time>",
-    "<mark> <title>", "<mark>". A named title ("Archery · Morning Group") also gives its program's name alone
-    ("<mark> Archery 10:30 AM", "<mark> Archery"), so a short bar still says what it is, and before the bare mark the
-    program's word without it ("Archery": the bar's look and its spoken name keep the status)."""
+    "<mark> <title>". A named title ("Archery · Morning Group") also gives its program's name alone ("<mark> Archery
+    10:30 AM", "<mark> Archery"), so a short bar still says what it is, and last the program's word without its mark
+    ("Archery": the bar's look and its spoken name keep the status). A title of three words or more with no program
+    in it also gives its first words, whole, down to two ("Weekly Scheduling Meeting": "Weekly Scheduling"), as a
+    Calendar card lets its title's last words go. Never a mark alone (Wave 23, design 3.3): a bar too narrow for any
+    words shows its color and outline, and its words just after it where the gap holds them (after_html), every word
+    in its title and aria-label."""
     def join(*bits):
         return " ".join(b for b in bits if b)
     changed = title.startswith(f"{CHANGED} ")
     rest = title[len(CHANGED) + 1:] if changed else title
     short = join(CHANGED if changed else "", rest.split(" · ")[0]) if " · " in rest else ""
-    steps = [join(mark, title, time) + (f" · {tail}" if tail else ""), join(mark, title, time), join(mark, title),
-             mark]
+    steps = [join(mark, title, time) + (f" · {tail}" if tail else ""), join(mark, title, time), join(mark, title)]
     if short:
         steps += [join(mark, short, time), join(mark, short)]
+    words_ = rest.split()
+    if not short and len(words_) > 2:
+        for n in range(len(words_) - 1, 1, -1):
+            if words_[n - 1].lower().strip(",:;") in _NEVER_LAST:
+                continue  # never "Board of"
+            part = join(CHANGED if changed else "", " ".join(words_[:n]).rstrip(" ·-–—,:;("))
+            steps += [join(mark, part), part]
     word = short or join(CHANGED if changed else "", rest)
     if mark and word:
         steps.append(word)
-    found = [s for s in dict.fromkeys(s.strip() for s in steps) if s]
+    found = [s for s in dict.fromkeys(s.strip() for s in steps) if s and s != mark.strip()]
     return sorted(found, key=chars, reverse=True)  # a stable sort: the longest that fits shows
 
 
-def steps_html(steps: list[str]) -> str:
-    """The words box of a bar or block: every step, the CSS showing the longest that fits ("✎" in navy)."""
+def _step_spans(steps: list[str]) -> str:
+    """Every step as a span, the CSS showing the longest that fits its box ("✎" in navy)."""
     out = []
     for s, cls in zip(steps, step_classes(steps)):
         text = html.escape(s).replace(CHANGED, f'<span class="rb-td-chg">{CHANGED}</span>')
         out.append(f'<span class="{cls}">{text}</span>')
-    return f'<span class="rb-td-w" aria-hidden="true">{"".join(out)}</span>'
+    return "".join(out)
+
+
+def steps_html(steps: list[str]) -> str:
+    """The words box of a bar or block: every step, the CSS showing the longest that fits ("✎" in navy)."""
+    return f'<span class="rb-td-w" aria-hidden="true">{_step_spans(steps)}</span>'
+
+
+# Just after a bar too narrow for any of its words: its words in the empty time up to the next bar in its lane (or a
+# time-off block on its row, or the day's end), as the day timeline names a short bar (ui.label_steps' `after`).
+AFTER_PAD_EM = 0.15  # the words' room from the bar's end, and from what comes next (.rb-td-af's padding)
+BAR_EXTRA_EM = 0.5   # a bar's own padding around its words box (its 5 px of border left out: when in doubt, neither)
+PIN_EXTRA_EM = 1.285  # a pin's room in a bar (its number and the gap after it)
+
+
+def room_end(cols: tuple[int, int], lane_spans: list[tuple[int, int]], blocks: list[tuple[int, int]], n: int) -> int:
+    """The grid line where the room after a bar (its (first, last) grid lines) ends: the next bar in its lane
+    (`lane_spans`), a time-off block on its row (`blocks`), or the grid's end; its own end when a block covers it."""
+    end = cols[1]
+    if any(a < end < b for a, b in blocks):
+        return end
+    stops = [a for a, _ in lane_spans if a >= end] + [a for a, _ in blocks if a >= end]
+    return min(stops, default=n + 2)
+
+
+def after_html(steps: list[str], cols: tuple[int, int], row: int, stop: int, pinned: bool,
+               css: list[str] | None) -> str:
+    """The words just after a bar, a grid item of their own from the bar's end to `stop`: shown only while the bar is
+    too narrow for its shortest words (a container query worked out from the two widths, added to `css`), then the
+    longest of its words that fits there. Never a control: the bar opens Details, and its aria-label says it all."""
+    span, gap = cols[1] - cols[0], stop - cols[1]
+    if not steps or gap <= 0 or span <= 0 or css is None:
+        return ""
+    k = bucket(steps[-1])
+    inside = room_em(k) if k else 1e6  # the bar's shortest words never fit inside: always after, where they fit
+    extra = BAR_EXTRA_EM + (PIN_EXTRA_EM if pinned else 0.0)
+    most = round(gap * (inside + extra) / span - 2 * AFTER_PAD_EM, 2)
+    if most <= 0:
+        return ""
+    uid = f"{zlib.crc32(f'{row}|{cols}|{stop}|{steps[0]}'.encode()):08x}"
+    css.append(f"@container (max-width: {min(most, 9999)}em) {{ .rb-td-afs.rb-td-af-{uid} {{ display:block; }} }}")
+    return (f'<div class="rb-td-af" style="grid-row:{row};grid-column:{cols[1]} / {stop}" aria-hidden="true">'
+            f'<span class="rb-td-afs rb-td-af-{uid}">{_step_spans(steps)}</span></div>')
 
 
 def fact(row: assistant.Row) -> str:
@@ -219,8 +287,9 @@ def _now(ctx: ui.Context, day: date) -> pd.Timestamp | None:
 
 
 def _h(x: float) -> str:
-    """Hours as few digits as they need: 22, 22.5."""
-    return f"{round(float(x or 0.0), 1):g}"
+    """Hours to the quarter, never a decimal: 22, 22½, 8¾ (myday's numbers, as a staff member's Home says them)."""
+    from .. import myday
+    return myday._quarters(float(x or 0.0))
 
 
 def week_when(day: date, today: date) -> str:
@@ -249,15 +318,40 @@ def hours_html(hours: float, limit: float | None, when: str = "this week") -> st
     """A person's week as a thin navy bar with its words beside it ('22 of 41 h this week'), never the color alone;
     over the limit a navy clock and 'Over by 3 h', never red. With no limit, the words alone. HTML."""
     shown, said = hours_words(hours, limit, when)
-    bar = ""
-    if limit:
-        share = max(0.0, min(1.0, float(hours or 0.0) / float(limit))) * 100
-        bar = (f'<span class="rb-hrs-bar" aria-hidden="true"><span class="rb-hrs-fill" style="width:{share:.0f}%">'
-               '</span></span>')
+    bar = _bar_only(hours, limit)
     over = bool(limit) and float(hours or 0.0) - float(limit) > 0.05
     clock = icons.icon("time") if over else ""
     return (f'<span class="rb-hrs{" rb-hrs-over" if over else ""}" role="img" aria-label="{html.escape(said, quote=True)}">'
             f'{bar}<span class="rb-hrs-w" aria-hidden="true">{clock}{html.escape(ui.keep_together(shown))}</span></span>')
+
+
+def _bar_only(hours: float, limit: float | None) -> str:
+    """The week's hours as a thin navy bar, filled as far as the hours go toward the limit ('' with no limit)."""
+    if not limit:
+        return ""
+    share = max(0.0, min(1.0, float(hours or 0.0) / float(limit))) * 100
+    return (f'<span class="rb-hrs-bar" aria-hidden="true"><span class="rb-hrs-fill" style="width:{share:.0f}%">'
+            '</span></span>')
+
+
+def lane_hours(hours: float, limit: float | None, when: str = "this week") -> str:
+    """A lane head's hours, short, for its one fact line: '36 of 40 h', '44 of 41 h, over by 3 h', '22 h' with no
+    limit; another week says which ('8¾ of 41 h in the week of Mon Dec 28')."""
+    h = float(hours or 0.0)
+    words = f"{_h(h)} of {_h(limit)} h" if limit else f"{_h(h)} h"
+    if limit and h - float(limit) > 0.05:
+        words += f", over by {_h(h - float(limit))} h"
+    return words if when == "this week" else f"{words} {when}"
+
+
+def lane_hours_html(hours: float, limit: float | None) -> str:
+    """The lane head's hours bar at the start of its fact line: the bar alone, a picture of the words beside it
+    (which a screen reader hears, so it skips the bar); with no limit, nothing. HTML."""
+    bar = _bar_only(hours, limit)
+    if not bar:
+        return ""
+    over = float(hours or 0.0) - float(limit) > 0.05
+    return f'<span class="rb-hrs rb-td-hbar{" rb-hrs-over" if over else ""}" aria-hidden="true">{bar}</span>'
 
 
 HOURS_CSS = """
@@ -368,9 +462,10 @@ def _bar(cls: list[str], at: str, attr: str, steps: list[str], label: str, pin: 
 
 
 def lane_bar(ctx: ui.Context, b: assistant.Block, cant: bool, staff_id: str, *, at: str, heading: str, now,
-             pin: int | None = None, dim: bool = False) -> str:
+             pin: int | None = None, dim: bool = False, after: tuple | None = None, css: list | None = None) -> str:
     """A booking on a person's lane: its status's look, the longest of its words that fits, and every word in its
-    title and aria-label."""
+    title and aria-label. `after` ((first, last) grid lines, grid row, where its room ends): its words just after it
+    when it is too narrow for any (after_html, its rule added to `css`)."""
     st_, conflict, ev = day_panel._facts(ctx, b)
     title = named(ctx, b.event_id, b.title)
     changed = ev is not None and not b.draft and bool(ui.change_lines(ctx, ev))
@@ -393,11 +488,12 @@ def lane_bar(ctx: ui.Context, b: assistant.Block, cant: bool, staff_id: str, *, 
     words += "".join(x for x in ((", " + ui.CHANGED_WORDS) if changed else "",
                                  (", " + NOT_CONFIRMED) if unconfirmed else ""))
     cls = [*day_panel._bar_classes(ctx, b, cant), "rb-td-bar", *(["rb-td-dim"] if dim else [])]
-    return _bar(cls, at, ui.open_attr([b.event_id], f"{b.title} · {heading}"), steps, words, pin)
+    return (_bar(cls, at, ui.open_attr([b.event_id], f"{b.title} · {heading}"), steps, words, pin)
+            + (after_html(steps, after[0], after[1], after[2], bool(pin), css) if after else ""))
 
 
 def need_bar(ctx: ui.Context, ev: dict, *, at: str, heading: str, pin: int | None = None, dim: bool = False,
-             button: bool = True) -> str:
+             button: bool = True, after: tuple | None = None, css: list | None = None) -> str:
     """A lesson nobody teaches, in the ✕ row: red and filled, "✕ Cycling 2:15 PM"; its title and aria-label "✕ No
     instructor: Cycling, 2:15 PM–3:30 PM"."""
     eid = str(ev["event_id"])
@@ -412,14 +508,15 @@ def need_bar(ctx: ui.Context, ev: dict, *, at: str, heading: str, pin: int | Non
     cls = ["rb-dp-bar", f"rb-cal-{assistant._cal(ev)}", "rb-st-no_instructor", "rb-td-bar",
            *(["rb-dp-conflict"] if conflict else []), *(["rb-dp-draft"] if draft else []),
            *(["rb-td-dim"] if dim else [])]
-    return _bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin, button)
+    return (_bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin, button)
+            + (after_html(steps, after[0], after[1], after[2], bool(pin), css) if after else ""))
 
 
 OPEN_WORDS = {"staff": "Needs staff", "horse": "Needs a horse", "instructor": readiness.WORDS[readiness.NO_INSTRUCTOR]}
 
 
 def open_bar(ctx: ui.Context, ev: dict, kind: str, *, at: str, heading: str, pin: int | None = None,
-             dim: bool = False, button: bool = True) -> str:
+             dim: bool = False, button: bool = True, after: tuple | None = None, css: list | None = None) -> str:
     """A shift still short of staff, or a booking that needs a horse, in the Open row: orange, "! Lodge shift 8:00
     AM"; its title and aria-label "! Needs staff: Lodge shift, 8:00 AM–2:00 PM"."""
     eid = str(ev["event_id"])
@@ -434,7 +531,8 @@ def open_bar(ctx: ui.Context, ev: dict, kind: str, *, at: str, heading: str, pin
     cls = ["rb-dp-bar", f"rb-cal-{assistant._cal(ev)}", "rb-st-needs", "rb-td-bar",
            *(["rb-dp-conflict"] if conflict else []), *(["rb-dp-draft"] if draft else []),
            *(["rb-td-dim"] if dim else [])]
-    return _bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin, button)
+    return (_bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin, button)
+            + (after_html(steps, after[0], after[1], after[2], bool(pin), css) if after else ""))
 
 
 # ---------------------------------------------------------------------------
@@ -477,7 +575,8 @@ def open_sub_html(placed: list) -> str:
 
 
 def _need_row(ctx: ui.Context, lessons: list[dict], day: date, lo: int, n: int, r: int, body: list[str], *,
-              only: frozenset, pins: dict, needs: list[dict] | None = None, fix_buttons: bool = True) -> int:
+              only: frozenset, pins: dict, needs: list[dict] | None = None, fix_buttons: bool = True,
+              css: list | None = None) -> int:
     """The Open row: "Open" and how many, each lesson nobody teaches a red bar first, then each shift short of staff
     and each horse need an orange one. Returns the next row."""
     heading = day_panel._day_words(day)
@@ -497,15 +596,42 @@ def _need_row(ctx: ui.Context, lessons: list[dict], day: date, lo: int, n: int, 
     for (ev, kind, at), ln in zip(placed, lane):
         eid = str(ev["event_id"])
         where, pin, dim = day_panel._at(r + ln, at), pins.get(eid), bool(only) and eid not in only
-        body.append(need_bar(ctx, ev, at=where, heading=heading, pin=pin, dim=dim, button=fix_buttons)
+        mine = [a for (_, _, a), l2 in zip(placed, lane) if l2 == ln]
+        after = (at, r + ln, room_end(at, mine, [], n))
+        body.append(need_bar(ctx, ev, at=where, heading=heading, pin=pin, dim=dim, button=fix_buttons, after=after,
+                             css=css)
                     if kind == "instructor" else
-                    open_bar(ctx, ev, kind, at=where, heading=heading, pin=pin, dim=dim, button=fix_buttons))
+                    open_bar(ctx, ev, kind, at=where, heading=heading, pin=pin, dim=dim, button=fix_buttons,
+                             after=after, css=css))
     return r + lanes
 
 
+def lane_head(ctx: ui.Context, row: assistant.Row, day: date, heading: str) -> str:
+    """A lane's head in two lines (Wave 23): the name (opening their schedule; their role and level in its hover text
+    and spoken name), then one fact line led by their week's hours bar, "▬ 36 of 40 h · On shift 8:00 AM–2:30 PM"
+    (lane_hours, then fact): the bar beside the hours it pictures, never squeezed beside a name that then wraps under
+    it. Over the limit a navy clock, never red. HTML."""
+    name = ui.name_or_someone(ctx, row.staff_id, short=False)
+    role = role_line(ctx, row.staff_id)
+    tip = " · ".join(x for x in (name, role) if x)
+    said = f"{name}" + (f", {role}" if role else "") + f": their schedule, {heading}"
+    who = (f'<button type="button" class="rb-who" title="{html.escape(tip, quote=True)}" '
+           f'aria-label="{html.escape(said, quote=True)}"'
+           f'{ui.open_attr([person_token(row.staff_id, day)], f"{name} · {heading}")}>{_e(name)}</button>')
+    hours, limit = week_hours(ctx, row.staff_id, day)
+    when = week_when(day, ui.today(ctx))
+    over = bool(limit) and float(hours or 0.0) - float(limit) > 0.05
+    clock = icons.icon("time") if over else ""
+    said_fact = fact(row)
+    line = (f'<span class="rb-td-hw{" rb-td-over" if over else ""}">{clock}{_e(lane_hours(hours, limit, when))}</span>'
+            + (f' · <span class="rb-td-fact">{_e(said_fact)}</span>' if said_fact else ""))
+    return f'{who}<span class="rb-td-line">{lane_hours_html(hours, limit)}{line}</span>'
+
+
 def _person_row(ctx: ui.Context, row: assistant.Row, day: date, lo: int, n: int, r: int, body: list[str], *,
-                only: frozenset, pins: dict, now) -> int:
-    """One person's lane(s): name and fact, their shift, on call and time off behind, their bookings as bars."""
+                only: frozenset, pins: dict, now, css: list | None = None) -> int:
+    """One person's lane(s): name and fact, their shift, on call and time off behind, their bookings as bars (each
+    too narrow for its words naming itself just after it, where the room holds them)."""
     heading = day_panel._day_words(day)
     name = ui.name_or_someone(ctx, row.staff_id, short=False)
     progs = [(b, False) for b in row.blocks if not b.shift and b.event_type != assistant.ON_CALL]
@@ -513,15 +639,8 @@ def _person_row(ctx: ui.Context, row: assistant.Row, day: date, lo: int, n: int,
     placed = [(b, cant, day_panel.place(b.start, b.end, day, lo, n)) for b, cant in progs]
     placed = [(b, cant, at) for b, cant, at in placed if at]
     lane, lanes = day_panel._lanes([at for _, _, at in placed])
-    who = (f'<button type="button" class="rb-who" aria-label="{html.escape(f"{name}: their schedule, {heading}", quote=True)}"'
-           f'{ui.open_attr([person_token(row.staff_id, day)], f"{name} · {heading}")}>{_e(name)}</button>')
-    role = role_line(ctx, row.staff_id)
-    hours, limit = week_hours(ctx, row.staff_id, day)
-    body.append(f'<div class="rb-dp-lab rb-td-lab"{day_panel._at(r, "1", lanes)}>{who}'
-                + (f'<span class="rb-td-role">{_e(role)}</span>' if role else "")
-                + hours_html(hours, limit, week_when(day, ui.today(ctx)))
-                + f'<span class="rb-td-fact">{_e(fact(row))}</span></div>'
-                f'<div class="rb-dp-track"{day_panel._at(r, "2 / -1", lanes)}></div>')
+    body.append(f'<div class="rb-dp-lab rb-td-lab"{day_panel._at(r, "1", lanes)}>{lane_head(ctx, row, day, heading)}'
+                f'</div><div class="rb-dp-track"{day_panel._at(r, "2 / -1", lanes)}></div>')
     for b in assistant.shifts(row):
         at = day_panel.place(b.start, b.end, day, lo, n)
         if at:
@@ -545,9 +664,12 @@ def _person_row(ctx: ui.Context, row: assistant.Row, day: date, lo: int, n: int,
         body.append(f'<div class="rb-td-off{" rb-td-asked" if s.asked else ""}"{day_panel._at(r, at, lanes)} '
                     f'role="img" aria-label="{words}" title="{html.escape(s.words, quote=True)}">'
                     f'{steps_html(steps) if steps else ""}</div>')
+    offs = [a for a in (day_panel.place(x.start, x.end, day, lo, n) for x in [*row.off, *row.asked]) if a]
     for (b, cant, at), ln in zip(placed, lane):
+        mine = [a for (_, _, a), l2 in zip(placed, lane) if l2 == ln]
         body.append(lane_bar(ctx, b, cant, row.staff_id, at=day_panel._at(r + ln, at), heading=heading, now=now,
-                             pin=pins.get(b.event_id), dim=bool(only) and b.event_id not in only))
+                             pin=pins.get(b.event_id), dim=bool(only) and b.event_id not in only,
+                             after=(at, r + ln, room_end(at, mine, offs, n)), css=css))
     return r + lanes
 
 
@@ -581,8 +703,10 @@ def empty_words(program: str, day: date) -> str:
 
 def _parts(ctx: ui.Context, day: date, *, program: str, people: list[str], volunteers: int, lessons: list[dict],
            off: int, only: frozenset = frozenset(), pins: dict | None = None, needs: list[dict] | None = None,
-           seats: tuple[int, int] | None = None, fix_buttons: bool = True) -> tuple[str, str, int]:
-    """(the grid or what's empty, the lines under it, the grid's quarter-hour columns; 0 with no grid)."""
+           seats: tuple[int, int] | None = None, fix_buttons: bool = True,
+           css: list | None = None) -> tuple[str, str, int]:
+    """(the grid or what's empty, the lines under it, the grid's quarter-hour columns; 0 with no grid). `css` collects
+    the rules that show a narrow bar's words just after it (after_html)."""
     only, pins = frozenset(str(i) for i in (only or ())), {str(k): v for k, v in (pins or {}).items()}
     rows = assistant.day_rows(ctx.snap.events, ctx.snap.staff, ctx.plans, day, people)
     lessons = [ev for ev in (lessons or []) if ev is not None]
@@ -595,9 +719,10 @@ def _parts(ctx: ui.Context, day: date, *, program: str, people: list[str], volun
         lo, hi = _hours(rows, [*lessons, *(nd["ev"] for nd in needs)], day)
         n = (hi - lo) * 4
         body, r = [], 2
-        r = _need_row(ctx, lessons, day, lo, n, r, body, only=only, pins=pins, needs=needs, fix_buttons=fix_buttons)
+        r = _need_row(ctx, lessons, day, lo, n, r, body, only=only, pins=pins, needs=needs, fix_buttons=fix_buttons,
+                      css=css)
         for row in rows:
-            r = _person_row(ctx, row, day, lo, n, r, body, only=only, pins=pins, now=check_now)
+            r = _person_row(ctx, row, day, lo, n, r, body, only=only, pins=pins, now=check_now, css=css)
         total = max(r - 1, 1)
         if now is not None and total > 1:
             minutes = (now - (pd.Timestamp(day) + pd.Timedelta(hours=lo))).total_seconds() / 60
@@ -671,9 +796,11 @@ def draw(ctx: ui.Context, day: date, *, program: str, people: list[str], volunte
     tag = _more_key(key, program, day)
     shown_all = bool((st.session_state.get(MORE) or {}).get(tag))
     drawn, more = folded(people, shown_all)
+    after: list[str] = []
     grid, foot, n = _parts(ctx, day, program=program, people=drawn, volunteers=volunteers, lessons=lessons, off=off,
-                           only=only, pins=pins, needs=needs, seats=seats, fix_buttons=fix_buttons)
-    css = day_panel.CSS + (day_panel._cols_css(n) if n else "") + CSS + STEP_CSS + HOURS_CSS
+                           only=only, pins=pins, needs=needs, seats=seats, fix_buttons=fix_buttons, css=after)
+    css = (day_panel.CSS + (day_panel._cols_css(n) if n else "") + CSS + STEP_CSS + HOURS_CSS
+           + "\n".join(dict.fromkeys(after)))
     st.html(f"<style>{css}</style>")
     k = f"td_more_{day_panel._key(key)}"
     fewer = shown_all and len(people) > ROWS_SHOWN

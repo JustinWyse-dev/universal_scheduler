@@ -331,16 +331,18 @@ def _opens_its_conflicts(at, button, n: int, program: str) -> None:
 
 
 def test_a_conflict_in_needs_you_today_opens_it_in_a_pop_up(monkeypatch):
-    """A conflict in Needs you today (Ways to fix it) and a decision only Leadership makes (Decide) open Home's
-    Conflicts pop-up on that one hit."""
+    """A conflict in Needs you today and a decision only Leadership makes each have one Decide (research L10: never
+    two buttons with one icon), which opens Home's Conflicts pop-up on that one hit."""
     for role, kw in ((LEAD, {}), (PM, {"view_depts": ["Recreation"]})):
         at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()}, **kw)
         assert errors(at) == []
-        opener = next((b for b in at.button if b.label in ("Decide", "Ways to fix it")), None)
+        labels = [b.label for b in at.button]
+        assert "Ways to fix it" not in labels and "Fix it" not in labels
+        opener = next((b for b in at.button if b.label == "Decide"), None)
         if opener is None:
             continue
-        program = "" if role == LEAD else ("" if opener.label == "Decide" else "Recreation")
-        _opens_its_conflicts(at, opener, 1, program)
+        # Whole center (Leadership) passes no program; a program manager's Recreation passes its own.
+        _opens_its_conflicts(at, opener, 1, "" if role == LEAD else "Recreation")
         return
     pytest.skip("No conflict to decide in the sample's Needs you today on this day")
 

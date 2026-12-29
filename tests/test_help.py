@@ -62,14 +62,17 @@ def test_the_color_key_is_icons_and_words_never_color_alone():
     out = help.color_key_html()
     words = readiness.WORDS
     for word in (words[readiness.READY], words[readiness.NEEDS], words[readiness.NO_INSTRUCTOR], "Conflict",
-                 C.STATUSES["hold"]["label"], C.STATUSES["draft"]["label"]):
+                 words[readiness.UNKNOWN], C.STATUSES["hold"]["label"], C.STATUSES["draft"]["label"]):
         assert word in out
     for mark in (readiness.ICONS[readiness.READY], readiness.ICONS[readiness.NEEDS],
-                 readiness.ICONS[readiness.NO_INSTRUCTOR], "⚠︎", C.STATUSES["hold"]["icon"],
-                 C.STATUSES["draft"]["icon"]):
+                 readiness.ICONS[readiness.NO_INSTRUCTOR], "⚠︎", readiness.ICONS[readiness.UNKNOWN],
+                 C.STATUSES["hold"]["icon"], C.STATUSES["draft"]["icon"]):
         assert mark in out
     items = help.key_items()
-    assert len(items) == 6 and all(word and meaning and mark for _, mark, word, meaning in items)
+    assert len(items) == 7 and all(word and meaning and mark for _, mark, word, meaning in items)
+    # Worst first, as the pictures rank them (Home's marks are explained here, never on the page: Wave 23).
+    assert [w for _, _, w, _ in items][:5] == [words[readiness.NO_INSTRUCTOR], words[readiness.NEEDS], "Conflict",
+                                               words[readiness.UNKNOWN], words[readiness.READY]]
     assert "aria-hidden='true'" in out  # the mark is decoration: the word says it
 
 
@@ -86,10 +89,10 @@ def test_the_menu_groups_are_tasks():
     assert ui.MENU_GROUPS == ("Today", "Fix", "Plan", "People")
     used = set()
     for role, sections in ui.MENUS.items():
-        names = [name for name, _ in sections]
+        names = [name for name, _ in sections if name]  # Find leads a planner's menu, in no group (Wave 23)
         assert set(names) <= set(ui.MENU_GROUPS), role
         assert names == sorted(names, key=ui.MENU_GROUPS.index), role  # always in the same order
-        assert names[0] == "Today" and sections[0][1][0] == "home", role
+        assert names[0] == "Today" and dict(sections)["Today"][0] == "home", role
         used |= set(names)
     assert used == set(ui.MENU_GROUPS)
 

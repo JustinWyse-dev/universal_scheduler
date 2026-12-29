@@ -355,7 +355,7 @@ def _texts(at, *classes: str) -> list[str]:
 def test_home_and_conflicts_never_split_a_time_a_date_or_a_name(monkeypatch):
     at = run_page(monkeypatch, "home", PM)
     assert errors(at) == []
-    texts = _texts(at, "rb-ff", "rb-rail-head", "rb-showing")  # Needs you today, its heading, Showing (Wave 23)
+    texts = _texts(at, "rb-ff", "rb-rail-head")  # Needs you today and its heading (Wave 23)
     assert texts and [t for t in texts if SPLIT.search(t)] == []
     [meta] = [str(m.value) for m in at.markdown if "rb-meta-text" in str(m.value)]
     assert re.search(rf"covers \w{{3}}{NB}\d+{NB}– \w{{3}}{NB}\d+,{NB}\d{{4}}", meta)  # the header's dates

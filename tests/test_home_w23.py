@@ -337,3 +337,10 @@ def test_i_the_layout_check_measures_homes_first_screen_at_1366x768():
     assert f"Home's first screen at {lc.FIRST_SIZE}" in text
     assert f"{over:>4} px  manager home (the picture)" in text
     assert f"{lc.FIRST_FAILS['board'] + 1:>4} px  manager home (the ski board)" in text
+    # Equestrian's Home is a board (its Day sheet under Needs you today's two lines): held to the board's numbers.
+    for top, kinds in ((lc.FIRST_FAILS["board"], []), (lc.FIRST_FAILS["board"] + 1, ["first"])):
+        res = lc.Run(None, opts, [], None, []).visit(
+            Page({"picture": top, "board": None}),
+            lc.Load("manager", "home", lc.FIRST_SIZE, "default", {"programs": "equestrian"}),
+            "http://127.0.0.1:9730/", "default", None, {"ms": 10}, 0)
+        assert [f["kind"] for f in res["findings"]] == kinds and res["first_screen"]["which"] == "board"

@@ -805,8 +805,8 @@ def test_each_booking_shows_once_on_home_calendar_open_needs_and_program_schedul
     from roundup.views import center_home
     pictured: dict[str, list] = {}
     real_picture = center_home.by_program
-    monkeypatch.setattr(center_home, "by_program", lambda ctx, d, shown: (
-        pictured.update(ids=list(shown["event_id"])), real_picture(ctx, d, shown))[1])
+    monkeypatch.setattr(center_home, "by_program", lambda ctx, d, shown, *rest: (
+        pictured.update(ids=list(shown["event_id"])), real_picture(ctx, d, shown, *rest))[1])
     at = run_page(monkeypatch, "home", "Leadership", {"day": day.isoformat()})
     assert errors(at) == []
     assert not [h for h in hidden if h in drawn(at)]

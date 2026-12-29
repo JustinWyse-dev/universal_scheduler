@@ -331,17 +331,18 @@ def state_words(p: dict) -> str:
 
 
 def hours_words(ctx: ui.Context, c: dict) -> str:
-    """'24 of 40 h this week' ('24 h this week' with no limit), 'in the week of Mon Dec 28' when the booking isn't
+    """'24 of 40 h this week' ('24¾ h this week' with no limit), 'in the week of Mon Dec 28' when the booking isn't
     this week (as Fix first's and the Team day's bars, team_day.week_when, say it); "" without hours."""
     if c.get("hours") is None:
         return ""
-    h = round(float(c["hours"] or 0.0), 1)
+    from .. import myday
+    h = myday._quarters(float(c["hours"] or 0.0))  # to the quarter, never a decimal, as the Team day's bars say it
     monday = c.get("week_of")
     when = "this week"
     if monday is not None and rules.week_start(_today(ctx)) != monday:
         when = f"in the week of {monday:%a %b} {monday.day}"
     limit = c.get("limit")
-    return f"{h:g} of {float(limit):g} h {when}" if limit else f"{h:g} h {when}"
+    return f"{h} of {myday._quarters(float(limit))} h {when}" if limit else f"{h} h {when}"
 
 
 def _person(ctx: ui.Context, ev: dict, need: dict, p: dict, limits: dict) -> dict:

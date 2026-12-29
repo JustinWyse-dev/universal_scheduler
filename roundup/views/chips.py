@@ -46,11 +46,6 @@ LOOK = {"no_instructor": ("no_instructor", "border", "solid"), "need_people": ("
 KEY_LINE = " · ".join(part.replace(" ", ui.NBSP) for part in (
     "✕ needs an instructor", "! needs people", "\u26a0\ufe0e conflict", "? staffing unknown", "✓ ready"))
 BOX = "rb_hold_home_chips"
-EMPTY = "Nothing on this day matches the chips picked."
-# The timeline's place when the chips' pick leaves only all-day entries on it (drawn above it): cp3a #42, Leadership's
-# Whole center opened on its problems at night, a conflict on an all-day hold picked, and the picture said "Nothing
-# with a start and end time on the calendars that are switched on" under a scoreboard of 11 lessons.
-TIMED_EMPTY = "Nothing with a start and end time matches the chips picked."
 # About how wide a chip row is, in rem (rem follows the text size setting, as the chips do): each character, a chip's
 # padding and border, the gap after it, and a quiet button (Only problems, Show all) with its icon.
 ROW_REM = {"char": .55, "chip": 2.0, "gap": .5, "button": 9.0}
@@ -338,12 +333,3 @@ def line(ctx: ui.Context, row: dict, *, day: date, today: date, key: str = "home
     st.html(css(key, kinds if filter else [], phone=phone, opens=opens,
                 zeros_past=row_rem(words_on, buttons) if zeros else 0.0))
     return ids_for(row, st.session_state.get(pick), pictured) if filter else None
-
-
-def nothing_matches(key: str = "home_chips", words: str = EMPTY) -> None:
-    """The picture's place when the chips picked leave nothing on the day (`words`: TIMED_EMPTY when only all-day
-    entries are left): says so, and how to widen it (Show all)."""
-    from .. import icons
-    st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>{words}</span></div>", unsafe_allow_html=True)
-    st.button("Show all", key=f"{key}_all_empty", type="tertiary", on_click=_show_all, args=(key,),
-              icon=":material/close:")

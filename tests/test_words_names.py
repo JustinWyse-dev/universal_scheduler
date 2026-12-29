@@ -201,7 +201,7 @@ def test_details_heading_names_the_program_in_words(monkeypatch, sample_snapshot
     assert not any(h.startswith(f"{ev['program_code']} - ") for h in heads), heads
 
 
-# L1 e. A bar too narrow for words shows its marks, never a code; Home's List names programs and marks a change
+# L1 e. A bar too narrow for words shows its color, never a code; Home's List names programs and marks a change
 def test_a_timeline_bar_never_falls_back_to_a_code():
     from roundup import ui
     lesson = ui._single("rec", _rec(title="AR - Morning Group", start="2026-12-16 09:00", end="2026-12-16 10:00",
@@ -215,9 +215,8 @@ def test_a_timeline_bar_never_falls_back_to_a_code():
     inside, after = ui.label_steps(van)
     assert van["short"] == "Bus 05 9:00" and van["tip_what"] == "Bus 05 · Sample School pickup"
     assert not any(t == "B05" or t.startswith("B05 ") for t in inside + after), inside + after
-    # Marks only: a bar too narrow for any words says its status by its marks; never "AR".
-    tiny = {**lesson, "tiny": "✓"}
-    assert ui.label_steps(tiny)[0][-1] == "✓"
+    # Too narrow for any words: its color and outline, never a mark alone and never "AR" (Wave 23).
+    assert ui.label_steps(lesson)[0][-1] == "Archery"
 
 
 def test_homes_list_names_programs_in_words_and_marks_a_change_first(monkeypatch):

@@ -3279,8 +3279,9 @@ def footer() -> None:
     if names:
         st.markdown(f'<div id="rb-btn-names" hidden data-names="{html.escape(json.dumps(names))}"></div>',
                     unsafe_allow_html=True)
-    st.markdown(f'<div class="rb-footer">{html.escape(C.ORG_NAME)} · {html.escape(C.FOOTER_LINE)}<br>'
-                f'{html.escape(C.APP_NAME)} never changes Outlook, Salesforce, GoMeddo, HandsOn Connect or Metabase: changes go back as files a person checks and uploads.</div>',
+    # The organization's one line. What Roundup never changes is said in Help and About the data
+    # (help.NEVER_CHANGES_LINE), never under every page (Wave 23: the page doesn't explain itself).
+    st.markdown(f'<div class="rb-footer">{html.escape(C.ORG_NAME)} · {html.escape(C.FOOTER_LINE)}</div>',
                 unsafe_allow_html=True)
 
 
@@ -4913,25 +4914,6 @@ def calendar_list(events: pd.DataFrame, title: str = "My calendars", columns: in
     return set(on)
 
 
-def _pills_changed(key: str, keys: tuple[str, ...]) -> None:
-    """A click on the pills: change only the calendars shown as pills, keep every other choice."""
-    picked = set(st.session_state.get(key) or [])
-    _set_cals((cal_on() - set(keys)) | picked)
-
-
-def calendar_picker_compact(events: pd.DataFrame, key: str) -> set[str]:
-    """The same choice as a row of pills (for pages without a left rail).
-
-    The pills start from the shared choice on every run and only a click changes it, so a calendar
-    that isn't a pill today (nothing on it this day) is never switched off by moving to another day."""
-    counts = calendar_counts(events)
-    keys = [k for k in C.CALENDARS if counts.get(k)]
-    st.session_state[key] = [k for k in keys if k in cal_on()]
-    st.pills("Calendars", keys, selection_mode="multi", key=key, on_change=_pills_changed, args=(key, tuple(keys)),
-             format_func=lambda k: f"{calendars.label(k)} · {counts.get(k, 0)}", label_visibility="collapsed")
-    return {k for k in keys if k in cal_on()} | (cal_on() - set(keys))
-
-
 # ---------------------------------------------------------------------------
 # Event pop-up (one dialog for every page)
 # ---------------------------------------------------------------------------
@@ -5305,10 +5287,11 @@ def _single(cal: str, ev: dict, ctx: Context | None) -> dict:
     program = readiness.program_name(ev.get("program_code"))
     start = pd.Timestamp(ev['s']).strftime('%I:%M').lstrip('0')
     # What it is called where its title doesn't fit: its program ("Archery"); with no program, what the named title
-    # leads with ("Bus 05" for "B05 - …", "Manager on duty" for "MOD: …"), else the title's first word that names
-    # something ("Orientation"). Never a code: a program code Roundup doesn't know names nothing.
+    # leads with ("Bus 05" for "B05 - …", "Manager on duty" for "MOD: …"), else the named title itself when it is two
+    # words ("Winter Club" for "PC ALL - Winter Club") or its first word that names something ("Orientation"). Never a
+    # code: a program code Roundup doesn't know names nothing, and the named title has none (words.no_code).
     lead = named.split(" · ", 1)[0] if " · " in named else ""
-    called = program or lead or ("" if str(ev.get("program_code") or "").strip() else _code(ev))
+    called = program or lead or ("" if str(ev.get("program_code") or "").strip() else _called(named))
     short = f"{called} {start}" if called else ""
     # The title without the initials the masking left in it ("Snowboard lesson" for "Snowboard lesson · N.W."), as
     # the Calendar's boxes call it: still says what it is where the initials don't fit. Only where it says more
@@ -5403,6 +5386,16 @@ def text_px(text: str, size: float = 12, readable: bool = False) -> int:
 _FILLER = {"sample", "the", "a", "an"}  # words that name nothing on their own ("Sample Climbing Night" is "Climbing")
 
 
+def _called(named: str) -> str:
+    """What a bar with no program is called where its title doesn't fit, from its named title (no code Roundup doesn't
+    know left in it): the title itself when it is two words or fewer ("Winter Club"), else its first word that names
+    something ("Orientation" for "Orientation for new staff", "Climbing Night" for "Sample Climbing Night"), whole."""
+    words = str(named or "").replace(" - ", " ").split()
+    while len(words) > 1 and words[0].lower() in _FILLER:
+        words = words[1:]
+    return " ".join(words) if len(words) <= 2 else (words[0] if words else "")
+
+
 def _code(ev: dict) -> str:
     """What a short bar is called: its program code, or its title's first word that names something ("IC",
     "Private", "Climbing" for "Sample Climbing Night", never "Sample"), whole: "Orientation", never cut to
@@ -5447,7 +5440,10 @@ def allday_chips(all_day: pd.DataFrame, group_over: int = 2) -> list[dict]:
             continue
         for e in mine:
             status = "" if e["status"] == "confirmed" else status_text(e["status"]) + " · "
-            chips.append({"cal": cal, "text": f"{status}{e['title']}", "tip": calendars.label(cal),
+            title = str(e["title"])
+            if e["status"] == "estimate" and title.endswith(" (estimate)"):  # "≈ Estimate · …" says it once
+                title = title[:-len(" (estimate)")]
+            chips.append({"cal": cal, "text": f"{status}{title}", "tip": calendars.label(cal),
                           "ids": [e["event_id"]], "status": e["status"]})
     return chips
 
@@ -5485,9 +5481,10 @@ def allday_words(all_day: pd.DataFrame) -> str:
 def _allday_strip(all_day: pd.DataFrame, page: str = "", day: date | None = None,
                   ctx: Context | None = None, events: pd.DataFrame | None = None) -> None:
     """One quiet line on top of a day's picture: the weeks the day sits in (banners, from `events`) and its all-day
-    bookings counted ("This week: Winter Internship Week 2 · All day: 2 estimates, 1 hold"), then Show, which lists
-    each in place (a pop-over), every one opening Details (a calendar's night of lodge rooms as one counted item,
-    opening the list). Nothing on the day is a dead end, and the picture keeps its room."""
+    bookings counted ("Running this week: Winter Internship Week 2 · All day: 2 estimates, 1 hold"; "This week" names
+    only Home's seven-day list), then Show, which lists each in place (a pop-over), every one opening Details (a
+    calendar's night of lodge rooms as one counted item, opening the list). Nothing on the day is a dead end, and the
+    picture keeps its room."""
     banners = banners_on(events, day) if events is not None and day is not None and not events.empty else None
     rows = [] if banners is None or banners.empty else banners.to_dict("records")
     chips = allday_chips(all_day) if all_day is not None else []
@@ -5495,7 +5492,7 @@ def _allday_strip(all_day: pd.DataFrame, page: str = "", day: date | None = None
         return
     bits = []
     if rows:
-        bits.append(f"<span class='rb-allday-label'>This week:</span> "
+        bits.append(f"<span class='rb-allday-label'>Running this week:</span> "
                     + html.escape(", ".join(keep_together(str(e["title"])) for e in rows)))
     if chips:
         bits.append(f"<span class='rb-allday-label'>All day:</span> {html.escape(keep_counts(allday_words(all_day)))}")
@@ -5540,8 +5537,8 @@ def _said_key(page: str, day) -> str:
 
 
 def banner_line(events: pd.DataFrame, day: date, page: str = "", *, all_day=True, ctx: Context | None = None) -> None:
-    """The one quiet all-day line on top of a picture (_allday_strip): the weeks this day sits in ("This week: Winter
-    Internship Week 2") and the day's all-day bookings in `events` counted ("All day: 2 estimates, 1 hold"), then
+    """The one quiet all-day line on top of a picture (_allday_strip): the weeks this day sits in ("Running this week:
+    Winter Internship Week 2") and the day's all-day bookings in `events` counted ("All day: 2 estimates, 1 hold"), then
     Show. `all_day`: True finds them in `events`; a frame gives them; False leaves them out. Drawn once per page and
     day in a run: ui.day_timeline, drawn under it, doesn't draw a second line."""
     if all_day is True:
@@ -5587,14 +5584,23 @@ def now_row_at(entries: list[dict], now) -> int | None:
     return at
 
 
-def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str) -> None:
+def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str, *, program: str = "",
+             all_day: bool = True) -> None:
     """The day as a list of buttons, one per event or block (phones, and "Show schedules as: Lists").
 
-    Each says its time and calendar in words, so nothing depends on color, and opens the details."""
+    Each says its time and calendar in words, so nothing depends on color, and opens the details. `program`: the one
+    program the page shows (its h1 names it), left off the rows on its own calendar; `all_day=False` leaves the all-day
+    rows to the one quiet line above the list (banner_line)."""
     entries = day_list_entries(events, day, ctx)
+    if not all_day:
+        entries = [e for e in entries if e["when"] != "All day"]
     if not entries:
         st.info("Nothing on the calendars that are switched on.")
         return
+    def cal_part(cal: str) -> str:
+        said = calendars.label(cal)
+        return "" if program and said == program else f"{_md(said)} · "
+
     # On today, a "Now, 10:43 AM" row sits where now is (Utah's clock, in sample mode too); never on another day.
     now = todo_now(ctx, day)
     at = now_row_at(entries, now)
@@ -5610,10 +5616,10 @@ def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str) -> None:
             ev1 = ctx.by_id[e["ids"][0]]
             text = card_text(ev1, ctx, names=True, named=True)
             changed = f"{CHANGED_LABEL} · " if change_lines(ctx, ev1) else ""
-            label = f"{changed}**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(text)}"
+            label = f"{changed}**{_md(e['when'])}** · {cal_part(e['cal'])}{booking}{_md(text)}"
         else:
             # A counted block says its worst problem and how many have it already (_cluster_words).
-            label = (f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(e['what'])}"
+            label = (f"**{_md(e['when'])}** · {cal_part(e['cal'])}{booking}{_md(e['what'])}"
                      + (" · \u26a0\ufe0e Conflict" if conflict else ""))
         heading = f"{calendars.label(e['cal'])} · {e['what']} · {e['when']}"
         st.button(label, key=f"evb-{e['cal']}-{card_flag(e['status'])}-{status_flag(worst, conflict)}-"
@@ -5643,6 +5649,7 @@ def _now_row(now) -> None:
 # for none of its labels names itself just after its end instead, LABEL_GAP clear of it, when the empty time up
 # to the next bar on its row (or the "Now" line) holds the words, again LABEL_END short of that.
 LABEL_IN, LABEL_END, LABEL_GAP = 9, 10, 6
+PIN_PX, PIN_GAP = 16, 4  # a Needs you today number on a bar (day_timeline's `pins`): its width, then the gap after it
 
 
 def label_steps(it: dict) -> tuple[list[str], list[str]]:
@@ -5690,10 +5697,12 @@ def next_start(items: list[dict], it: dict, end, now=None) -> pd.Timestamp:
 
 
 def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_lanes: int = 3,
-                 height_step: int = 30, empty=None) -> None:
+                 height_step: int = 30, empty=None, pins: dict | None = None) -> None:
     """The day at a glance: a row per calendar, bars in calendar colors, click a bar for details. `empty`: what to
     draw in place of the chart when nothing on it has a start and end time (Home's chips picked: they say so, with
-    Show all, never "the calendars that are switched on")."""
+    Show all, never "the calendars that are switched on"). `pins` ({event id: n}, Needs you today's numbers): a small
+    navy number at the start of the bar that holds that booking (the smallest when a block holds several), its words
+    after it, as the Team day's bars have them; a bar too narrow for it shows none."""
     import altair as alt
 
     items, all_day = timeline_items(events, day, ctx, max_lanes)
@@ -5721,10 +5730,12 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     steps = [label_steps(it) for it in items]
     n_in = max(len(inside) for inside, _ in steps)
     n_after = max(len(after) for _, after in steps)
+    pins = {str(k): int(v) for k, v in (pins or {}).items() if v}
     rows, lookup = [], {}
     for n, (it, (inside, after)) in enumerate(zip(items, steps)):
         key = f"b{n}"
         lookup[key] = it
+        pin = min((pins[str(i)] for i in it["ids"] if str(i) in pins), default=0)
         row = f"{order.get(it['cal'], 99):02d}|{calendars.label(it['cal'])}|{it['lane']}"
         # Every label it may show and how wide each is (text_px, on the generous side), for the chart to pick from.
         texts = {**{f"t{i}": t for i, t in enumerate(_padded(inside, n_in))},
@@ -5737,7 +5748,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
                      "n": next_start(items, it, hi, pd.Timestamp(now) if now_shown else None).isoformat(),
                      **texts, **{f"w{f}": text_px(t, font_px, readable) for f, t in texts.items()},
                      "wmin": min(text_px(t, font_px, readable) for t in inside) if inside else 0,
-                     "dash": _DASH.get(it["status"], "solid"),
+                     "dash": _DASH.get(it["status"], "solid"), "pin": str(pin) if pin else "", "pinned": bool(pin),
                      "What": it.get("tip_what") or it["tip_title"], "When": it["tip_when"],
                      "More": it["tip_more"] or " ", "Calendar": calendars.label(it["cal"])})
     df = pd.DataFrame(rows)
@@ -5783,14 +5794,20 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     room = f"(scale('x', toDate(datum.e)) - scale('x', toDate(datum.s)) - {LABEL_IN + LABEL_END})"
     room_after = f"(scale('x', toDate(datum.n)) - scale('x', toDate(datum.e)) - {LABEL_GAP + LABEL_END})"
     look = {"align": "left", "baseline": "middle", "fontSize": font_px, "cursor": "pointer"}
+    pinned = bool(df["pinned"].any())
+    pin_d = round(PIN_PX * k)        # a pin's width; its words start PIN_GAP after it
+    pin_room = pin_d + PIN_GAP
+    # On a bar with a pin its words start after the pin and have that much less room (each bar its own, in Vega).
+    room_in = f"({room} - (datum.pinned ? {pin_room} : 0))" if pinned else room
     labels = alt.Chart(df).mark_text(  # inside its bar: white on a red bar, else the page's ink
-        dx=LABEL_IN, text=alt.ExprRef(fit_expr(room, n_in, "t", "wt")),
-        limit=alt.ExprRef(f"max(1, {room} + {LABEL_END - 2})"), **look,
+        dx=alt.ExprRef(f"datum.pinned ? {LABEL_IN + pin_room} : {LABEL_IN}") if pinned else LABEL_IN,
+        text=alt.ExprRef(fit_expr(room_in, n_in, "t", "wt")),
+        limit=alt.ExprRef(f"max(1, {room_in} + {LABEL_END - 2})"), **look,
     ).encode(x="s:T", y=alt.Y("row:N", sort=row_order), color=alt.Color("inkc:N", scale=None, legend=None),
              tooltip=tooltip)
     after = alt.Chart(df).mark_text(
         dx=LABEL_GAP, limit=alt.ExprRef(f"max(1, {room_after} + {LABEL_END - 2})"), color=text_color, **look,
-        text=alt.ExprRef(f"{room} >= datum.wmin ? '' : {fit_expr(room_after, n_after, 'a', 'wa')}"),
+        text=alt.ExprRef(f"{room_in} >= datum.wmin ? '' : {fit_expr(room_after, n_after, 'a', 'wa')}"),
     ).encode(x="e:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip)
     layers = [bars, accent]
     if df["conflict"].any():
@@ -5805,6 +5822,17 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
         now_df = pd.DataFrame({"t": [pd.Timestamp(now).isoformat()], "tag": [f"Now {rules.fmt_time(now)}"]})
         layers.append(alt.Chart(now_df).mark_rule(color=pal()["heading"], strokeWidth=2).encode(
             x="t:T", tooltip=[alt.Tooltip("tag:N", title=" ")]))
+    if pinned:  # a navy disc with its number, LABEL_IN - 2 into the bar, on a bar wide enough to hold it
+        fits = f"(scale('x', toDate(datum.e)) - scale('x', toDate(datum.s))) >= {LABEL_IN - 2 + pin_d + LABEL_END}"
+        centre = LABEL_IN - 2 + pin_d / 2
+        layers.append(alt.Chart(df).transform_filter("datum.pinned").mark_circle(
+            xOffset=centre, opacity=1, color=pal()["heading"], cursor="pointer",
+            size=alt.ExprRef(f"{fits} ? {round(3.1416 * (pin_d / 2) ** 2)} : 0"),
+        ).encode(x="s:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip))
+        layers.append(alt.Chart(df).transform_filter("datum.pinned").mark_text(
+            dx=centre, align="center", baseline="middle", fontSize=round(11 * k), fontWeight="bold",
+            color=pal()["card"], cursor="pointer", text=alt.ExprRef(f"{fits} ? datum.pin : ''"),
+        ).encode(x="s:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip))
     layers += [labels, after]
     chart = style_chart(alt.layer(*layers).properties(height=alt.Step(height_step))).configure_view(stroke=None)
     counts = calendar_counts(pd.DataFrame({"cals": [[it["cal"]] for it in items]}))

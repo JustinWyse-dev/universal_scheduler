@@ -97,7 +97,8 @@ def _admin_words(ctx: ui.Context) -> bool:
 
 def render(ctx: ui.Context) -> None:
     page_help.title(PAGE, "About the data")
-    st.caption("Where the schedule comes from, when it was last refreshed, and anything the app couldn't read.")
+    st.caption("Where the schedule comes from, when it was last refreshed, and anything the app couldn't read. "
+               + page_help.NEVER_CHANGES_LINE)
     snap = ctx.snap
     ev = snap.events
     # Numbers only in the tiles (a word like "Sample data" ran out of room there); the mode is said in words below.

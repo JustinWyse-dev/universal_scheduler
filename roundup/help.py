@@ -40,27 +40,35 @@ class Help:
     question: str = ""      # the page's title as a question, when that reads better (the answer goes under it)
 
 
+# What Roundup never changes: said here and in About the data, never under every page (Wave 23).
+NEVER_CHANGES_LINE = ("Roundup never changes Outlook, Salesforce, GoMeddo, HandsOn Connect or Metabase: changes go back "
+                      "as files a person checks and uploads.")
+
 HELP: dict[str, Help] = {
     "home": Help(
-        "What needs you today, and who is where. Program managers and Leadership see the day as one picture: Whole "
-        "center, a row per program, or the program picked under Showing, whose Team day has a lane per person with "
-        "the Open row on top (Ski & Snowboard shows its ski board, Equestrian its Day sheet). On the picture, ✕ "
-        "means no instructor, ! needs people, ⚠︎ a conflict, ? staffing unknown and ✓ ready. Lodge & operations "
-        "opens on its rooms and vehicles, Group reservations on its groups and the volunteer team on the urgent "
-        "spots to offer. Staff open on what they're on now and next; volunteers on the spots the volunteer team "
-        "asks them to pick up, or on their shift that day. Ski & Snowboard staff can switch Home to Front desk: the "
-        "whole day's ski board, where they check instructors and participants in.",
-        ("Needs you today lists at most three things that are yours to fix today, each with its fix right there "
-         "(Assign and publish puts the best fit on it, Other options picks someone else), then how many more. "
-         "Waiting for your yes counts the time off, availability and drafts waiting for you, and Review opens them.",
-         "Pick another day with the arrows, the calendar beside the title or This week. A booking on the picture "
-         "opens its details, and a name on the Team day opens that person's day.",
+        "What needs you today, and who is where. Program managers and Leadership see the day as one picture of what "
+        "Showing picks: Whole center, a row per program, or one program, whose Team day has a lane per person under "
+        "the Open row of what nobody covers yet (Ski & Snowboard shows its ski board, Equestrian its Day sheet). "
+        "Lodge & operations opens on its rooms and vehicles, Group reservations on its groups and the volunteer team "
+        "on the urgent spots to offer. Staff open on what they're on now and next; volunteers on the spots the "
+        "volunteer team asks them to pick up, or on their shift that day. Ski & Snowboard staff can switch Home to "
+        "Front desk: the whole day's ski board, where they check instructors and participants in.",
+        ("Needs you today lists at most three things that are yours to fix, numbered as on the picture, each with its "
+         "fix right there: Assign and publish puts the best fit on it, Other options picks someone else, and Decide "
+         "opens a conflict with its ways to fix it. Then how many more, and Waiting for your yes: the time off, "
+         "availability and drafts waiting for you, which Review opens.",
+         "Pick another day with ‹ Today ›, the calendar beside the title or This week. A bar on the picture opens its "
+         "booking; one too narrow for words shows its color and outline only, so point at it for its words. A name "
+         "on the Team day opens that person's schedule. Start with, in the side menu under View as, picks what "
+         "Roundup opens on in this browser: the whole center today, one program today, this week's calendar or "
+         "decisions waiting. A link you open still goes where it points, and Home in the menu always opens Home.",
          "Staff: Confirm the day confirms everything you're on that day, and Can't make it sits on each booking; a "
          "booking on your time off asks nothing, as your program manager finds cover. Volunteers: your next shift "
          "comes first, with Confirm, then the spots the volunteer team offers you."),
-        "The shared Outlook calendars, the program sheets and Salesforce, as of the time in the header, plus "
-        "changes made in Roundup. Changed since you looked lists Roundup's own changes since this browser last "
-        "opened Home."),
+        "The shared Outlook calendars, the program sheets and Salesforce, as of Data as of in the top bar (point at "
+        "it to see the dates Roundup has loaded and where a sheet ends), plus changes made in Roundup. Changed since "
+        "you looked lists Roundup's own changes since this browser last opened Home. "
+        f"{NEVER_CHANGES_LINE}"),
     "find": Help(
         "A person, a group, a horse, a room, a vehicle or a day, and when each is next.",
         ("Type a name, a group, a horse, a room or vehicle, or a day.",
@@ -216,14 +224,16 @@ def key_items() -> list[tuple[str, str, str, str]]:
     """(CSS class, icon, word, what it means) for each mark the schedules use."""
     w, i = readiness.WORDS, readiness.ICONS
     hold, draft = C.STATUSES["hold"], C.STATUSES["draft"]
-    return [
-        (f"rb-st rb-st-{readiness.READY}", i[readiness.READY], w[readiness.READY],
-         "An instructor is on it and nothing is missing."),
-        (f"rb-st rb-st-{readiness.NEEDS}", i[readiness.NEEDS], w[readiness.NEEDS],
-         "Still short of volunteers, staff or a horse."),
+    return [  # worst first, as the pictures rank them
         (f"rb-st rb-st-{readiness.NO_INSTRUCTOR}", i[readiness.NO_INSTRUCTOR], w[readiness.NO_INSTRUCTOR],
          "Nobody to teach it yet. Fix these first."),
+        (f"rb-st rb-st-{readiness.NEEDS}", i[readiness.NEEDS], w[readiness.NEEDS],
+         "Still short of volunteers, staff or a horse."),
         ("rb-st rb-st-conflict", CONFLICT_MARK, "Conflict", "Breaks a scheduling rule. Conflicts says how to fix it."),
+        (f"rb-st rb-st-{readiness.UNKNOWN}", i[readiness.UNKNOWN], w[readiness.UNKNOWN],
+         "The schedule doesn't say who is on it yet."),
+        (f"rb-st rb-st-{readiness.READY}", i[readiness.READY], w[readiness.READY],
+         "An instructor is on it and nothing is missing."),
         ("rb-status rb-status-hold", hold["icon"], hold["label"], "Pencilled in, not confirmed yet."),
         ("rb-status rb-status-draft", draft["icon"], draft["label"],
          "A plan in Roundup that isn't published yet. Only the people who plan see it."),
@@ -322,11 +332,12 @@ def title_words(text: str) -> str:
     return text
 
 
-def title_row(key: str):
+def title_row(key: str, gap: str = "small"):
     """The title's container in a page's toolbar row: the title and Help side by side, never wrapping (on a
-    phone the title takes its own line above the toolbar's buttons and wraps there, beside Help)."""
+    phone the title takes its own line above the toolbar's buttons and wraps there, beside Help). `gap`: Home's is
+    "xsmall" on a phone, where its line holds two buttons beside the title."""
     return st.container(key=key, width="stretch", horizontal=True, wrap=False, vertical_alignment="center",
-                        gap="small")
+                        gap=gap)
 
 
 def _words(text: str) -> str:

@@ -571,14 +571,16 @@ def test_the_placeholder_check_finds_streamlit_s_own_words(monkeypatch):
 def test_no_page_shows_a_code_or_a_setting_name_for_any_role(monkeypatch, data_words):
     """Every page as every role: no program, department or resort code on its own, and no setting's name, file,
     folder or module (the administrator's box on About the data is the one place for those). And no picker shows
-    Streamlit's own "Choose options" or "Choose an option" (NOT_YET lists the pages that still do)."""
-    codes, settings, used = [], [], set()
+    Streamlit's own "Choose options" or "Choose an option" (NOT_YET lists the pages that still do). The same run checks
+    the frame's removed words (lead item L10, gone_from_frame): no menu link with a count, no marks key, no "▦"."""
+    codes, settings, used, frame = [], [], set(), []
     empty, waiting = [], {k for k in NOT_YET if k[1] == PLACEHOLDER}
     not_yet = {k for k in NOT_YET if k[0] in SCAN_PAGES and k[1] != PLACEHOLDER}
     for role in SCAN_ROLES:
         for page in SCAN_PAGES:
             at = run_page(monkeypatch, page, role)
             assert errors(at) == [], (page, role)
+            frame += [f"{page} as {role}: {x}" for x in gone_from_frame(at)]
             for label in placeholders(at):
                 if (page, PLACEHOLDER) in waiting:
                     used.add((page, PLACEHOLDER))
@@ -599,6 +601,7 @@ def test_no_page_shows_a_code_or_a_setting_name_for_any_role(monkeypatch, data_w
                     settings.append(f"{page} as {role}: {hit} in {text[:160]!r}")
     assert codes == []
     assert settings == []
+    assert frame == [], "the frame lost these in Wave 23"
     assert empty == [], "a picker shows Streamlit's own placeholder: give it words of its own"
     assert (not_yet | waiting | FOR_PLANNERS) - used == set(), "fixed: take these off NOT_YET"
 
@@ -609,9 +612,22 @@ def test_no_page_shows_a_code_or_a_setting_name_for_any_role(monkeypatch, data_w
 GONE_FROM_HOME = ("Programs today, worst first", "Show the day as", "Marks:", "Also waiting", "Only Leadership decides",
                   "All of To do")
 GONE_FROM_PLANNERS_HOME = ("Who's working",)  # a planner's Home (ui.role_plans); staff read "Working in …"
-# Still drawn, (page, words), until the package that owns it lands: ui.day_timeline's key line under Whole center's
-# day by program is ui.py's, the frame's to delete (its marks are in Home's help now).
-GONE_NOT_YET = {("home", "Marks:")}
+# Still drawn, (page, words), until the package that owns it lands (none left on Home: the frame took the marks key
+# under the day by program off with Wave 23; Help says what each mark means).
+GONE_NOT_YET: set[tuple[str, str]] = set()
+# The frame's own (Wave 23): the menu's counts, the marks key under a chart and "▦" on a counted bar, on any page.
+GONE_FROM_FRAME = ("Marks:", "\u25a6")
+MENU_COUNT = re.compile(r"\(\d+\)\s*$")
+
+
+def gone_from_frame(at) -> list[str]:
+    """What the frame took off in Wave 23 that a page still draws: a menu link that carries a count ("Conflicts (3)"),
+    the marks key or a "▦", outside a pop-over (Help's words may name a mark)."""
+    found = [f"menu link {label!r}" for label in (el.proto.label for el in at.sidebar.get("page_link"))
+             if MENU_COUNT.search(label)]
+    for text in dict.fromkeys(_words_outside_popovers(at)):
+        found += [f"{words!r} in {text[:120]!r}" for words in GONE_FROM_FRAME if words in text]
+    return found
 
 
 def _words_outside_popovers(at) -> list[str]:

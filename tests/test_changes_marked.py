@@ -253,7 +253,7 @@ def test_homes_timeline_label_leads_with_the_mark_and_its_hover_says_what():
 
 
 def test_a_counted_timeline_bar_carries_the_mark_of_a_changed_booking_in_it():
-    """A busy slot is one counted bar on Home's timeline ("▦ 6 lessons", a ski morning): a changed booking in it
+    """A busy slot is one counted bar on Home's timeline ("6 lessons", a ski morning): a changed booking in it
     puts the mark before its label and is counted in its hover text, so the mark isn't lost in the count."""
     db = fresh()
     plan(db)
@@ -264,11 +264,12 @@ def test_a_counted_timeline_bar_carries_the_mark_of_a_changed_booking_in_it():
         e["s"], e["e"] = pd.Timestamp("2026-12-17 09:00"), pd.Timestamp("2026-12-17 10:00")
         evs.append(e)
     bar = ui._cluster("rec", evs, ctx)
-    assert bar["label"].startswith(f"{ui.CHANGED_MARK} ▦ ") and bar["code"] == "▦ 2"
+    assert bar["label"].startswith(f"{ui.CHANGED_MARK} ") and bar["code"] == "2 bookings"  # words, never "▦ 2"
     assert bar["tip_more"] == "✎ 1 changed in Roundup · Click to list them"
     plain = ui._cluster("rec", [evs[1], {**evs[1], "event_id": "draft2"}], ctx)
-    assert plain["label"].startswith("▦ ") and plain["tip_more"] == "Click to list them"
-    assert ui._cluster("rec", evs)["label"].startswith("▦ ")  # no context: no marks at all
+    assert not plain["label"].startswith(ui.CHANGED_MARK) and plain["tip_more"] == "Click to list them"
+    bare = ui._cluster("rec", evs)["label"]  # no context: no marks at all
+    assert not bare.startswith(ui.CHANGED_MARK) and "▦" not in bare
 
 
 def test_a_lone_bar_between_merged_bars_keeps_the_mark_and_says_what_changed():

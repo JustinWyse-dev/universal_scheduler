@@ -259,7 +259,11 @@ def test_a_planners_people_menu_has_someones_schedule_and_no_someones_availabili
     from roundup import ui
     for role in (PM, LEAD, "Volunteer team"):
         sections, more = ui.menu_for(role)
-        people_pages = dict(sections)["People"]
+        if role == "Volunteer team":
+            people_pages = dict(sections)["People"]
+        else:  # Wave 23 pared these menus: Someone's schedule opens from every name, and from More pages
+            people_pages = more
+            assert "People" not in dict(sections), role
         assert "my" in people_pages and ui.menu_label("my", role) == "Someone's schedule", role
         assert "my-availability" not in people_pages and "my-availability" not in more, role
     for role in ("Lodge & operations", "Group reservations"):  # no People group: it stays under More pages

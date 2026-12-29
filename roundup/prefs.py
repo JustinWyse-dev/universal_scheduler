@@ -108,8 +108,7 @@ def desk_cookie_script(on: bool) -> str:
     return f"<script>{desk_cookie_js(on)}</script>"
 
 
-START_COOKIE = "rb_start"  # what a leader or a program manager opens on: START_VIEWS' keys, or "program:<key>"
-START_VIEWS = ("center", "program", "week", "decide")
+START_COOKIE = "rb_start"  # what a leader or a program manager opens on: "center", "week", "decide" or "program:<key>"
 START_SAVED = "_rb_start_saved"  # this session's pick (the cookie is read once, when the session starts)
 START_WRITE = "_rb_start_write"  # a pick still to save in the browser's cookie (ui writes the script)
 

@@ -42,7 +42,7 @@ fine); --no-targets leaves it out. The keyboard is checked once per page load on
 The first screen is measured on Home as a program manager and as Leadership opens it at 1366x768 with the default
 settings (Wave 23, lead item L11): where the day's picture starts (a ski board where its half days start), said in
 the summary every run and a "first" finding past FIRST_FAILS. The design's targets are FIRST_TARGETS (132 px, 230 on
-the ski board); the limits are what this build reaches, to come down as the frame and the ski board land.
+the ski and Equestrian boards); the limits are what this build reaches, to come down as the live ski board lands.
 
 Pages, roles, views and calendars come from the app's own code (app.make_pages, ui.ROLE_SLUGS, ui.menu_for,
 config.CALENDARS, calendar_view.VIEWS) and tabs from the page itself, so a new page, role or tab
@@ -107,14 +107,17 @@ WIDGET_TESTIDS = {"stPageLink", "stTab", "stButton", "stDownloadButton", "stLink
                   "stHeading", "stAlert", "stDataFrame", "stTable", "stFormSubmitButton"}
 # Home's first screen (Wave 23, lead item L11): at FIRST_SIZE, as Home opens with the default settings for a program
 # manager and Leadership, the top of the day's picture (Home's day box; on the ski board, its half days), in px from
-# the page's top. FIRST_TARGETS are the design's; a picture further down than FIRST_FAILS is a "first" finding. The
-# limits are what the build that added the measure reached, with 5 px to spare: 285 for the picture (Whole center, a
-# program's Team day; Equestrian's Day sheet 243) and 785 for the ski board, under the lines programs._ski_lines draws
-# over it. Bring them down as the frame (the header line) and the live ski board land.
+# the page's top. Equestrian's Home is a board too (its Day sheet at the full width, Needs you today in two lines above
+# it, as on the ski board), so it is held to the board's numbers. FIRST_TARGETS are the design's; a picture further
+# down than FIRST_FAILS is a "first" finding. The limits are what the lead's build reached (Dec 28, 2026), with room for
+# a day whose Needs you today has a row: the picture 226 (Whole center, its title in two lines beside Showing; a
+# program's Team day 212), the boards 327 (the ski board's half days, under the check-in bar) and 313 to 338
+# (Equestrian, a day with no lesson and one with). Bring them down as the live ski board lands (lead items L2, L3).
 FIRST_SIZE = "1366x768"
 FIRST_ROLES = ("manager", "leadership")
 FIRST_TARGETS = {"picture": 132, "board": 230}
-FIRST_FAILS = {"picture": 290, "board": 790}
+FIRST_FAILS = {"picture": 240, "board": 350}
+BOARD_PROGRAMS = ("ski", "equestrian")  # the ?programs= whose Home is a board (the "board" numbers)
 PAGE_TESTIDS = ["stApp", "stAppViewContainer", "stMain", "stMainBlockContainer", "stSidebar", "stSidebarContent",
                 "stSidebarUserContent", "stHeader", "stBottom", "stBottomBlockContainer", "stAppScrollToBottomContainer",
                 "stAppIframeResizerAnchor"]
@@ -2291,14 +2294,16 @@ class Run:
         got = page.first_screen()
         if not got:
             return []
-        which = "board" if got.get("board") is not None else "picture"
-        top = int(got[which])
+        which = ("board" if got.get("board") is not None or load.extra.get("programs") in BOARD_PROGRAMS
+                 else "picture")
+        top = int(got["board"] if got.get("board") is not None else got["picture"])
         res["first_screen"] = {"which": which, "top": top, "picture": got.get("picture"),
                                "query": urlencode(load.extra)}
         if top <= FIRST_FAILS[which]:
             return []
         box = got.get("box") or {"x": 0, "y": top, "w": 0, "h": 0}
-        words = "the ski board's half days" if which == "board" else "Home's picture"
+        words = ("the ski board's half days" if got.get("board") is not None else
+                 "Equestrian's Day sheet" if which == "board" else "Home's picture")
         return [{"kind": "first", "sev": SEVERITY["first"], "text": words, "key": "st-key-rb_hold_home_day",
                  "path": [], "cls": "", "tag": "div", "box": box, "ref": "first",
                  "rel": {"dx": 0, "dy": 0, "w": box["w"], "h": box["h"]},
@@ -2420,12 +2425,13 @@ def summary_text(doc: dict) -> str:
     if firsts:
         lines.append("")
         lines.append(f"Home's first screen at {FIRST_SIZE} (px down; the design's {FIRST_TARGETS['picture']}, "
-                     f"{FIRST_TARGETS['board']} on the ski board; fails past {FIRST_FAILS['picture']} and "
-                     f"{FIRST_FAILS['board']}):")
+                     f"{FIRST_TARGETS['board']} on the ski and Equestrian boards; fails past {FIRST_FAILS['picture']} "
+                     f"and {FIRST_FAILS['board']}):")
         for r in firsts:
             f = r["first_screen"]
+            board = "Equestrian's Day sheet" if "equestrian" in (f["query"] or "") else "the ski board"
             lines.append(f"  {f['top']:>4} px  {r['role']} home{('?' + f['query']) if f['query'] else ''} "
-                         f"({'the ski board' if f['which'] == 'board' else 'the picture'})")
+                         f"({board if f['which'] == 'board' else 'the picture'})")
     broken = [r for r in res if r.get("page_error")]
     if broken:
         lines.append("")

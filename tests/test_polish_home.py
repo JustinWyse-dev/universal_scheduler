@@ -385,12 +385,12 @@ def test_waiting_for_is_worked_out_once_per_context_and_time(monkeypatch):
 
 
 def test_a_managers_home_works_out_what_waits_once(monkeypatch):
-    """The menu's number, the approvals tile and the rail share one count; To do works out its own (with the
-    time, for drafts and shifts someone can't make)."""
+    """Home works out what waits for a yes once: its Waiting for your yes row, on Utah's clock (drafts from today
+    on, shifts someone can't make). The menu says no count since Wave 23 (docs/DECISIONS.md 82b), so nothing else
+    on the page asks again."""
     calls = []
     real = avail.waiting
     monkeypatch.setattr(avail, "waiting", lambda *a, **k: calls.append(k.get("now")) or real(*a, **k))
     at = run_page(monkeypatch, "home", PM)
     assert errors(at) == []
-    assert calls.count(None) == 1, calls
-    assert len(calls) <= 2, calls
+    assert len(calls) == 1 and calls[0] is not None, calls

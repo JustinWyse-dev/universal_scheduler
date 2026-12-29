@@ -4,12 +4,14 @@ decides).
 - needs_today: the day's problems that are this role's to fix (roundup/fixfirst.py), numbered as their pins on the
   day's picture are, then for Leadership the decisions only it makes that are due that day or overdue (lead_due over
   lead_hits); at most SHOWN (3) rows, each with its one fix right here: the best fit ("Best fit: Wren G. · Instructor ·
-  Level 3 · Already at work", fixes.best_add's one order), an hours bar for their week (team_day.hours_html), why, then
+  Level 3 · Already at work", fixes.best_add's one order), an hours bar for their week (team_day.hours_html), why and
+  a line for each check it would break ("ⓘ Outside their weekly hours", check_words: never the rule's message), then
   Assign and publish and Save as a draft (assign.save_buttons: Leadership's yes publishes at once; one that breaks a
   conflict saves as a draft only) and Other options (Fill this booking, fill.open_fill with back='': never "Back to To
-  do"). A conflict leads with what to do (fixfirst.headline), then "Decide by … · You decide" in navy, with Fix it
-  and Ways to fix it (Home's Conflicts pop-up on that hit); a Leadership decision has Decide (the same pop-up). A save
-  here settles the item in place: its done line where it was (SETTLED, in an rb_hold_ box) until the next save there.
+  do"). A conflict leads with what to do (fixfirst.headline), then "Decide by 1:00 PM today" in navy (due_words), with
+  one Decide (Home's Conflicts pop-up on that hit, whose pane holds its ways to fix it); a Leadership decision has the
+  same Decide. A save here settles the item in place: its done line where it was (SETTLED, in an rb_hold_ box) until
+  the next save there.
   Then "N more on Open needs" (or on Conflicts), and last, never counted, "Waiting for your yes: 1 time off · 3
   drafts" with one Review (Team availability's To approve; Assignments' Drafts when only drafts wait). The heading's
   number counts the needs only: "Needs you today (3)". With nothing: "✓ Nothing needs you today."
@@ -247,13 +249,11 @@ def _fit_block(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str, 
     f, new, person, instead, why = found
     name = ctx.staff_name(person["staff_id"])
     hours, limit = hours_of(ctx, person)
-    reason = why_words(ctx, person, limit, ev)
+    reason, under = check_words(new, why_words(ctx, person, limit, ev))
     st.markdown(f"<div class='rb-ff-card'><span class='rb-ff-fit rb-ff-best'>{_words(fit_words(ctx, person, ev))}</span>"
                 f"<span class='rb-ff-hours'>{team_day.hours_html(hours, limit, fixes._week_words(person))}</span>"
-                + (f"<span class='rb-ff-fit'>{_words(reason[:1].upper() + reason[1:])}</span>" if reason else "")
+                + "".join(f"<span class='rb-ff-fit'>{_words(line)}</span>" for line in [reason, *under] if line)
                 + "</div>", unsafe_allow_html=True)
-    if new is not None and not new.empty:
-        st.markdown(assign.problems_html(new, ""), unsafe_allow_html=True)
     asg = {"event_id": it.event_id, "kind": "staff", "value": person["staff_id"], "replaces": instead}
     what = name + (f" instead of {ui.name_or_someone(ctx, instead, short=False)}" if instead else "")
     title = ui.title_words(ev, ctx) or str(ev["title"])  # in words, as Your changes reads it back
@@ -264,6 +264,27 @@ def _fit_block(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str, 
         st.button("Other options", key=f"{k}-other", type="tertiary", icon=":material/more_horiz:",
                   on_click=_open_fill, args=(rail, at, day_iso, it.event_id, "staff", instead, why))
         ui.name_button(f"{k}-other", f"Other options: {it.head}")
+
+
+def check_words(new: pd.DataFrame | None, reason: str) -> tuple[str, list[str]]:
+    """(the best fit's why, capitalized; a line for each thing adding them would break): one short line each, its mark
+    and its rule's name ("ⓘ Outside their weekly hours", "⚠︎ Person double-booked"), never the rule's message and
+    advice (Fill this booking keeps those). A check the why already says marks the why with ⓘ, never said twice."""
+    reason = reason[:1].upper() + reason[1:] if reason else ""
+    under: list[str] = []
+    for v in ([] if new is None or new.empty else new.to_dict("records")):
+        name = str(v.get("rule") or "").replace("the person's", "their").strip().rstrip(".")
+        if not name:
+            continue
+        mark = "\u26a0\ufe0e" if v.get("severity") == "conflict" else "\u24d8"
+        if mark == "\u24d8" and reason and name.casefold() in reason.casefold():
+            if not reason.startswith(mark):
+                reason = f"{mark} {reason}"
+            continue
+        line = f"{mark} {name[:1].upper() + name[1:]}"
+        if line not in under:
+            under.append(line)
+    return reason, under
 
 
 def _ask(ctx: ui.Context, eid: str, spots: int, words: str, rail: str) -> None:
@@ -301,25 +322,29 @@ def _volunteers(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str)
 
 
 def due_words(ctx: ui.Context, hit: dict, today: date | None = None, now=None) -> str:
-    """When a conflict has to be decided, as Conflicts says it: 'Decide by Wed Dec 16, 12:15 PM', or 'Decide now
-    (due Wed Dec 16, 9:00 AM)' once that has passed."""
+    """When a conflict has to be decided, as Conflicts dates it: 'Decide by Wed Dec 16, 12:15 PM', or 'Decide now (due
+    Wed Dec 16, 9:00 AM)' once that has passed; today's said as today ('Decide by 1:00 PM today', 'Decide today',
+    'Decide now (due 9:00 AM today)'), never the date the title already says."""
     from . import conflicts
     today = today or ui.today(ctx)
     now = now or todo.now_for(ctx.snap.mode, ctx.default_day)
     try:
-        _, text, overdue = conflicts._due(hit, ctx, today, now)
+        d, text, overdue = conflicts._due(hit, ctx, today, now)
     except Exception:  # noqa: BLE001 - a hit the page can't date: no line rather than a broken rail
         return ""
+    if pd.Timestamp(d).date() == today:
+        timed = ", " in text
+        if not timed:
+            return "Decide today"
+        text = f"{rules.fmt_time(pd.Timestamp(d))} today"
     return f"Decide now (due {text})" if overdue else f"Decide by {text}"
 
 
 def _due_html(ctx: ui.Context, hit: dict) -> str:
-    """'Decide by Wed 12:15 PM · You decide' in navy (never orange): Fix first and Only Leadership decides list only
-    the hits that are this role's to decide."""
+    """'Decide by 12:15 PM today' in navy (never orange). The heading, Needs you today, already says it is this
+    role's to decide: never "You decide" after it."""
     when = due_words(ctx, hit)
-    # "You decide" stays on one line: a line never ends "· You" with "decide" alone under it.
-    return (f"<span class='rb-ff-due'>{_words(' · '.join(x for x in (when, f'You{ui.NBSP}decide') if x))}</span>"
-            if when else "")
+    return f"<span class='rb-ff-due'>{_words(when)}</span>" if when else ""
 
 
 def _actions(ctx: ui.Context, it: fixfirst.Item, day: date, program: str, k: str, rail: str, at: int = 0) -> None:
@@ -333,18 +358,11 @@ def _actions(ctx: ui.Context, it: fixfirst.Item, day: date, program: str, k: str
         if assigns:
             _fit_block(ctx, it, ev, k, rail, at, iso)
     elif it.kind == fixfirst.CONFLICT and it.hit is not None:
-        h = it.hit
-        kind = fixes.fix_kind(str(h.get("rule_id") or ""))
-        repl = fixes.replaces_of(h, ev, kind, ctx.snap.staff, ctx.snap.resources) if kind else ""
-        with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_ff_cacts_{k}"):
-            if assigns and kind and repl and ev.get("event_type") not in ("time off", rules.CLOSURE):
-                st.button("Fix it", key=f"{k}-fix", icon=":material/build:", on_click=_open_fill,
-                          args=(rail, at, iso, it.event_id, kind, repl, fixes.why_of(h, kind, repl, ctx.snap.staff),
-                                str(h.get("key") or "")))
-                ui.name_button(f"{k}-fix", f"Fix it: {it.head}")
-            st.button("Ways to fix it", key=f"{k}-ways", icon=":material/build:", type="tertiary",
-                      on_click=_open_conflicts, args=(iso, [str(h.get("key") or "")], program))
-            ui.name_button(f"{k}-ways", f"Ways to fix it: {it.head}")
+        # One button, Decide, as a decision only Leadership makes has: Home's Conflicts pop-up on this hit, whose pane
+        # holds its ways to fix it (each saved in place) and Fill it another way.
+        st.button("Decide", key=f"{k}-decide", type="secondary", icon=":material/open_in_new:",
+                  on_click=_open_conflicts, args=(iso, [str(it.hit.get("key") or "")], program))
+        ui.name_button(f"{k}-decide", f"Decide: {it.what}")
     elif it.kind == fixfirst.VOLUNTEERS:
         _volunteers(ctx, it, ev, k, rail)
     elif it.kind == fixfirst.HORSE and assigns:
@@ -434,8 +452,8 @@ WAITING_HEAD = "Waiting for your yes:"
 
 
 def waiting_found(ctx: ui.Context) -> dict:
-    """What waits for this role's yes (avail.waiting_for, the menu's one count), only the kinds it may say yes to:
-    approvals for a role that approves, drafts for one that publishes."""
+    """What waits for this role's yes (avail.waiting_for, the one count Team availability and Assignments show),
+    only the kinds it may say yes to: approvals for a role that approves, drafts for one that publishes."""
     if not (ctx.can("approve") or ctx.can("publish")):
         return {}
     found = dict(avail.waiting_for(ctx, todo.now_for(ctx.snap.mode, ctx.default_day)))
@@ -563,9 +581,12 @@ def _compact_fit(ctx: ui.Context, it: fixfirst.Item) -> tuple | None:
 
 
 def compact_words(ctx: ui.Context, it: fixfirst.Item, found: tuple | None = None) -> str:
-    """'No instructor · Best fit: Jo K.' (the best fit only where one is free)."""
-    best = f"Best fit: {ui.name_or_someone(ctx, found[2]['staff_id'])}" if found else ""
-    return " · ".join(x for x in (it.what, best) if x)
+    """'No instructor · Best fit: Jo K.' (the best fit only where one is free; the need's own full stop, which
+    fixfirst gives every need, left off before it, never "No instructor. · Best fit")."""
+    if not found:
+        return it.what
+    what = it.what[:-1] if it.what.endswith(".") else it.what
+    return f"{what} · Best fit: {ui.name_or_someone(ctx, found[2]['staff_id'])}"
 
 
 def needs_compact(ctx: ui.Context, day: date, items: list[fixfirst.Item], *, key: str = "home", program: str = "",

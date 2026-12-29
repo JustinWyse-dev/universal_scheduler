@@ -326,6 +326,22 @@ def test_a_bar_with_no_program_code_is_called_by_a_whole_word_never_one_cut_shor
     assert {"Orientation 9:00", "Orientation"} <= seen
 
 
+def test_a_bar_whose_title_starts_with_a_code_roundup_doesnt_know_is_never_called_by_it(monkeypatch):
+    """Research F1 / L3: "PC ALL - Winter Club" on the Camps row read "✓ PC" where its title didn't fit. Its short forms
+    come from the named title (words.no_code drops the code), so a narrow bar reads "Winter Club", never "PC"."""
+    assert ui._called("Winter Club") == "Winter Club" and ui._called("Orientation for new staff") == "Orientation"
+    assert ui._called("Sample Climbing Night") == "Climbing Night"
+    ctx = _ctx(_lesson("15:30", "17:00", event_id="wc", title="PC ALL - Winter Club", code="", event_type="camp",
+                       department="Camps", staff=["indy-talus"]))
+    spec = _draw(monkeypatch, ctx)
+    seen = set()
+    for width in range(160, 3000, 10):
+        for lab in (lab for b in _placed(spec, width) for lab in b["labels"]):
+            assert "PC" not in lab["text"].split(), (width, lab["text"])
+            seen.add(lab["text"])
+    assert any("Winter Club" in s for s in seen)
+
+
 def test_the_now_line_runs_under_the_words(monkeypatch):
     """The "Now" line crosses the bars under their labels: a word is drawn over it, never under it."""
     spec = _draw(monkeypatch, _ctx(_lesson("09:00", "11:45", event_id="les-1")), now="2026-12-09 10:30")

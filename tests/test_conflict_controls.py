@@ -265,19 +265,18 @@ def test_check_cards_say_check_or_confirm_never_move_a_lesson_that_should_stay()
     assert hit["severity"] == "conflict" and rules.headline(hit, df).startswith("Move one of")
 
 
-def test_the_conflicts_badge_counts_what_the_bottom_line_counts(monkeypatch):
+def test_the_bottom_line_counts_what_is_yours_and_the_menu_has_no_count(monkeypatch):
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
     assert errors(at) == []
-    # The bottom line's first number is what the menu counts over the page's dates (tests/test_conflicts_yours.py).
+    # The bottom line's first number is ui.decisions_due over the page's dates (tests/test_conflicts_yours.py).
     found = re.search(r"(\d+) yours to decide", line(at))
     n = int(found.group(1)) if found else 0
     ctx = context(at, PM)
     assert n == ui.decisions_due(ctx, conflicts.DAYS)
+    # The menu says no count since Wave 23 (docs/DECISIONS.md 82b): the page's bottom line is the one place.
     labels = [p.proto.label for p in at.get("page_link")]
-    [badge] = [x for x in labels if x.startswith("Conflicts")]
-    due = ui.decisions_due(ctx)  # the menu's own days (ui.CONFLICT_DAYS)
-    assert badge == (f"Conflicts ({due})" if due else "Conflicts"), (badge, line(at))
+    assert [x for x in labels if x.startswith("Conflicts")] == ["Conflicts"], labels
 
 
 def test_headlines_keep_abbreviations_and_count_days_off():
