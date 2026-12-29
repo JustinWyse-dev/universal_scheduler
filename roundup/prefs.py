@@ -13,8 +13,15 @@ its own (`rb_desk`), so rb_view, which is written whole on every change of role 
 holds "1" (Front desk) or "0" (My day) and nothing else, never a name or a staff id. It is kept with sign-in on too,
 because it is a view of the same person's Home, not a role: the front desk's computer stays on Front desk.
 
-Pure (no Streamlit): ui.py reads the cookie (st.context.cookies) and saves it with a script, once, on the run
-after a change. Tests: tests/test_my_programs.py, tests/test_front_desk.py.
+What a leader or a program manager opens on, Start with (the side menu, under View as), is kept in `rb_start`
+(START_COOKIE): one of four view keys, "center" (the whole center today), "program:<key>" (one program today, the
+program's key as in rb_view), "week" (this week's calendar) or "decide" (decisions waiting), and nothing else: never
+a name or a staff id. It is kept with sign-in on too, being a view, as rb_desk is. app.py opens the Calendar or
+Conflicts from it on a fresh visit to Home's own address; Home reads the program from it (start_choice).
+
+Pure (no Streamlit) but for start_choice and remember_start, which read and keep this session's pick: ui.py reads
+the cookies (st.context.cookies) and saves each with a script, once, on the run after a change. Tests:
+tests/test_my_programs.py, tests/test_front_desk.py, tests/test_frame_w23.py.
 """
 from __future__ import annotations
 
@@ -99,3 +106,72 @@ def desk_cookie_js(on: bool) -> str:
 
 def desk_cookie_script(on: bool) -> str:
     return f"<script>{desk_cookie_js(on)}</script>"
+
+
+START_COOKIE = "rb_start"  # what a leader or a program manager opens on: START_VIEWS' keys, or "program:<key>"
+START_VIEWS = ("center", "program", "week", "decide")
+START_SAVED = "_rb_start_saved"  # this session's pick (the cookie is read once, when the session starts)
+START_WRITE = "_rb_start_write"  # a pick still to save in the browser's cookie (ui writes the script)
+
+
+def start_dump(value) -> str:
+    """`value` as rb_start may hold it: "center", "week", "decide" or "program:<key>" with a program's key
+    (config.DEPARTMENT_CALENDARS), else "" (nothing may be kept: never a name, a staff id or anything else)."""
+    value = str(value or "").strip().lower()
+    if value in ("center", "week", "decide"):
+        return value
+    name, _, key = value.partition(":")
+    if name == "program" and _keys([key]) == [key]:
+        return f"program:{key}"
+    return ""
+
+
+def start_parse(raw: str | None) -> str:
+    """What rb_start remembers ("" when nothing, or nothing it may hold)."""
+    return start_dump(raw)
+
+
+def start_program(value: str) -> str:
+    """The program's key in "program:<key>" ("ski"), else ""."""
+    value = start_dump(value)
+    return value.partition(":")[2] if value.startswith("program:") else ""
+
+
+def start_cookie_js(value: str) -> str:
+    """The JavaScript statement that saves Start with in this browser; refuses anything start_dump doesn't keep."""
+    kept = start_dump(value)
+    if not kept or kept != str(value).strip().lower():
+        raise ValueError("Start with keeps only a view's key or a program's key")
+    return f"document.cookie = '{START_COOKIE}={kept}; max-age={COOKIE_DAYS * 86400}; path=/; SameSite=Lax';"
+
+
+def start_cookie_script(value: str) -> str:
+    return f"<script>{start_cookie_js(value)}</script>"
+
+
+def start_choice(cookie: str | None = None) -> str:
+    """What Start with holds for this browser: this session's pick, else the rb_start cookie (`cookie`, else read
+    from the browser), else "" (the role's own default: Leadership the whole center, a program manager their first
+    program)."""
+    import streamlit as st
+    if START_SAVED in st.session_state:
+        return start_dump(st.session_state[START_SAVED])
+    if cookie is None:
+        try:
+            cookie = str(st.context.cookies.get(START_COOKIE, "") or "")
+        except Exception:  # noqa: BLE001 - no browser (some tests)
+            cookie = ""
+    return start_parse(cookie)
+
+
+def remember_start(value: str) -> bool:
+    """Keep a Start with pick for this session, and ask for it to be saved in the browser (once, ui writes the
+    script). False, keeping nothing, for anything rb_start may not hold."""
+    import streamlit as st
+    kept = start_dump(value)
+    if not kept or kept != str(value).strip().lower():
+        return False
+    if start_choice() != kept:
+        st.session_state[START_WRITE] = kept
+    st.session_state[START_SAVED] = kept
+    return True

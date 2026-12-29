@@ -823,6 +823,89 @@ def _my_programs_box(default: list[str]) -> list[str]:
     return list(chosen)
 
 
+# Start with (Wave 23): what a leader or a program manager opens on, picked in the side menu under View as and kept in
+# this browser (prefs.START_COOKIE, rb_start). Never asked on a page: a first visit opens on the role's own default.
+START_ROLES = ("Leadership", "Program manager")
+START_WORDS = {"center": "The whole center today", "program": "One program today", "week": "This week's calendar",
+               "decide": "Decisions waiting"}
+# With larger text the side menu's select box can't hold those whole (a select box never wraps): the same choices,
+# shorter. Its program list is then a list of choices that wrap ("Camps/Community/Education").
+START_SHORT = {"center": "Whole center", "program": "One program", "week": "This week", "decide": "Decisions"}
+START_KEY, START_PROGRAM_KEY = "start_with", "start_with_program"
+# Where views 3 and 4 open (app.py, on a fresh visit to Home's own address): the Calendar on Week, Conflicts on Yours to
+# decide (what each opens on with nothing picked).
+START_PAGES = {"week": "calendar", "decide": "conflicts"}
+# What an address may hold and still open on Start with: the role and My programs. Anything else (a day, a program, a
+# tab) is the address asking for Home, and the address always wins.
+START_ADDRESS_OK = {"as", "programs"}
+
+
+def start_programs(view: "View") -> list[str]:
+    """The programs Start with offers: a program manager's My programs first, then the other programs by department
+    order (not the operations calendars, Lodge, Vehicles and Volunteers, which no program manager runs a day of)."""
+    every = [d for d in C.DEPARTMENTS if d != C.UNASSIGNED and d in C.DEPARTMENT_CALENDARS]
+    mine = [d for d in view.programs if d in every]
+    ops = {d for d in every if C.CALENDARS.get(C.DEPARTMENT_CALENDARS[d], {}).get("group") == "Operations"}
+    return mine + [d for d in every if d not in mine and d not in ops]
+
+
+def start_default(view: "View") -> str:
+    """The role's own Start with: Leadership the whole center, a program manager their first program (the first of My
+    programs; with none picked, the whole center, as Home opens for them)."""
+    if view.role == "Program manager" and view.programs:
+        return f"program:{program_slug(view.programs[0])}"
+    return "center"
+
+
+def _start_picked() -> None:
+    """Start with's callback: keep the pick for this session and in this browser (prefs.remember_start)."""
+    kind = st.session_state.get(START_KEY)
+    if kind == "program":
+        dept = st.session_state.get(START_PROGRAM_KEY)
+        value = f"program:{program_slug(dept)}" if dept in C.DEPARTMENT_CALENDARS else ""
+    else:
+        value = kind or ""
+    prefs.remember_start(value)
+
+
+def start_with_box(view: "View") -> None:
+    """Start with in the side menu, for Leadership and program managers: the four views, and for One program today the
+    program. A pick is kept for this session and saved in this browser's rb_start, once (a script after it)."""
+    if view.role not in START_ROLES:
+        return
+    value = prefs.start_choice() or start_default(view)
+    kind = value.partition(":")[0]
+    programs = start_programs(view)
+    dept = PROGRAM_SLUGS.get(prefs.start_program(value)) or (programs[0] if programs else "")
+    if st.session_state.get(START_KEY) not in START_WORDS:
+        st.session_state[START_KEY] = kind
+    if programs and st.session_state.get(START_PROGRAM_KEY) not in programs:  # read by the callback, drawn or not
+        st.session_state[START_PROGRAM_KEY] = dept if dept in programs else programs[0]
+    larger = text_scale() > 1
+    st.selectbox("Start with", list(START_WORDS), key=START_KEY, on_change=_start_picked,
+                 format_func=(START_SHORT if larger else START_WORDS).get)
+    if st.session_state.get(START_KEY) == "program" and programs:
+        if larger:  # choices that wrap, after a slash between names and never inside a word (soft_breaks)
+            st.radio("Program to start with", programs, key=START_PROGRAM_KEY, on_change=_start_picked,
+                     format_func=lambda d: soft_breaks(d, ZWSP))
+        else:
+            st.selectbox("Program to start with", programs, key=START_PROGRAM_KEY, on_change=_start_picked)
+    if prefs.START_WRITE in st.session_state:
+        st.html(prefs.start_cookie_script(st.session_state.pop(prefs.START_WRITE)), unsafe_allow_javascript=True)
+
+
+def start_page(view: "View", at_home: bool) -> str | None:
+    """The page Roundup opens on instead of Home (a key of app.make_pages: "calendar" or "conflicts"), from Start with:
+    only on a fresh visit (this session's first run) to Home's own address with nothing in it but the role and My
+    programs, for Leadership and program managers. None otherwise: the address always wins, and the menu's Home always
+    opens Home (a click inside the session is never a fresh visit)."""
+    if not at_home or view.role not in START_ROLES or st.session_state.get(RUNS_KEY, 0) > 1:
+        return None
+    if set(st.query_params.keys()) - START_ADDRESS_OK:
+        return None
+    return START_PAGES.get(prefs.start_choice())
+
+
 class NoAccess(Exception):
     """Sign-in is on and this person may not see Roundup (no sign-in, or no Roundup role)."""
 
@@ -1016,6 +1099,7 @@ def context() -> Context:
     try:
         with view_box:
             view = _sidebar_view(base.staff, base.mode, _on_soon(mode, data.snapshot_stamp(mode), _today_key()))
+            start_with_box(view)
     except NoAccess as e:
         st.title(C.APP_NAME, anchor=False)
         st.error(str(e), icon=":material/lock:")
@@ -1285,6 +1369,7 @@ def _theme_marker() -> str:
   function soon() {
     if (asked) return;
     asked = true;
+    rbMeta();  // the header's words into the top bar's corner at once (brand.bar_script), before the frame is drawn
     requestAnimationFrame(function () { asked = false; fit(); holdRows(); ovAll(); });
   }
   var pageSwap = window.MutationObserver ? new MutationObserver(function () { holdReceipts(); soon(); }) : null;
@@ -1515,6 +1600,7 @@ html, [data-testid="stMain"] {{ scroll-padding-top: calc(var(--rb-bar) + .5rem);
   .block-container {{ padding-left: 1rem !important; padding-right: 1rem !important;
     padding-top: calc(var(--rb-bar) + .75rem) !important; padding-bottom: 3rem !important; }} }}
 [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] style.rb-frame) {{ display: none !important; }}
+@media (min-width: {CORNER_MIN_PX}px) {{ [data-testid="stElementContainer"]:has(#rb-meta-src) {{ display: none !important; }} }}
 html:not(.rb-ready) [data-testid="stLayoutWrapper"]:has(> .st-key-rb_menu_box):not(:has([data-testid="stPageLink"])) ~ * {{
   display: none !important; }}
 [data-stale="true"], .stale-element {{ opacity:1 !important; transition:none !important; }}
@@ -1852,7 +1938,20 @@ html.rb-ready [data-testid="stSidebarUserContent"] {{ transition: opacity calc(v
 .rb-now .rb-wx .rb-ms {{ font-size: 28px; }}
 .rb-now .rb-wx:hover {{ background: rgba(255, 255, 255, .14); }}
 .rb-now .rb-wx:focus-visible {{ outline: 3px solid #FFFFFF !important; outline-offset: 1px !important; }}
-@media (max-width: 1099px) {{ .rb-now .rb-date, .rb-now .rb-place {{ display: none; }} }}
+.rb-now.rb-no-date .rb-date {{ display: none; }}
+.rb-now .rb-meta-slot {{ display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0;
+  max-width: {CORNER_PX}px; padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, .38); font-size: 12.5px;
+  line-height: 1.2; font-weight: 500; }}
+.rb-now .rb-meta-slot:empty {{ display: none; }}
+.rb-now .rb-corner-top {{ display: flex; align-items: center; gap: 6px; white-space: nowrap; }}
+.rb-now .rb-corner-top strong {{ font-weight: 700; color: #FFFFFF; }}
+.rb-now .rb-corner-as {{ display: block; color: rgba(255, 255, 255, .88); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }}
+.rb-now .rb-badge {{ color: #FFFFFF; background: transparent; border-color: rgba(255, 255, 255, .8); font-size: 11.5px;
+  padding: 0 7px 0 5px; }}
+.rb-now .rb-badge [data-testid="stIconMaterial"], .rb-now .rb-badge .rb-ms {{ color: #FFFFFF; }}
+@media (max-width: {CORNER_MIN_PX - 1}px) {{ .rb-now .rb-date, .rb-now .rb-place {{ display: none; }} }}
+@media (max-width: {CORNER_MIN_PX - 1}px) {{ .rb-now .rb-meta-slot {{ display: none; }} }}
 @media (max-width: {access.PHONE_MAX_PX}px) {{ .rb-now {{ display: none; }} }}
 @media (max-width: 767px) {{
   /* A phone: the menu is a sheet over the page (its width is in _frame_css), and the page behind it dims. */
@@ -2041,6 +2140,8 @@ button.rb-who.rb-yc-what {{ font-weight:400; }}
 .rb-allday-row {{ display:flex; flex-wrap:wrap; align-items:center; gap:.3rem; margin:.1rem 0 .5rem 0; }}
 .rb-allday-label {{ font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em;
   color:var(--rb-muted); margin-right:.3rem; }}
+.rb-allday-line {{ color:var(--rb-muted); font-size:.88rem; line-height:1.4; }}
+.rb-allday-line .rb-allday-label {{ text-transform:none; letter-spacing:0; font-size:.88rem; margin-right:.1rem; }}
 .rb-allday {{ display:inline-block; border-left:4px solid var(--bar); background:var(--fill); color:var(--text);
   border-radius:6px; padding:.12rem .55rem; font-size:.84rem; line-height:1.35; max-width:100%; }}
 .rb-agenda-day {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1.05rem;
@@ -2745,18 +2846,22 @@ def fmt_stamp(text: str) -> str:
 # ---------------------------------------------------------------------------
 # Each role sees the few pages it uses most, grouped by task (MENU_GROUPS, in that order: what is on today,
 # what to fix, what to plan, and people's time); every other page is one click away under "More pages".
-# Keys are app.make_pages() keys. Pages a role never needs are left out of its "More".
+# Keys are app.make_pages() keys. Pages a role never needs are left out of its "More". A section titled "" has no
+# heading: Find, first and on its own. The menu is for going places: no link carries a count (Wave 23; each page's
+# own tab or bottom line says it, with its window in words).
 MENU_GROUPS = ("Today", "Fix", "Plan", "People")
 MENUS: dict[str, list[tuple[str, list[str]]]] = {
-    # Leadership assigns and fixes as a program manager does, in every program (store.RIGHTS, Dec 21, 2026).
-    "Leadership": [("Today", ["home", "find", "calendar", "programs"]),
-                   ("Fix", ["conflicts", "needs", "callout"]),
-                   ("Plan", ["assign", "sales"]),
-                   ("People", ["team", "staff", "my"])],
-    "Program manager": [("Today", ["home", "find", "programs", "calendar"]),
-                        ("Fix", ["conflicts", "needs", "callout"]),
-                        ("Plan", ["assign", "availability"]),
-                        ("People", ["team", "staff", "my"])],
+    # Leadership assigns and fixes as a program manager does, in every program (store.RIGHTS, Dec 21, 2026). Pared to
+    # Find and 9 links in 3 groups (Wave 23): Someone called out (it opens from Open needs and Details' "Mark Pat E.
+    # out") and Someone's schedule (it opens from every name) are under More pages.
+    "Leadership": [("", ["find"]),
+                   ("Today", ["home", "calendar", "programs"]),
+                   ("Fix", ["conflicts", "needs"]),
+                   ("Plan", ["assign", "team", "staff", "sales"])],
+    "Program manager": [("", ["find"]),
+                        ("Today", ["home", "calendar", "programs"]),
+                        ("Fix", ["conflicts", "needs"]),
+                        ("Plan", ["assign", "team", "staff", "availability"])],
     "Staff member": [("Today", ["home", "find", "my", "calendar", "programs", "ski-instructor"]),
                      ("Plan", ["my-availability"])],
     "Volunteer": [("Today", ["home", "find", "my", "programs"]),
@@ -2805,8 +2910,9 @@ def page_menu(box, ctx: Context, pages: dict, current: str) -> None:
         with st.container(key="rb_menu"):
             for i, (title, keys) in enumerate(sections):
                 first = " rb-navhead-first" if i == 0 else ""
-                st.markdown(f"<div class='rb-navhead{first}' role='heading' aria-level='2'>{html.escape(title)}</div>",
-                            unsafe_allow_html=True)
+                if title:
+                    st.markdown(f"<div class='rb-navhead{first}' role='heading' aria-level='2'>{html.escape(title)}"
+                                "</div>", unsafe_allow_html=True)
                 for k in keys:
                     if k in pages:
                         st.page_link(pages[k], label=menu_label(k, ctx.view.role))
@@ -2819,8 +2925,55 @@ def page_menu(box, ctx: Context, pages: dict, current: str) -> None:
         st.markdown("<hr class='rb-side-rule'>", unsafe_allow_html=True)
 
 
-def header(ctx: Context) -> None:
-    """One quiet line above every page: sample or real data, when the data is from, and the role shown."""
+# On a computer (CORNER_MIN_PX wide and wider) the header's words sit in the top bar's right corner, beside the
+# clock (brand.now_html's rb-meta-slot): the page draws them once, in a block it never shows that wide (#rb-meta-src,
+# _frame_css), and the page script copies them into the bar (brand.now_script, rbMeta). Narrower, and on a phone,
+# the same line shows under the bar. The corner gets at most CORNER_PX: "Viewing as …" is cut to fit (corner_cut),
+# its full words in its title and spoken name; "Data as of" is never cut.
+CORNER_MIN_PX = 1100
+CORNER_PX = 360
+# Pages whose h1 names the day (Home: "Whole center today · Monday, December 28"): the bar's clock leaves its date
+# out there, so the date is said once. app.py reads it; a page whose h1 names the day only in some views (the
+# Calendar's Day view, Program schedules' day tabs, Open needs on The day) calls day_in_title() while it shows one.
+DAY_IN_TITLE = {"home"}
+DAY_IN_TITLE_MARK = "rb-day-in-title"
+
+
+def day_in_title() -> None:
+    """Say that this page's h1 names the day (the views DAY_IN_TITLE can't know of before the page runs): the bar's
+    clock leaves its date out while the page shows it. A hidden mark the page script reads; it draws nothing."""
+    st.markdown(f"<span class='{DAY_IN_TITLE_MARK}' hidden></span>", unsafe_allow_html=True)
+
+
+CORNER_TEXT_PX = CORNER_PX - 40  # the words' own room: the corner's divider and padding, and the bar's wider font
+
+
+def corner_cut(text: str, px: int = CORNER_TEXT_PX, size: float = 12.5) -> str:
+    """`text` as the bar's corner shows it: whole when it fits `px` pixels (text_px, on the generous side), else cut
+    between words with "…" at its end ("Admin viewing as Program manager · Ski & …"); a single word too long is
+    cut where it no longer fits."""
+    if text_px(text, size) <= px:
+        return text
+    words, room = text.split(" "), px - text_px("…", size)
+    out = ""
+    for w in words:
+        nxt = f"{out} {w}" if out else w
+        if text_px(nxt, size) > room:
+            break
+        out = nxt
+    if not out:  # one long word: as many letters as fit
+        out = text
+        while out and text_px(out, size) > room:
+            out = out[:-1]
+    return out.rstrip(" ·,") + "…"
+
+
+def header(ctx: Context, show_date: bool = True) -> None:
+    """The header's words on every page: sample or real data, when the data is from, and the role shown. On a computer
+    they sit in the top bar's corner (CORNER_MIN_PX and wider): the dates covered and where a source stops early are
+    Data as of's title there, and a page says them beside its own dates when the day shown is past them
+    (data.where_data_stops). On a phone, and narrower than CORNER_MIN_PX, one quiet line under the bar.
+    `show_date`: False on a page whose h1 names the day (DAY_IN_TITLE), so the bar's clock leaves its date out."""
     st.session_state["_rb_btn_names"] = {}  # filled by name_button() during this run
     snap = ctx.snap
     window = ""
@@ -2834,9 +2987,8 @@ def header(ctx: Context) -> None:
                   "<span class='rb-sr'>: invented names and bookings, not real people or reservations.</span>")
     times = data.source_times(snap)
     phone = is_phone()
-    # Its dates and times never split across lines ("Jan 11," / "2027"): keep_together. On a phone the header is one
-    # line (Sample data, Data as of, Viewing as): data from today says only its time ("Data as of 12:00 AM"), and the
-    # dates covered and where a source stops early show on a computer only. The out-of-date banner shows on both.
+    # Its dates and times never split across lines ("Jan 11," / "2027"): keep_together. On a phone, data from today
+    # says only its time ("Data as of 12:00 AM"). The out-of-date banner shows on both.
     stamp = fmt_stamp(snap.refreshed_at)
     if phone:
         try:
@@ -2844,17 +2996,28 @@ def header(ctx: Context) -> None:
             stamp = rules.fmt_time(ts) if ts.date() == data.mountain_today() else stamp
         except (ValueError, TypeError):
             pass
-    bits = [f"<strong>Data as of {html.escape(keep_together(stamp))}</strong>"]
-    if window and not phone:
-        bits.append(html.escape(keep_together(window)))
-        early = stops_early(snap, times, ctx.view.programs)
-        if early:
-            bits.append(html.escape(keep_together(early)))
+    covers = [window] if window else []
+    early = stops_early(snap, times, ctx.view.programs) if window else ""
+    if early:
+        covers.append(early)
+    tip = keep_together(" · ".join(covers)) if covers else ""
+    tip_attr = f" title='{html.escape(tip, quote=True)}'" if tip and not phone else ""
+    as_of = f"<strong{tip_attr}>Data as of {html.escape(keep_together(stamp))}</strong>"
     # "Staff member · Alpine Powder": a narrow header never starts a line with its "·".
-    bits.append(html.escape(keep_together(ctx.view.viewing_as)))
-    st.markdown(f"<div class='rb-meta'>{sample}<span class='rb-meta-text'>"
-                + "<span class='rb-meta-dot' aria-hidden='true'>·</span>".join(bits) + "</span></div>",
-                unsafe_allow_html=True)
+    viewing = ctx.view.viewing_as
+    line = (f"<div class='rb-meta'>{sample}<span class='rb-meta-text'>{as_of}"
+            f"<span class='rb-meta-dot' aria-hidden='true'>·</span>{html.escape(keep_together(viewing))}</span></div>")
+    if phone:
+        st.markdown(line, unsafe_allow_html=True)
+    else:
+        # The corner's own words (the bar copies them in): Data as of whole, its dates in its title; Viewing as cut
+        # to the room left, its full words in its title and spoken name.
+        full = html.escape(keep_together(viewing), quote=True)
+        corner = (f"<span class='rb-corner-top'>{sample}{as_of}</span>"
+                  f"<span class='rb-corner-as' title='{full}' aria-label='{full}'>"
+                  f"{html.escape(keep_together(corner_cut(viewing)))}</span>")
+        st.markdown(f"<div id='rb-meta-src' data-date='{1 if show_date else 0}' "
+                    f"data-corner=\"{html.escape(corner, quote=True)}\">{line}</div>", unsafe_allow_html=True)
     problems = [s for s in times if s.stale or not s.ok]
     if problems:
         names = ", ".join(s.label for s in problems[:3]) + (" and more" if len(problems) > 3 else "")
@@ -2915,9 +3078,10 @@ def day_needs(ctx: "Context", day: date) -> pd.DataFrame:
 # The strip is for the people who plan, on the pages where they plan; Home, the personal pages and the
 # pages that are themselves lists of needs or conflicts have their own. Not the Calendar: its own chips ("✕ 2 need
 # an instructor", "⚠ 1 with a conflict") and each day's "N to fix" chip already count the same problems for the
-# dates on screen, each opening what it counts, so the strip only took the calendar's height (Dec 21, 2026).
+# dates on screen, each opening what it counts, so the strip only took the calendar's height (Dec 21, 2026). Not
+# Program schedules either (Wave 23): it opens on the schedule, whose red cards and "to fix" chips are the picture.
 STRIP_ROLES = {"Leadership", "Program manager", "Volunteer team", "Lodge & operations"}
-STRIP_PAGES = {"programs", "assign", "staff", "resources"}
+STRIP_PAGES = {"assign", "staff", "resources"}
 
 
 def attention_strip(ctx: "Context", page: str = "") -> None:
@@ -2927,8 +3091,6 @@ def attention_strip(ctx: "Context", page: str = "") -> None:
     everything under it into another's place, and the page would jump while it is drawn again."""
     if ctx.view.role not in STRIP_ROLES or page not in STRIP_PAGES:
         return
-    if page == "programs" and is_phone():
-        return  # its week's chips count the same problems, and the first card stays on a phone's first screen (cp3a #6)
     with st.container(key="rb_strip_box"):
         if not _strip(ctx, page):
             # The links' place is always taken: a run that drew none left the last day's links on screen until
@@ -4988,8 +5150,10 @@ def cluster_label(evs: list[dict]) -> str:
 
 
 CONFLICT_SIGN = "\u26a0\ufe0e"  # ⚠︎, drawn as text (never the emoji)
-# The marks a bar on Home's pictures may carry, each named once under the chart (MARKS_KEY).
-MARKS_KEY = (f"✕ no instructor · ! needs people · {CONFLICT_SIGN} conflict · ? staffing unknown · ✓ ready")
+CONFLICT_WORDS = f"{CONFLICT_SIGN} Conflict"
+# A bar with a problem says it in words first (problem_words): its status, long and short, then a conflict.
+_SHORT_WORDS = {readiness.NO_INSTRUCTOR: "No instructor", readiness.NEEDS: "Needs people",
+                readiness.UNKNOWN: "Unknown"}
 # Each status's look on the Timeline (bar_look): no instructor filled red with white words, needs people an orange
 # border 2.5 px wide, the rest as the calendar draws them. A conflict adds a dashed outline in its own color.
 NEEDS_BORDER_PX = 2.5
@@ -5062,6 +5226,20 @@ def _marked(text: str, mark: str) -> str:
     return f"{mark} {text}" if mark and text else text
 
 
+def problem_words(st_: readiness.Status | None, conflict: bool) -> tuple[str, str, str]:
+    """A bar's problem in words, (long, short, least): '✕ No instructor · ⚠︎ Conflict', '! Needs 2 volunteers' /
+    '! Needs people', '? Staffing unknown' / '? Unknown', '⚠︎ Conflict'; ('', '', '') for a bar with nothing wrong (a
+    ready bar, or one not staffed). The least is the first part alone, for the narrowest bar that holds words."""
+    key = st_.key if st_ is not None and st_.applies else ""
+    status = key in _SHORT_WORDS
+    long = [st_.chip] if status else []
+    short = [f"{st_.icon} {_SHORT_WORDS[key]}"] if status else []
+    if conflict:
+        long.append(CONFLICT_WORDS)
+        short.append(CONFLICT_WORDS)
+    return " · ".join(long), " · ".join(short), (short[0] if short else "")
+
+
 def _cluster_words(evs: list[dict], ctx: Context | None) -> str:
     """What a counted bar holds, then its worst problem and how many have it: '6 ski lessons · ✕ 2 need an
     instructor', '3 lessons · ! 1 needs people' (cluster_label without a problem)."""
@@ -5079,23 +5257,28 @@ def _cluster_words(evs: list[dict], ctx: Context | None) -> str:
 
 
 def _cluster(cal: str, evs: list[dict], ctx: Context | None = None) -> dict:
-    """One counted bar for a busy time slot: what it holds and its worst problem ('3 lessons · ✕ 1 needs an
-    instructor'), with the worst mark and look of what it holds (bar_marks). With the session's context, a booking
-    in it a published Roundup plan changed lately puts the mark before its label and counts them in its hover text
-    ("✎ 1 changed in Roundup")."""
+    """One counted bar for a busy time slot. Its labels, longest first: its problem in words, then what it holds ('✕ 1
+    needs an instructor · ⚠︎ Conflict · 3 lessons, 1 training'), then the count ('⚠︎ Conflict · 4 bookings'), then the
+    problem alone; with nothing wrong, what it holds and then '4 bookings'. Never a mark alone and never a picture of a
+    count: a bar too narrow for any of them is its color and outline, its words in its hover text. With the session's
+    context, a booking in it a published Roundup plan changed lately puts ✎ before its labels and counts them in its
+    hover text ("✎ 1 changed in Roundup")."""
     s, e = min(x["s"] for x in evs), max(x["e"] for x in evs)
     changed = sum(1 for x in evs if change_lines(ctx, x)) if ctx is not None else 0
     ids = [x["event_id"] for x in evs]
     worst, conflict = bar_marks(evs, ctx)
     sign = mark_of(worst, conflict)
-    what = _cluster_words(evs, ctx)
-    # Its words say its worst problem already: only a conflict's mark leads it (after ✎ for a change).
-    lead = " ".join(x for x in (CHANGED_MARK if changed else "", CONFLICT_SIGN if conflict else "") if x)
-    lead = f"{lead} " if lead else ""
-    return {"cal": cal, "s": s, "e": e, "ids": ids, "label": f"{lead}▦ {what}",
-            "short": f"{lead}▦ {len(evs)}", "code": f"▦ {len(evs)}",
+    what, many = cluster_label(evs), f"{len(evs)} bookings"
+    tip = _cluster_words(evs, ctx)
+    trouble = tip[len(what) + 3:] if tip != what else ""  # '✕ 2 need an instructor', from _cluster_words
+    parts = [x for x in (trouble, CONFLICT_WORDS if conflict else "") if x]
+    problem = " · ".join(parts)
+    fits = ([f"{problem} · {what}", f"{problem} · {many}", problem, parts[0]] if problem else [what, many])
+    fits = list(dict.fromkeys(f"{CHANGED_MARK} {t}" if changed else t for t in fits))
+    return {"cal": cal, "s": s, "e": e, "ids": ids, "label": fits[0], "fits": fits, "after": fits[1:] or fits,
+            "short": "", "name": "", "plain": "", "code": many,
             "mark": sign, "look": worst.key if worst is not None else "", "conflict": conflict,
-            "status": "confirmed", "tip_title": what, "tip_when": rules.fmt_range(s, e),
+            "status": "confirmed", "tip_title": tip, "tip_when": rules.fmt_range(s, e),
             "tip_status": status_words(evs, ctx),
             "tip_more": (f"{CHANGED_MARK} {changed} changed in Roundup · " if changed else "") + "Click to list them"}
 
@@ -5135,12 +5318,20 @@ def _single(cal: str, ev: dict, ctx: Context | None) -> dict:
     # Its labels, longest first: everyone on it, then fewer of them, then the title alone (day_timeline draws
     # the first that fits inside the bar, else the short forms; the hover text and Details keep the whole).
     fits = [f"{named} · {w}" for w in steps] + names
-    # Its status and conflict marks (✕, !, ⚠︎, ?, ✓) lead every label, as on the Calendar; on hold, requested and draft
-    # keep their words first ("◐ Hold · ✓ Archery · …").
+    # A bar with a problem says it in words first ("✕ No instructor · Archery · …", "⚠︎ Conflict · Archery 10:30", then
+    # "✕ No instructor" alone), never its marks alone; a fine bar leads with its ✓ ("✓ Archery 10:30"). On hold,
+    # requested and draft keep their words first ("◐ Hold · ✓ Archery · …").
     worst, conflict = bar_marks([ev], ctx)
     sign = mark_of(worst, conflict)
-    fits, names = [f"{status}{_marked(t, sign)}" for t in fits], [f"{status}{_marked(t, sign)}" for t in names]
-    short, name = _marked(short, sign), _marked(called, sign)
+    long, brief, least = problem_words(worst, conflict)
+    if long:
+        fits = [f"{status}{long} · {t}" for t in fits]
+        names = [f"{status}{long} · {t}" for t in names]
+        short = f"{status}{brief} · {short}" if short else ""
+        name, called = f"{status}{brief}", (f"{status}{least}" if least != brief else "")
+    else:
+        fits, names = [f"{status}{_marked(t, sign)}" for t in fits], [f"{status}{_marked(t, sign)}" for t in names]
+        short, name = _marked(short, sign), _marked(called, sign)
     # Changed in Roundup lately (a published swap, a van put on it, a new time): its mark leads every label, so
     # whichever fits says so; the hover text says what changed and when.
     changed = change_lines(ctx, ev) if ctx is not None else []
@@ -5151,13 +5342,13 @@ def _single(cal: str, ev: dict, ctx: Context | None) -> dict:
     more = " · ".join(x for x in [ev["location"], who] if x)
     if changed:
         more = f"{CHANGED_LABEL}: {changed[0]}" + (f" · {more}" if more else "")
-    # The shortest labels never fall back to a code (CA1): what it is called (with ✎ when it changed), then only
-    # the marks; the words stay in the hover text and Details.
+    # The shortest label never falls back to a code (CA1) or a mark alone: what it is called (with ✎ when it changed;
+    # for a bar with a problem, its problem alone). Narrower, the bar shows its color and outline, its words in its
+    # hover text and Details.
     plain = f"{CHANGED_MARK} {called}" if changed and called else called
-    tiny = " ".join(x for x in (CHANGED_MARK if changed else "", sign) if x)
     return {"cal": cal, "s": ev["s"], "e": ev["e"], "ids": [ev["event_id"]],
             "label": fits[0], "fits": fits, "after": names, "code": _code(ev), "short": short, "name": name,
-            "plain": plain, "tiny": tiny, "tip_named": named, "changed": bool(changed),
+            "plain": plain, "tip_named": named, "changed": bool(changed),
             "mark": sign, "look": worst.key if worst is not None else "", "conflict": conflict,
             "status": ev["status"], "tip_title": ev["title"], "tip_what": f"{status}{named}",
             "tip_status": status_words([ev], ctx),
@@ -5269,21 +5460,63 @@ def _chip_flag(ids, ctx: Context | None) -> str:
     return status_flag(worst, conflict)
 
 
+# The all-day line's kinds in words ("2 estimates, 1 hold"): a booking not yet confirmed by its status, else by kind.
+_ALLDAY_KINDS = {"estimate": ("estimate", "estimates"), "hold": ("hold", "holds"), "request": ("request", "requests"),
+                 "draft": ("draft", "drafts")}
+ALLDAY_KINDS_SHOWN = 3  # kinds named on the line before "and N more"
+
+
+def allday_words(all_day: pd.DataFrame) -> str:
+    """The day's all-day bookings counted by kind, most first: '2 estimates, 1 hold', '3 lodge stays, 1 closure and 2
+    more'; '' for none."""
+    if all_day is None or all_day.empty:
+        return ""
+    counts: dict[tuple[str, str], int] = {}
+    for e in all_day.to_dict("records"):
+        status, kind = str(e.get("status") or ""), str(e.get("event_type") or "booking")
+        names = _ALLDAY_KINDS.get(status) or (kind, _PLURAL.get(kind, kind + "s"))
+        counts[names] = counts.get(names, 0) + 1
+    ranked = sorted(counts.items(), key=lambda kv: -kv[1])
+    said = [f"{n} {one if n == 1 else many}" for (one, many), n in ranked[:ALLDAY_KINDS_SHOWN]]
+    rest = sum(n for _, n in ranked[ALLDAY_KINDS_SHOWN:])
+    return ", ".join(said) + (f" and {rest} more" if rest else "")
+
+
 def _allday_strip(all_day: pd.DataFrame, page: str = "", day: date | None = None,
-                  ctx: Context | None = None) -> None:
-    """All-day events above the timeline. Each chip is a button that opens its events (a counted chip
-    opens the list), so nothing on the day is a dead end."""
-    chips = allday_chips(all_day)
-    if not chips:
+                  ctx: Context | None = None, events: pd.DataFrame | None = None) -> None:
+    """One quiet line on top of a day's picture: the weeks the day sits in (banners, from `events`) and its all-day
+    bookings counted ("This week: Winter Internship Week 2 · All day: 2 estimates, 1 hold"), then Show, which lists
+    each in place (a pop-over), every one opening Details (a calendar's night of lodge rooms as one counted item,
+    opening the list). Nothing on the day is a dead end, and the picture keeps its room."""
+    banners = banners_on(events, day) if events is not None and day is not None and not events.empty else None
+    rows = [] if banners is None or banners.empty else banners.to_dict("records")
+    chips = allday_chips(all_day) if all_day is not None else []
+    if not rows and not chips:
         return
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-        st.markdown('<span class="rb-allday-label">All day</span>', unsafe_allow_html=True)
-        for n, c in enumerate(chips):
-            heading = f"{calendars.label(c['cal'])} · {c['text']} · all day"
-            st.button(_md(c["text"]), help=c["tip"], width="content",
-                      key=f"evb-{c['cal']}-{card_flag(c['status'])}-{_chip_flag(c['ids'], ctx)}-"
-                          f"{wkey('ad', page, day, n, c['ids'][0])}",
-                      on_click=open_details, args=(c["ids"], page, heading))
+    bits = []
+    if rows:
+        bits.append(f"<span class='rb-allday-label'>This week:</span> "
+                    + html.escape(", ".join(keep_together(str(e["title"])) for e in rows)))
+    if chips:
+        bits.append(f"<span class='rb-allday-label'>All day:</span> {html.escape(keep_counts(allday_words(all_day)))}")
+    where = wkey("ad", page, day)
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_allday_{where}"):
+        st.markdown("<div class='rb-allday-line'>" + "<span class='rb-meta-dot' aria-hidden='true'>·</span>".join(bits)
+                    + "</div>", unsafe_allow_html=True)
+        with st.popover("Show", type="tertiary", key=f"rb_allday_show_{where}",
+                        help="Each of them, opening its details"):
+            for n, e in enumerate(rows):
+                last = (e["end"] - pd.Timedelta(seconds=1)).date()
+                span = f"{e['start']:%b} {e['start'].day} – {last:%b} {last.day}"
+                st.button(_md(f"{e['title']} · {span}"), help=calendars.label(e["cal"]), width="stretch",
+                          key=f"evb-{e['cal']}-c-{wkey('bn', page, day, n, e['event_id'])}",
+                          on_click=open_details, args=([e["event_id"]], page, f"{e['title']} · {span}"))
+            for n, c in enumerate(chips):
+                heading = f"{calendars.label(c['cal'])} · {c['text']} · all day"
+                st.button(_md(c["text"]), help=c["tip"], width="stretch",
+                          key=f"evb-{c['cal']}-{card_flag(c['status'])}-{_chip_flag(c['ids'], ctx)}-"
+                              f"{wkey('ad', page, day, n, c['ids'][0])}",
+                          on_click=open_details, args=(c["ids"], page, heading))
 
 
 def banners_on(events: pd.DataFrame, day: date) -> pd.DataFrame:
@@ -5292,20 +5525,29 @@ def banners_on(events: pd.DataFrame, day: date) -> pd.DataFrame:
     return on_day(b, day).sort_values("start") if not b.empty else b
 
 
-def banner_line(events: pd.DataFrame, day: date, page: str = "") -> None:
-    """The weeks this day sits in ("Winter Internship Week 2", "Winter Break Camp Week"), as buttons
-    that open them: containers over the day, not events in it."""
-    rows = banners_on(events, day)
-    if rows.empty:
-        return
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-        st.markdown('<span class="rb-allday-label">This week</span>', unsafe_allow_html=True)
-        for n, e in enumerate(rows.to_dict("records")):
-            last = (e["end"] - pd.Timedelta(seconds=1)).date()
-            span = f"{e['start']:%b} {e['start'].day} – {last:%b} {last.day}"
-            st.button(_md(e["title"]), help=f"{calendars.label(e['cal'])} · {span}", width="content",
-                      key=f"evb-{e['cal']}-c-{wkey('bn', page, day, n, e['event_id'])}",
-                      on_click=open_details, args=([e["event_id"]], page, f"{e['title']} · {span}"))
+def allday_on(events: pd.DataFrame, day: date) -> pd.DataFrame:
+    """The day's all-day bookings, as the day timeline sets them apart (timeline_items: all day, or 14 hours and
+    longer)."""
+    day_ev = on_day(rules.active(events), day)
+    day_ev = day_ev[~day_ev["event_type"].isin(TIMELINE_HIDE)]
+    if day_ev.empty:
+        return day_ev
+    return day_ev[day_ev["all_day"] | ((day_ev["end"] - day_ev["start"]) >= pd.Timedelta(hours=14))]
+
+
+def _said_key(page: str, day) -> str:
+    return f"_rb_allday_said|{page}|{day}"
+
+
+def banner_line(events: pd.DataFrame, day: date, page: str = "", *, all_day=True, ctx: Context | None = None) -> None:
+    """The one quiet all-day line on top of a picture (_allday_strip): the weeks this day sits in ("This week: Winter
+    Internship Week 2") and the day's all-day bookings in `events` counted ("All day: 2 estimates, 1 hold"), then
+    Show. `all_day`: True finds them in `events`; a frame gives them; False leaves them out. Drawn once per page and
+    day in a run: ui.day_timeline, drawn under it, doesn't draw a second line."""
+    if all_day is True:
+        all_day = allday_on(events, day)
+    _allday_strip(all_day if isinstance(all_day, pd.DataFrame) else None, page, day, ctx, events=events)
+    st.session_state[_said_key(page, day)] = st.session_state.get(RUNS_KEY, 0)
 
 
 def day_list_entries(events: pd.DataFrame, day: date, ctx: Context | None = None) -> list[dict]:
@@ -5407,15 +5649,17 @@ def label_steps(it: dict) -> tuple[list[str], list[str]]:
     """(inside, after): the labels a timeline bar may show, in the order tried. Inside the bar: its labels from
     the longest (_single's `fits`: everyone on it, fewer, the title alone, the title without a lesson's initials),
     then the short form (the program's name and start, "✓ Archery 10:30"), the program's name with its mark ("✓
-    Archery"), the name alone ("Archery", "✎ Archery" when it changed in Roundup: the bar's look and its hover text
-    still say its status) and last its marks alone ("✎ ✓"): never a code (owner, Dec 23, 2026: names everywhere), so a
-    bar too narrow for any words shows only its marks, its words in its hover text and Details. Just after the bar
-    (when nothing fits inside): the title alone (`after`), the short form, the program's name. Each once, none
-    empty."""
+    Archery") and the name alone ("Archery"). A bar with a problem says it in words first in every one ("⚠︎ Conflict ·
+    Archery 10:30"), its last the problem alone ("✕ No instructor"); a counted bar steps from what it holds to "4
+    bookings". Never a code (owner, Dec 23, 2026: names everywhere) and never a mark alone (Wave 23): a bar too narrow
+    for any words shows its color and outline only, its words in its hover text and Details. Just after the bar (when
+    nothing fits inside): the title alone (`after`), the short form, the program's name. Each once, none empty, each
+    with a letter in it."""
     fits = it.get("fits") or [it["label"]]
     short, name, plain = it.get("short") or "", it.get("name") or "", it.get("plain") or ""
-    inside = [t for t in dict.fromkeys([*fits, short, name, plain, it.get("tiny") or ""]) if t]
-    after = [t for t in dict.fromkeys([*(it.get("after") or fits[-1:]), short, name, plain]) if t]
+    worded = re.compile(r"[^\W\d_]")
+    inside = [t for t in dict.fromkeys([*fits, short, name, plain]) if t and worded.search(t)]
+    after = [t for t in dict.fromkeys([*(it.get("after") or fits[-1:]), short, name, plain]) if t and worded.search(t)]
     return inside, after
 
 
@@ -5453,7 +5697,8 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     import altair as alt
 
     items, all_day = timeline_items(events, day, ctx, max_lanes)
-    _allday_strip(all_day, page, day, ctx)
+    if st.session_state.get(_said_key(page, day)) != st.session_state.get(RUNS_KEY, 0):  # not said above it already
+        _allday_strip(all_day, page, day, ctx, events=events)
     if not items:
         if empty is not None:
             empty()
@@ -5578,6 +5823,5 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
 
     with st.container(key=f"rb_hold_tl_{page}"):  # keeps its room while the chart is drawn anew (_theme_marker)
         st.altair_chart(chart, width="stretch", on_select=clicked, selection_mode="pick", alt=alt_text, key=widget)
-        st.caption(f"Marks: {MARKS_KEY}.")  # each mark named once, so none is a color or a sign alone
 
 
